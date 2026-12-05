@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from src.discord_api.events import parse_dispatch
 from src.plugins.ai_chat.adapters.discord.authority import DiscordIdentity
+from src.plugins.ai_chat.adapters.discord.codec import _body
 from src.plugins.ai_chat.adapters.discord.config import DiscordConfig, DiscordConfigurationError
 from src.plugins.ai_chat.message_ir import EmoteNode, MediaNode, MentionNode, TextNode
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
@@ -172,6 +173,20 @@ class IdentityTests(unittest.TestCase):
         self.assertIsNone(self.decode(author=BOT))
         self.assertIsNone(self.decode(author={**USER, "id": "TEST_BOT"}))
         self.assertIsNone(self.decode(author={**USER, "bot": True}))
+
+    def test_leading_bot_mention_is_not_part_of_the_text(self):
+        numeric = str(10**18)
+        bot = {**BOT, "id": numeric}
+
+        def body(content):
+            data = parse_dispatch({"op": 0, "s": 1, "t": "MESSAGE_CREATE",
+                                   "d": message(content=content, mentions=[bot])}).data
+            return _body(data, numeric).nodes
+
+        self.assertEqual([(type(n), n.text) for n in body(f"<@{numeric}>  /model")], [(TextNode, "/model")])
+        self.assertEqual([type(n) for n in body(f"<@{numeric}> ")], [MentionNode, TextNode])
+        kept = body(f"TEST_TEXT <@{numeric}>")
+        self.assertEqual([type(n) for n in kept], [TextNode, MentionNode])
 
     def test_lifecycle_and_missing_evidence(self):
         self.identity.update(dispatch("GUILD_UPDATE", {"id": "TEST_GUILD", "name": "TEST_NAME"}))

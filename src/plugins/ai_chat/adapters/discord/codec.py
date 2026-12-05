@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -32,10 +32,19 @@ class DecodedMessage:
     reply_to_native_message_id: str | None = field(repr=False)
 
 
-def _body(message: Message) -> MessageBody:
+def _body(message: Message, bot_user_id: str) -> MessageBody:
     nodes = []
     mentions = {item.user.id: item for item in message.mentions}
-    for token in parse_markup(message.content):
+    tokens = list(parse_markup(message.content))
+    # Like QQ's group @, a leading @bot only addresses the bot, so "@bot /model" is a command.
+    if (tokens and tokens[0].kind == "user" and tokens[0].id == bot_user_id
+            and "".join(token.text for token in tokens[1:]).strip()):
+        tokens.pop(0)
+        if tokens[0].kind == "text":
+            tokens[0] = replace(tokens[0], text=tokens[0].text.lstrip())
+    for token in tokens:
+        if token.kind == "text" and not token.text:
+            continue
         index = len(nodes)
         if token.kind == "user" and token.id in mentions:
             mention = mentions[token.id]
@@ -113,6 +122,6 @@ def decode_message(dispatch: Dispatch, identity: DiscordIdentity, now: int) -> D
     except (ValueError, OverflowError, OSError):
         occurred = now
     display = (message.member.nick if message.member else None) or message.author.global_name or message.author.username
-    return DecodedMessage(endpoint, actor, message.id, None, display, identity.role(message), _body(message),
+    return DecodedMessage(endpoint, actor, message.id, None, display, identity.role(message), _body(message, identity.bot_user_id),
                           any(m.user.id == identity.bot_user_id for m in message.mentions),
                           occurred, now, _reply(message))
