@@ -34,10 +34,8 @@
   badHost = value: evaluate {qqOfficial = official // {hostConfigFile = value;};};
   discord = {
     enable = true;
-    appId = "TEST_APP";
     environment = "test";
     tokenFile = "/run/secrets/TEST-discord-token";
-    ownerUserIds = ["TEST_OWNER" "TEST_OTHER_OWNER"];
   };
   both = evaluate {qqOfficial = official; inherit discord;};
   badDiscord = overrides: evaluate {qqOfficial = official; discord = discord // overrides;};
@@ -54,14 +52,10 @@
       && !(builtins.any (value: lib.hasPrefix "discord-token:" value) (credentials native));
     bothPlatformsAssertionsPass = failures both == [];
     discordEnvironment = (environment both).AI_DISCORD_ENABLED == "true"
-      && (environment both).AI_DISCORD_APP_ID == "TEST_APP"
       && (environment both).AI_DISCORD_ENVIRONMENT == "test"
-      && (environment both).AI_DISCORD_OWNER_USER_IDS == "TEST_OWNER,TEST_OTHER_OWNER"
+      && !((environment both) ? AI_DISCORD_APP_ID) && !((environment both) ? AI_DISCORD_OWNER_USER_IDS)
       && (environment both).AI_DISCORD_TOKEN_FILE == "/run/credentials/gaoji.service/discord-token"
       && builtins.elem "discord-token:/run/secrets/TEST-discord-token" (credentials both);
-    discordMissingAppRejected = failures (badDiscord {appId = "";}) != [];
-    discordMissingOwnerRejected = failures (badDiscord {ownerUserIds = [];}) != [];
-    discordEmptyOwnerRejected = failures (badDiscord {ownerUserIds = ["  "];}) != [];
     discordMissingTokenRejected = failures (badDiscord {tokenFile = null;}) != [];
     discordStoreTokenRejected = failures (badDiscord {tokenFile = "/nix/store/TEST-token";}) != [];
     discordRelativeTokenRejected = failures (badDiscord {tokenFile = "TEST-token";}) != [];

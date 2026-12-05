@@ -195,12 +195,6 @@ in {
     discord = {
       enable = lib.mkEnableOption "Discord durable ingress, shared turns and delivery";
 
-      appId = lib.mkOption {
-        type = lib.types.str;
-        default = "";
-        description = "Discord application ID used in the account key.";
-      };
-
       environment = lib.mkOption {
         type = lib.types.enum ["production" "sandbox" "test"];
         default = "production";
@@ -212,12 +206,6 @@ in {
         default = null;
         example = "/run/secrets/TEST-discord-token";
         description = "Protected bot token file, supplied as an absolute string outside the Nix store and loaded with systemd credentials.";
-      };
-
-      ownerUserIds = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [];
-        description = "Discord user IDs granted host owner authority and private-message admission.";
       };
     };
 
@@ -445,13 +433,10 @@ in {
         message = "QQ official ingress requires protected appIdFile, appSecretFile and bindPepperFile absolute string paths outside /nix/store, without Nix string context or dot segments";
       }
       {
-        assertion = !cfg.discord.enable || (
-          builtins.match ".*[^[:space:]].*" cfg.discord.appId != null
-          && officialCredentialPath cfg.discord.tokenFile
-          && cfg.discord.ownerUserIds != []
-          && lib.all (id: builtins.match ".*[^[:space:]].*" id != null && !(lib.hasInfix "," id)) cfg.discord.ownerUserIds
-        );
-        message = "Discord requires an appId, a protected tokenFile outside /nix/store, and at least one owner user ID";
+        # The application and owner IDs come from a host environment file
+        # (AI_DISCORD_APP_ID, AI_DISCORD_OWNER_USER_IDS), like QQ's owner.env.
+        assertion = !cfg.discord.enable || officialCredentialPath cfg.discord.tokenFile;
+        message = "Discord requires a protected tokenFile absolute string path outside /nix/store, without Nix string context or dot segments";
       }
       {
         assertion =
@@ -541,10 +526,8 @@ in {
         }
         // lib.optionalAttrs cfg.discord.enable {
           AI_DISCORD_ENABLED = "true";
-          AI_DISCORD_APP_ID = cfg.discord.appId;
           AI_DISCORD_ENVIRONMENT = cfg.discord.environment;
           AI_DISCORD_TOKEN_FILE = "/run/credentials/${serviceName}.service/discord-token";
-          AI_DISCORD_OWNER_USER_IDS = lib.concatStringsSep "," cfg.discord.ownerUserIds;
         }
         // lib.optionalAttrs cfg.voiceAsr.enable {
           AI_VIDEO_WHISPER_MODEL_PATH = toString cfg.voiceAsr.model;
