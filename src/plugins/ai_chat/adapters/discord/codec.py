@@ -32,12 +32,12 @@ class DecodedMessage:
     reply_to_native_message_id: str | None = field(repr=False)
 
 
-def _body(message: Message, bot_user_id: str) -> MessageBody:
+def _body(message: Message, bot_mentions: set[tuple[str, str | None]]) -> MessageBody:
     nodes = []
     mentions = {item.user.id: item for item in message.mentions}
     tokens = list(parse_markup(message.content))
     # Like QQ's group @, a leading @bot only addresses the bot, so "@bot /model" is a command.
-    if (tokens and tokens[0].kind == "user" and tokens[0].id == bot_user_id
+    if (tokens and (tokens[0].kind, tokens[0].id) in bot_mentions
             and "".join(token.text for token in tokens[1:]).strip()):
         tokens.pop(0)
         if tokens[0].kind == "text":
@@ -122,6 +122,11 @@ def decode_message(dispatch: Dispatch, identity: DiscordIdentity, now: int) -> D
     except (ValueError, OverflowError, OSError):
         occurred = now
     display = (message.member.nick if message.member else None) or message.author.global_name or message.author.username
-    return DecodedMessage(endpoint, actor, message.id, None, display, identity.role(message), _body(message, identity.bot_user_id),
-                          any(m.user.id == identity.bot_user_id for m in message.mentions),
+    # Discord offers the bot's managed role next to the bot itself when typing @gaoji.
+    guild = identity.guilds.get(message.guild_id) if message.guild_id else None
+    bot_roles = {role.id for role in guild.roles if role.bot_id == identity.bot_user_id} if guild else set()
+    bot_mentions = {("user", identity.bot_user_id), *(("role", role) for role in bot_roles)}
+    return DecodedMessage(endpoint, actor, message.id, None, display, identity.role(message), _body(message, bot_mentions),
+                          any(m.user.id == identity.bot_user_id for m in message.mentions)
+                          or not bot_roles.isdisjoint(message.mention_roles),
                           occurred, now, _reply(message))

@@ -181,12 +181,18 @@ class IdentityTests(unittest.TestCase):
         def body(content):
             data = parse_dispatch({"op": 0, "s": 1, "t": "MESSAGE_CREATE",
                                    "d": message(content=content, mentions=[bot])}).data
-            return _body(data, numeric).nodes
+            return _body(data, {("user", numeric), ("role", numeric)}).nodes
 
         self.assertEqual([(type(n), n.text) for n in body(f"<@{numeric}>  /model")], [(TextNode, "/model")])
         self.assertEqual([type(n) for n in body(f"<@{numeric}> ")], [MentionNode, TextNode])
         kept = body(f"TEST_TEXT <@{numeric}>")
         self.assertEqual([type(n) for n in kept], [TextNode, MentionNode])
+        self.assertEqual([n.text for n in body(f"<@&{numeric}> /model")], ["/model"])
+
+    def test_bot_role_mention_addresses_the_bot(self):
+        self.assertFalse(self.decode().mentions_bot)
+        self.assertTrue(self.decode(mention_roles=["TEST_ROLE"]).mentions_bot)
+        self.assertFalse(self.decode(mention_roles=["TEST_OTHER_ROLE"]).mentions_bot)
 
     def test_lifecycle_and_missing_evidence(self):
         self.identity.update(dispatch("GUILD_UPDATE", {"id": "TEST_GUILD", "name": "TEST_NAME"}))
