@@ -24,7 +24,7 @@ from src.plugins.ai_chat.platform_types import EndpointKey,ActorKey,AccountKey
 from src.plugins.ai_chat.proactive import is_candidate_message
 from src.plugins.ai_chat.conversation_config import proactive_state,proactive_attention,in_quiet_utc
 from src.plugins.ai_chat import daily_budgets
-from src.plugins.ai_chat.adapters.qq_official import peer_bots
+from src.plugins.ai_chat.application import peer_bots
 from src.plugins.ai_chat.adapters.qq_official.proactive_delivery import ProactiveLifetime,score_and_deliver
 
 from ...platform_delivery.attention import advance_attention, due_group

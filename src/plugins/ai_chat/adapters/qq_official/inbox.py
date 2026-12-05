@@ -14,7 +14,7 @@ from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
 from src.qq_official.events import EventParseError, LIFECYCLE_EVENTS, MESSAGE_EVENTS, parse_dispatch
 from src.qq_official.gateway import GatewayCheckpoint
 
-from . import peer_bots
+from ...application import peer_bots
 from .authority import OwnerAuthority
 from .binding import BindingCommand, BindingContext, BindingReducer
 from .codec import DecodedMessage, RejectedMessage, decode_message

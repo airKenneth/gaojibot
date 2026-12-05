@@ -105,6 +105,14 @@ class DiscordTurnTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
     def replies(self):
         return [row['body_json'] for row in self.rows('SELECT body_json FROM deliveries ORDER BY delivery_id')]
 
+    def test_other_bots_are_heard_but_bot_exchanges_stop(self):
+        peer = {**USER, 'id': 'TEST_PEER_BOT', 'username': 'TEST_PEER', 'bot': True}
+        self.assertEqual([self.send('TEST bot', author=peer).ingested.reply_requested for _ in range(4)],
+                         [True, True, True, False])
+        self.assertIn('TEST_DISPLAY（机器人）', [row['sender_display'] for row in self.rows('SELECT sender_display FROM messages')])
+        self.assertTrue(self.send('TEST human').ingested.reply_requested)
+        self.assertTrue(self.send('TEST bot again', author=peer).ingested.reply_requested)
+
     async def test_admin_stop_and_owner_start_answer_in_the_channel(self):
         stop = self.send('/stop', ADMIN)
         self.assertTrue(stop.ingested.reply_requested)

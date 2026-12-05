@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ...application.turn_context import BOT_DISPLAY_SUFFIX
+from .turn_context import BOT_DISPLAY_SUFFIX
 
 STREAK_LIMIT = 3
 # A human message older than this no longer counts as "someone is talking".

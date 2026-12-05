@@ -87,9 +87,8 @@ class DiscordInboxTests(InboxFixture, unittest.TestCase):
         self.store.on_session(self.token, None)
         self.assertIsNone(self.store.checkpoint(self.token))
 
-    def test_bots_threads_and_unmentioned_chat_do_not_trigger(self):
-        for author in (BOT, {**BOT, 'id': 'TEST_OTHER_BOT'}):
-            self.accept('MESSAGE_CREATE', message(author=author, mentions=[BOT]))
+    def test_own_messages_threads_and_unmentioned_chat_do_not_trigger(self):
+        self.accept('MESSAGE_CREATE', message(id='TEST_OWN', author=BOT, mentions=[BOT]))
         self.accept('CHANNEL_CREATE', {**CHANNEL, 'id': 'TEST_THREAD', 'type': 11})
         self.accept('MESSAGE_CREATE', message(channel_id='TEST_THREAD', mentions=[BOT]))
         chat = self.accept('MESSAGE_CREATE', message())

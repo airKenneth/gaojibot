@@ -172,7 +172,9 @@ class IdentityTests(unittest.TestCase):
         self.assertIsNone(self.decode(message_reference={"message_id": "TEST_REPLY", "channel_id": "TEST_CHANNEL", "guild_id": "TEST_OTHER"}).reply_to_native_message_id)
         self.assertIsNone(self.decode(author=BOT))
         self.assertIsNone(self.decode(author={**USER, "id": "TEST_BOT"}))
-        self.assertIsNone(self.decode(author={**USER, "bot": True}))
+        other_bot = self.decode(author={**USER, "bot": True})
+        self.assertTrue(other_bot.sender_is_bot)
+        self.assertFalse(self.decode().sender_is_bot)
 
     def test_leading_bot_mention_is_not_part_of_the_text(self):
         numeric = str(10**18)

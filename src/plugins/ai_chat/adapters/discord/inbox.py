@@ -5,6 +5,7 @@ from functools import partial
 
 from src.discord_api.events import Ready, parse_dispatch
 from src.discord_api.gateway import GatewaySession
+from ...application import peer_bots
 from ...application.conversation_control import ingest as ingest_control
 from ...conversation_keys import account_job_kind
 from ...message_ir import render_prompt_text
@@ -132,7 +133,7 @@ class DiscordInbox(InboxStore):
             endpoint_row=row, decoded=decoded, input_text=render_prompt_text(decoded.body), input_version=1,
             trigger_requested=decoded.mentions_bot, ledger=self.ledger, now=now,
             ledger_values=self._ledger_values, record_index=lambda *args: None,
-            control=partial(ingest_control, authority=self.identity), allow_reply=lambda *args: True)
+            control=partial(ingest_control, authority=self.identity), allow_reply=_allow_reply)
         if self.cache is not None:
             self.cache.enqueue(cursor, endpoint, ingested.canonical_message_id, decoded.body, now)
         if ingested.reply_requested:
@@ -152,8 +153,8 @@ class DiscordInbox(InboxStore):
             AND m.source_endpoint_key=? AND c.scope_key=?""",
             (decoded.endpoint.account.key, decoded.endpoint.key, reference, decoded.endpoint.key, scope_key)).fetchone() if reference else None
         reply = (target['native_message_id'], target['direction'] == 'outbound') if target else None
-        return reply, (None, None), {'sender_display': decoded.sender_display, 'body': decoded.body,
-            'raw_event': {'source': 'discord'}}
+        return reply, (None, None), {'sender_display': peer_bots.display(decoded), 'body': decoded.body,
+            'raw_event': {'source': 'discord', 'sender_is_bot': decoded.sender_is_bot}}
 
     def source_role(self, cursor, endpoint, actor, canonical, *, now):
         row = cursor.execute("""SELECT payload_json FROM qq_official_inbound_events
@@ -171,3 +172,7 @@ class DiscordInbox(InboxStore):
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token)
             return observe_identity(cursor, token, lambda: self.identity.bot_user_id, int(self.clock()), 'self_api')
+
+
+def _allow_reply(cursor, endpoint, decoded, now):
+    return not (decoded.sender_is_bot and peer_bots.exchange_exhausted(cursor, endpoint.key, now))

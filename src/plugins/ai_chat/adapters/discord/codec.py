@@ -30,6 +30,8 @@ class DecodedMessage:
     occurred_at: int
     received_at: int
     reply_to_native_message_id: str | None = field(repr=False)
+    # Other bots are ordinary speakers; application/peer_bots.py bounds bot-to-bot exchanges.
+    sender_is_bot: bool = False
 
 
 def _body(message: Message, bot_mentions: set[tuple[str, str | None]]) -> MessageBody:
@@ -84,7 +86,7 @@ def decode_message(dispatch: Dispatch, identity: DiscordIdentity, now: int) -> D
     message = dispatch.data
     if dispatch.event_type != "MESSAGE_CREATE" or not isinstance(message, Message):
         return None
-    if message.author.bot or message.author.id == identity.bot_user_id:
+    if message.author.id == identity.bot_user_id:
         return None
     channel = identity.channels.get(message.channel_id)
     if message.guild_id is not None:
@@ -129,4 +131,4 @@ def decode_message(dispatch: Dispatch, identity: DiscordIdentity, now: int) -> D
     return DecodedMessage(endpoint, actor, message.id, None, display, identity.role(message), _body(message, bot_mentions),
                           any(m.user.id == identity.bot_user_id for m in message.mentions)
                           or not bot_roles.isdisjoint(message.mention_roles),
-                          occurred, now, _reply(message))
+                          occurred, now, _reply(message), bool(message.author.bot))

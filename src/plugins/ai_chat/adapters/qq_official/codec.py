@@ -107,7 +107,7 @@ class DecodedMessage:
     reference: ReferenceEvidence = field(repr=False)
     evidence: ConversionEvidence = field(repr=False)
     # Another bot in the group. Its messages are ordinary chat, labelled so the
-    # model knows who it is talking to; peer_bots.py bounds bot-to-bot exchanges.
+    # model knows who it is talking to; application/peer_bots.py bounds bot-to-bot exchanges.
     sender_is_bot: bool = False
 
 
