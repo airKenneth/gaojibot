@@ -69,7 +69,7 @@ class ModelLeaseFenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(caught.exception, lost)
         self.provider.create_completion.assert_awaited_once()
 
-    async def test_fallback_rechecks_owner_after_primary_failure(self):
+    async def test_failure_rechecks_owner(self):
         async def fail(*args, **kwargs):
             self.owned = False
             raise LLMConnectionError("fixed test connection failure")
@@ -251,13 +251,12 @@ class ModelLeaseFenceTests(unittest.IsolatedAsyncioTestCase):
             await self.gateway.list_models(self.primary)
         self.provider.list_models.assert_not_awaited()
 
-    async def test_without_fence_legacy_fallback_still_succeeds(self):
+    async def test_without_fence_failure_is_raised_without_another_model(self):
         self.provider.create_completion.side_effect = [LLMConnectionError("test failure"), "ok"]
         token = active_job_fence.set(None)
         try:
-            result = await self.gateway.create_completion_with_profile(self.primary, messages=[])
+            with self.assertRaises(LLMConnectionError):
+                await self.gateway.create_completion_with_profile(self.primary, messages=[])
         finally:
             active_job_fence.reset(token)
-        self.assertEqual(result.profile, self.backup)
-        self.assertEqual(result.response, "ok")
-        self.assertEqual(self.provider.create_completion.await_count, 2)
+        self.provider.create_completion.assert_awaited_once()
