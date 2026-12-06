@@ -22,7 +22,7 @@ Summary: 操作本会话常驻 Chromium 浏览器（前台 `run_code` 或后台 
    - 群聊：只支持扫码或手机确认，不索取、猜测或使用密码、短信验证码。有人在群里发了也不用，提醒撤回。
 5. 需要人工验证时：
    - 打开目标页，前台调用 `browser_takeover` 向原会话发一次性链接（10 分钟）。群接管仅限上述已授权的 bot 公共小号，先说明“这个登录全群可用”；个人账号一律转私聊。请用户点「开始接管」，亲自拖滑块、扫码或手机确认后点「完成」并回原会话。期间不要操作页面；后台任务交回前台发链接，不自动解验证码。
-   - 已授权的群公共小号若只需发二维码：定位真实二维码，只截必要区域到 `/work/login-qr.png`；不要截密码、cookie 或浏览器存储值。
+   - 用户要直接扫码（私聊里登本人账号，或已授权的群公共小号）：定位真实二维码，只截必要区域到 `/work/login-qr.png`；不要截密码、cookie 或浏览器存储值。二维码藏在「扫码登录」之类的标签后面时，先读页面快照找到真实入口再点。
      前台用 `send_image`（或 `run_code` 内 `await tools.send_image({ path: '/work/login-qr.png', request_id })`），后台用 `gaoji send-image` / `gaoji send-file /work/login-qr.png --request-id <本次随机ID>` 发回本会话。
      保留原 request_id，用 `gaoji status --request-id <原ID>` 核对投递；已登记不等于已发送。
      失败/结果不明要说明，不换 ID 盲重试；二维码变更属于新操作，不能静默重复发码。

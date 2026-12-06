@@ -112,23 +112,21 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[0].kind, "tool_rejected")
         self.assertIn("未向本轮开放", events[0].result)
 
-    async def test_duplicate_non_idempotent_call_is_stopped(self) -> None:
+    async def test_duplicate_non_idempotent_call_is_refused_and_the_turn_goes_on(self) -> None:
         execute = AsyncMock(return_value='{"ok":true}')
         events = []
 
         async def sink(event):
             events.append(event)
 
-        with patch(
-            "src.plugins.ai_chat.agent_loop._create_completion",
-            new=AsyncMock(
-                side_effect=[
-                    _tool_response("say", {"text": "处理中"}, "call-1"),
-                    _tool_response("say", {"text": "处理中"}, "call-2"),
-                    _final(),
-                ]
-            ),
-        ):
+        model = AsyncMock(
+            side_effect=[
+                _tool_response("say", {"text": "处理中"}, "call-1"),
+                _tool_response("say", {"text": "处理中"}, "call-2"),
+                _final(),
+            ]
+        )
+        with patch("src.plugins.ai_chat.agent_loop._create_completion", new=model):
             await ask_deepseek_with_tools(
                 "处理任务",
                 [_tool("say", {"text": {"type": "string"}}, ["text"])],
@@ -143,6 +141,8 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(rejected), 1)
         self.assertIn("重复", rejected[0].result)
         self.assertTrue(rejected[0].fingerprint)
+        # The model may still choose another tool after the refusal.
+        self.assertIn("tools", model.await_args.kwargs)
 
     async def test_timeout_runs_compensation_and_records_duration(self) -> None:
         async def blocked(_name, _arguments):

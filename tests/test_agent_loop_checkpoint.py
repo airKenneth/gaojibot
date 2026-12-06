@@ -172,7 +172,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
             await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
         execute.assert_awaited_once()
         self.assertIn('重复', str(model.await_args.kwargs['messages']))
-        self.assertNotIn('tools', model.await_args.kwargs)
+        self.assertIn('tools', model.await_args.kwargs)
 
     async def test_parallel_quiet_calls_remind_once_after_resume(self):
         names = tuple(f'tool-{index}' for index in range(13))

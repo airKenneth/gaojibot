@@ -830,11 +830,11 @@ async def ask_deepseek_with_tools(
                 fingerprint_history,
                 fingerprint_counts,
             ):
+                # Refuse only this call; the turn goes on and the total-call budget still bounds loops.
                 validation_error = (
-                    "检测到重复或循环工具调用，已阻止再次执行，避免重复副作用。"
+                    "检测到重复或循环工具调用，这次没有执行。页面或状态可能已经变了："
+                    "换一种写法或做法继续；做不下去就照实说明卡在哪。"
                 )
-                budget_exhausted = True
-                stop_reason = validation_error
             else:
                 validation_error = ""
             if validation_error:
