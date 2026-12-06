@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, Mock
 
 
 from src.plugins.ai_chat.llm_gateway import (
-    LLMConnectionError,
     LLMGateway,
     LLMProviderError,
     OpenAIChatProvider,
@@ -21,7 +20,6 @@ from src.plugins.ai_chat.model_budget import (
     active_model_budget,
     model_budget_scope,
 )
-from src.plugins.ai_chat.model_catalog import ModelCatalog
 from tests.test_llm_gateway import profile, FakeStream, stream_chunk
 
 
@@ -104,30 +102,6 @@ class ModelBudgetTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ModelBudgetExceeded):
                 await self.gateway.create_completion(self.profile, messages=[])
         self.assertEqual(self.provider.create_completion.await_count, 2)
-
-    async def test_fallback_is_another_charged_attempt(self):
-        primary = replace(
-            self.profile, fallback_profiles=("backup",), max_output_tokens=100
-        )
-        backup = replace(profile("backup"), max_output_tokens=100)
-        catalog = ModelCatalog(
-            {item.name: item for item in (primary, backup)},
-            default_profile=primary.name,
-        )
-        self.gateway = LLMGateway({"openai-chat": self.provider}, catalog=catalog)
-        self.provider.create_completion.side_effect = [
-            LLMConnectionError("offline"),
-            completion(),
-        ]
-        budget = ModelCallBudget(3000)
-        with model_budget_scope(budget):
-            result = await self.gateway.create_completion_with_profile(
-                primary, messages=[]
-            )
-        self.assertEqual(result.profile.name, "backup")
-        self.assertEqual(budget.summary()["requests"], 2)
-        self.assertGreater(budget.charged_tokens, 600)
-        self.assertFalse(budget.summary()["usage_known"])
 
     async def test_compatibility_retry_also_consumes_request_budget(self):
         self.provider.create_completion.side_effect = LLMProviderError(

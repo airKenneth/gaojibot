@@ -145,7 +145,7 @@ class AgySessionTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(asyncio.to_thread, server.shutdown)
         self.selected = replace(agy_profile(), base_url=f"http://127.0.0.1:{server.server_address[1]}/v1")
         self.provider = OpenAIChatProvider()
-        self.gateway = LLMGateway({"openai-chat": self.provider}, fallback_enabled=False)
+        self.gateway = LLMGateway({"openai-chat": self.provider})
         self.addAsyncCleanup(self.gateway.close)
         self.account = AccountKey("qq-official", "TEST_APP", "test")
 

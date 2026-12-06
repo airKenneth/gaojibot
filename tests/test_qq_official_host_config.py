@@ -39,6 +39,13 @@ class HostConfigTests(unittest.TestCase):
         self.assertTrue(config.files['generation_enabled'])
         self.assertIsNone(config.proactive)
 
+    def test_proactive_has_no_model_of_its_own(self):
+        config=HostConfiguration.parse(json.dumps(self.raw|dict(native_background={'proactive':{'enabled':True,'max_reply_chars':180}})))
+        self.assertEqual((config.proactive.enabled,config.proactive.max_reply_chars),(True,180))
+        with self.assertLogs('src.plugins.ai_chat.adapters.qq_official.host_config',level='WARNING'):
+            config=HostConfiguration.parse(json.dumps(self.raw|dict(native_background={'proactive':{'enabled':True,'profile':'TEST'}})))
+        self.assertIsNone(config.proactive)
+
     def test_legacy_proofs_and_migration_settings_are_ignored(self):
         raw=self.raw|dict(onebot_accounts=None,deadlines='obsolete',
             files={'private_directory':'/tmp/TEST_FILES','native_routes':'obsolete','download':'obsolete'})

@@ -57,8 +57,7 @@ class DiscordBillingTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
                         capabilities=replace(profile.capabilities, video=True))
         self.app.model_catalog = ModelCatalog({p.name: p for p in (profile, video)}, default_profile='test')
         self.provider = UsageProvider()
-        self.app.llm_gateway = LLMGateway({'openai-chat': self.provider}, catalog=self.app.model_catalog,
-                                         fallback_enabled=False)
+        self.app.llm_gateway = LLMGateway({'openai-chat': self.provider}, catalog=self.app.model_catalog)
         self.addAsyncCleanup(self.app.llm_gateway.close)
         self.app.sandbox_manager = SimpleNamespace(ensure_default=AsyncMock(return_value={'sandbox_id': 'TEST_VM'}),
                                                    read_file=AsyncMock(return_value=metadata_clip()))

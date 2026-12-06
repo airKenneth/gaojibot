@@ -46,7 +46,7 @@ class BackgroundVideoTests(unittest.IsolatedAsyncioTestCase):
             logger=logging.getLogger(__name__),db_call=self.calls,message_ledger=f.ledger,usage_store=self.usage,
             model_preferences=SimpleNamespace(get_explicit=lambda _:None),sandbox_manager=self.manager,
             model_catalog=ModelCatalog({'testvideo':profile},default_profile='testvideo'),
-            llm_gateway=LLMGateway(providers={'openai-chat':Provider()},fallback_enabled=False),
+            llm_gateway=LLMGateway(providers={'openai-chat':Provider()}),
             model_billing=ModelBilling(f.database))
         fake_gateway(self.app)
         self.service = OfficialBackgroundAgents(runtime,f.token,self.app)

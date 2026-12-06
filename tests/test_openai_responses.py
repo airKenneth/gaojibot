@@ -20,7 +20,6 @@ from src.plugins.ai_chat.llm_gateway import (
     LLMProviderError,
     LLMRateLimitError,
     OpenAIResponsesProvider,
-    _profile_supports_request,
     _request_for_profile,
     _responses_request,
     _responses_response,
@@ -180,10 +179,6 @@ class ResponsesConversionTests(unittest.TestCase):
         self.assertEqual(_responses_request(selected, prepared)["max_output_tokens"], 128)
         reservation.finish(_responses_response(payload()).usage)
         self.assertEqual(reservation.budget.charged_tokens, 18)
-        self.assertFalse(_profile_supports_request(
-            replace(selected, capabilities=replace(selected.capabilities, video=True)),
-            {"messages": [{"role": "user", "content": [{"type": "video_url"}]}]},
-        ))
 
 
 class ResponsesProviderTests(unittest.IsolatedAsyncioTestCase):

@@ -86,7 +86,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
         self.vision_profile=ModelProfile('testvision','openai','openai-chat','TEST_VISION',
             'https://model.example.invalid',api_key='TEST_ONLY',max_input_tokens=4096,max_output_tokens=256,
             capabilities=ModelCapabilities(vision=True))
-        gateway=LLMGateway(providers={'openai-chat':Provider()},fallback_enabled=False)
+        gateway=LLMGateway(providers={'openai-chat':Provider()})
         worker=object.__new__(VisionWorker)
         worker.model_catalog=ModelCatalog({'testvision':self.vision_profile},default_profile='testvision')
         worker.vision_profile_name='testvision';worker.llm_gateway=gateway
@@ -329,8 +329,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                 patch('src.plugins.ai_chat.agent_loop._create_completion') as chat:
             async with platform() as fake:
                 runtime = await self.start(fake, flags={'stickers': True}, images=True,
-                    background=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True),
-                                                  proactive_profile='test'))
+                    background=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True)))
                 self.addAsyncCleanup(runtime.stop)
                 async def emit(native, text):
                     await fake.emit('GROUP_MESSAGE_CREATE', {'id': native, 'content': text,

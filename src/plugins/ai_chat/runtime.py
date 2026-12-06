@@ -289,7 +289,6 @@ def _build_app_context(
     llm_gateway = _construction.own(LLMGateway(
         local_model=local_model,
         catalog=model_catalog,
-        fallback_enabled=settings.model_fallback_enabled,
         failure_threshold=settings.model_circuit_failure_threshold,
         cooldown_seconds=settings.model_circuit_cooldown_seconds,
         long_cooldown_seconds=(

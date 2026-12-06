@@ -16,7 +16,7 @@ from src.plugins.ai_chat import sandbox_video
 from src.plugins.ai_chat.video_format import duration
 from src.plugins.ai_chat.model_catalog import ModelCapabilities, ModelProfile
 from src.plugins.ai_chat.model_budget import ModelCallBudget, model_budget_scope
-from src.plugins.ai_chat.llm_gateway import LLMGateway, LLMConfigError, LLMUnavailableError, _profile_supports_request
+from src.plugins.ai_chat.llm_gateway import LLMGateway, LLMConfigError, LLMUnavailableError
 
 
 def box(kind, body):
@@ -130,7 +130,7 @@ class VideoModelTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(client.close)
         selected = ModelProfile('test','openai','openai-chat','TEST_MODEL','https://example.invalid/v1',
             api_key='TEST_KEY',capabilities=ModelCapabilities(video=True))
-        gateway = LLMGateway(fallback_enabled=False)
+        gateway = LLMGateway()
         self.addAsyncCleanup(gateway.close)
         with patch('src.plugins.ai_chat.llm_gateway.OpenAIChatProvider._client',return_value=client):
             result = await gateway.create_completion(selected,messages=[{'role':'user','content':[
@@ -148,10 +148,9 @@ class VideoModelTests(unittest.IsolatedAsyncioTestCase):
         profile = ModelProfile('test','openai','openai-chat','TEST_MODEL','https://example.invalid',
             api_key_required=False,max_input_tokens=4096,max_output_tokens=256,
             capabilities=ModelCapabilities.from_mapping('openai-chat',{'video':True}))
-        gateway = LLMGateway(providers={'openai-chat':Provider(),'anthropic-messages':Provider()},fallback_enabled=False)
+        gateway = LLMGateway(providers={'openai-chat':Provider(),'anthropic-messages':Provider()})
         request = {'messages':[{'role':'user','content':[{'type':'video_url','video_url':{'url':'data:video/mp4;base64,'+'A'*100000}}]}]}
         for bad in (replace(profile,capabilities=ModelCapabilities()),replace(profile,protocol='anthropic-messages')):
-            self.assertFalse(_profile_supports_request(bad,request))
             with self.assertRaises((LLMConfigError,LLMUnavailableError)):
                 await gateway.create_completion(bad,**request)
         self.assertFalse(calls)

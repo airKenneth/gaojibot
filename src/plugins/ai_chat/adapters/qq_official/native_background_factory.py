@@ -18,14 +18,17 @@ class ProactiveConfiguration:
             raise ValueError('invalid_proactive_configuration')
 
 
-def background_factory(*,proactive_configuration=ProactiveConfiguration(),proactive_profile=None):
+def background_factory(*,proactive_configuration=ProactiveConfiguration()):
     async def create(runtime,token):
         app=runtime.application
         proactive=None
         if proactive_configuration.enabled:
-            if app is None or app.usage_store is None or not proactive_profile:
+            if app is None or app.usage_store is None:
                 raise ValueError('native_proactive_host_unavailable')
-            profile=app.model_catalog.resolve(proactive_profile)
+            def conversation_profile(endpoint):
+                scope=endpoint.scope
+                return app.model_catalog.resolve_preference(app.model_preferences.get_conversation_default(scope)
+                    or app.settings.model_profile_for_scope(scope))
             async def usage(endpoint,actor,trace):
                 await runtime._calls(app.usage_store.record,scope_key=endpoint.scope.key,source='proactive',
                     provider=trace.provider,model=trace.model,input_tokens=trace.input_tokens,
@@ -33,7 +36,7 @@ def background_factory(*,proactive_configuration=ProactiveConfiguration(),proact
             from src.plugins.ai_chat.prompt import PERSONA
             from src.plugins.ai_chat.runtime_clock import runtime_clock_prompt
             scorer=SharedProactiveScorer(
-                profile=profile,
+                profile_resolver=conversation_profile,
                 persona=app.settings.system_prompt or PERSONA,
                 clock_prompt=runtime_clock_prompt,
                 max_reply_chars=proactive_configuration.max_reply_chars,

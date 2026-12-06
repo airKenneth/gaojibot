@@ -17,9 +17,7 @@ from .config import settings
 from .llm_gateway import (
     LLMConfigError,
     LLMEmptyResponseError,
-    LLMError,
     LLMGateway,
-    classify_llm_failure,
     thinking_extra_body,
 )
 from .model_catalog import ModelCatalog, ModelProfile
@@ -1218,42 +1216,28 @@ async def _completion_with_optional_stream(
     recovery[token_field] = min(
         int(recovery.get(token_field) or actual.max_output_tokens or 4096), 4096
     )
-    excluded = {actual.name}
+    retry_profile = replace(actual, thinking="disabled")
 
-    # Buffer repairs until a usable final answer exists; never replay tool execution.
-    for use_fallback in (False, True):
-        retry_profile = (
-            profile if use_fallback else replace(actual, thinking="disabled")
-        )
-        options = dict(recovery)
-        if use_fallback:
-            options["excluded_profiles"] = frozenset(excluded)
-        try:
-            repaired, _ = await asyncio.wait_for(
-                _completion_once(None, retry_profile, trace=trace, **options),
-                timeout=60.0,
-            )
-        except (LLMError, asyncio.TimeoutError) as exc:
-            if use_fallback or not classify_llm_failure(exc).retryable:
-                raise
-            continue
-        repaired_profile = _actual_profile(retry_profile)
-        repaired_choice = repaired.choices[0]
-        repaired_message = repaired_choice.message
-        if (
-            (repaired_message.content or "").strip()
-            and not getattr(repaired_message, "tool_calls", None)
-        ):
-            return repaired, ""
-        if (
-            getattr(repaired_message, "refusal", None)
-            or getattr(repaired_choice, "finish_reason", None) == "content_filter"
-        ):
-            if trace is not None:
-                trace.add_usage(repaired)
-            raise LLMEmptyResponseError("Model declined the final-answer repair")
-        _record_empty_completion(trace, repaired_profile, repaired)
-        excluded.add(repaired_profile.name)
+    # Buffer the repair until a usable final answer exists; never replay tool execution.
+    repaired, _ = await asyncio.wait_for(
+        _completion_once(None, retry_profile, trace=trace, **recovery),
+        timeout=60.0,
+    )
+    repaired_choice = repaired.choices[0]
+    repaired_message = repaired_choice.message
+    if (
+        (repaired_message.content or "").strip()
+        and not getattr(repaired_message, "tool_calls", None)
+    ):
+        return repaired, ""
+    if (
+        getattr(repaired_message, "refusal", None)
+        or getattr(repaired_choice, "finish_reason", None) == "content_filter"
+    ):
+        if trace is not None:
+            trace.add_usage(repaired)
+        raise LLMEmptyResponseError("Model declined the final-answer repair")
+    _record_empty_completion(trace, retry_profile, repaired)
     raise LLMEmptyResponseError("Model returned no final answer after bounded recovery")
 
 

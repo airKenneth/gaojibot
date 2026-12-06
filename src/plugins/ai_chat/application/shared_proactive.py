@@ -33,16 +33,18 @@ def proactive_prompt(persona: str, clock_prompt: str) -> str:
 
 
 class SharedProactiveScorer:
-    def __init__(self, *, profile, persona, clock_prompt, max_reply_chars=120, record_usage, persona_resolver=None):
-        self.profile, self.persona, self.clock_prompt = profile, persona, clock_prompt
+    def __init__(self, *, profile_resolver, persona, clock_prompt, max_reply_chars=120, record_usage, persona_resolver=None):
+        self.profile_resolver, self.persona, self.clock_prompt = profile_resolver, persona, clock_prompt
         self.max_reply_chars, self.record_usage = max_reply_chars, record_usage
         self.persona_resolver = persona_resolver
 
     async def __call__(self, *, text, history, endpoint, actor) -> ProactiveDecision:
+        # The same model this conversation replies with: its /model choice, else the global default.
+        profile = self.profile_resolver(endpoint)
         trace = AgentTrace(
-            provider=self.profile.provider_identity,
-            model=self.profile.model,
-            profile=self.profile.name,
+            provider=profile.provider_identity,
+            model=profile.model,
+            profile=profile.name,
         )
         lines = []
         for item in history:
@@ -63,7 +65,7 @@ class SharedProactiveScorer:
             payload = await ask_deepseek_json(
                 proactive_prompt(active_persona or self.persona, self.clock_prompt()),
                 user,
-                profile=self.profile,
+                profile=profile,
                 trace=trace,
             )
         finally:

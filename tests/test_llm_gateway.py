@@ -20,6 +20,7 @@ from src.plugins.ai_chat.llm_gateway import (
     LLMOutcomeUnknownError,
     LLMProviderError,
     LLMRateLimitError,
+    LLMUnavailableError,
     ModelCircuit,
     OpenAIChatProvider,
     _anthropic_request,
@@ -104,10 +105,8 @@ class FakeStream:
 
 
 class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
-    async def test_nonstream_deadline_has_unknown_outcome_and_does_not_fallback(self):
-        primary = replace(
-            profile("primary"), timeout_seconds=0.02, fallback_profiles=("backup",)
-        )
+    async def test_nonstream_deadline_has_unknown_outcome(self):
+        primary = replace(profile("primary"), timeout_seconds=0.02)
         backup = profile("backup")
         catalog = ModelCatalog(
             {item.name: item for item in (primary, backup)},
@@ -134,7 +133,7 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call[0].name for call in provider.calls], ["primary"])
 
     async def test_upstream_timeout_without_dispatch_evidence_is_unknown(self):
-        primary = replace(profile("primary"), fallback_profiles=("backup",))
+        primary = profile("primary")
         backup = profile("backup")
         catalog = ModelCatalog(
             {item.name: item for item in (primary, backup)},
@@ -367,32 +366,6 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(gateway.health.acquire(selected.name))
         self.assertEqual(raw.close_count, 1)
 
-    async def test_chat_stream_uses_backup_and_records_final_route(self):
-        agent = importlib.import_module("src.plugins.ai_chat.agent_loop")
-        primary, backup = profile("primary"), profile("backup")
-        catalog = ModelCatalog({p.name: p for p in (primary, backup)}, default_profile=primary.name)
-        provider = RecordingProvider()
-        provider.create_completion = AsyncMock(side_effect=[
-            LLMRateLimitError("TEST_REJECTED"),
-            FakeStream(stream_chunk(), stream_chunk("answer\n\n", "stop")),
-        ])
-        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog)
-        sink, trace = AsyncMock(), agent.AgentTrace()
-        with (
-            patch.object(agent, "_model_catalog", catalog),
-            patch.object(agent, "_llm_gateway", gateway),
-        ):
-            response, emitted = await agent._create_streaming_completion(
-                sink, primary, trace=trace, messages=[],
-            )
-            self.assertEqual(agent._actual_profile(primary).name, backup.name)
-        self.assertEqual(response.choices[0].message.content, "answer\n\n")
-        self.assertEqual(emitted, "answer\n\n")
-        sink.assert_awaited_once_with("answer\n\n")
-        self.assertEqual(len(trace.model_routing), 1)
-        self.assertEqual(trace.model_routing[0]["actual_profile"], backup.name)
-        self.assertEqual(trace.model_routing[0]["outcomes"][-1]["status"], "succeeded")
-
     def test_qwen_thinking_uses_native_switch(self) -> None:
         agent = importlib.import_module("src.plugins.ai_chat.agent_loop")
         for mode, expected in (
@@ -433,33 +406,6 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(gpt_request["tool_choice"], forced)
 
-    async def test_fallback_does_not_leak_qwen_thinking_switch(self) -> None:
-        primary = profile("qwen-local", provider="qwen", thinking="enabled")
-        backup = profile("deepseek", provider="deepseek", thinking="disabled")
-        catalog = ModelCatalog(
-            {primary.name: primary, backup.name: backup},
-            default_profile=primary.name,
-        )
-
-        class FailingQwenProvider(RecordingProvider):
-            async def create_completion(self, selected, **kwargs):
-                self.calls.append((selected, kwargs))
-                if selected.name == primary.name:
-                    raise LLMConnectionError("unavailable")
-                return "ok"
-
-        provider = FailingQwenProvider()
-        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog)
-        result = await gateway.create_completion_with_profile(
-            primary, messages=[], extra_body={"enable_thinking": True}
-        )
-        self.assertEqual(result.profile.name, backup.name)
-        self.assertEqual(provider.calls[0][1]["extra_body"], {"enable_thinking": True})
-        self.assertEqual(
-            provider.calls[1][1]["extra_body"], {"thinking": {"type": "disabled"}}
-        )
-        await gateway.close()
-
     async def test_openai_profile_forwards_reasoning_effort(self) -> None:
         selected = profile("reasoning", provider="cliproxy")
         selected = selected.with_reasoning_effort("high")
@@ -471,57 +417,26 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(request["reasoning_effort"], "high")
 
-    async def test_retryable_failure_uses_fallback_and_opens_circuit(self) -> None:
+    async def test_retryable_failure_is_raised_without_trying_another_model(self) -> None:
         primary = profile("primary", provider="same-provider")
         backup = profile("backup", provider="same-provider")
-        primary = ModelProfile(
-            **{
-                **primary.__dict__,
-                "fallback_profiles": ("backup",),
-            }
-        )
         catalog = ModelCatalog(
             {primary.name: primary, backup.name: backup},
             default_profile=primary.name,
         )
+        provider = RecordingProvider()
+        provider.create_completion = AsyncMock(side_effect=LLMConnectionError("temporary network failure"))
+        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog, failure_threshold=1)
+        routes = []
 
-        class SelectiveProvider(RecordingProvider):
-            async def create_completion(self, selected, **kwargs):
-                self.calls.append((selected, kwargs))
-                if selected.name == "primary":
-                    raise LLMConnectionError("temporary network failure")
-                return selected.name
+        with self.assertRaises(LLMConnectionError):
+            await gateway.create_completion_with_profile(primary, route_sink=routes.append, messages=[])
+        with self.assertRaisesRegex(LLMUnavailableError, "primary"):
+            await gateway.create_completion_with_profile(primary, messages=[])
 
-        provider = SelectiveProvider()
-        gateway = LLMGateway(
-            {"openai-chat": provider},
-            catalog=catalog,
-            failure_threshold=1,
-        )
-
-        messages = [
-            {"role": "tool", "tool_call_id": "call-1", "content": "done"}
-        ]
-        first = await gateway.create_completion_with_profile(
-            primary,
-            messages=messages,
-        )
-        second = await gateway.create_completion_with_profile(
-            primary,
-            messages=[],
-        )
-
-        self.assertEqual(first.response, "backup")
-        self.assertEqual(first.profile.name, "backup")
-        self.assertEqual(provider.calls[1][1]["messages"], messages)
-        self.assertEqual(second.profile.name, "backup")
-        self.assertEqual(
-            [item[0].name for item in provider.calls],
-            ["primary", "backup", "backup"],
-        )
-        health = gateway.health_snapshot()
-        self.assertEqual(health["primary"]["status"], "open")
-        self.assertEqual(health["backup"]["fallback_uses"], 2)
+        self.assertEqual([call.args[0].name for call in provider.create_completion.await_args_list], ["primary"])
+        self.assertEqual(routes[0]["actual_profile"], "")
+        self.assertEqual(gateway.health_snapshot()["primary"]["status"], "open")
 
     async def test_content_policy_failure_does_not_try_another_model(self) -> None:
         primary = profile("primary")
@@ -552,45 +467,6 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
             [item[0].name for item in provider.calls],
             ["primary"],
         )
-
-    async def test_rejected_account_tries_three_models_then_another_provider(self) -> None:
-        profiles = {name: profile(name, provider="banned") for name in ("primary", "b1", "b2", "b3", "b4")}
-        profiles["other"] = profile("other", provider="other")
-        catalog = ModelCatalog(profiles, default_profile="primary")
-
-        class BannedProvider(RecordingProvider):
-            async def create_completion(self, selected, **kwargs):
-                self.calls.append((selected, kwargs))
-                if selected.provider == "banned":
-                    raise LLMProviderError(selected.provider, 403, "TEST_ACCOUNT_DISABLED")
-                return selected.name
-
-        provider = BannedProvider()
-        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog)
-
-        result = await gateway.create_completion_with_profile(profiles["primary"], messages=[])
-
-        self.assertEqual(result.response, "other")
-        self.assertEqual([item[0].name for item in provider.calls], ["primary", "b1", "b2", "other"])
-
-    async def test_unavailable_provider_falls_back(self) -> None:
-        primary = profile("primary", provider="empty-pool")
-        backup = profile("backup", provider="other")
-        catalog = ModelCatalog({primary.name: primary, backup.name: backup}, default_profile=primary.name)
-
-        class EmptyPoolProvider(RecordingProvider):
-            async def create_completion(self, selected, **kwargs):
-                self.calls.append((selected, kwargs))
-                if selected.name == "primary":
-                    raise LLMProviderError(selected.provider, 503, "TEST_NO_ACCOUNT")
-                return selected.name
-
-        provider = EmptyPoolProvider()
-        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog)
-
-        result = await gateway.create_completion_with_profile(primary, messages=[])
-
-        self.assertEqual(result.response, "backup")
 
     async def test_concurrent_requests_keep_their_own_profiles(self) -> None:
         first = profile("first")

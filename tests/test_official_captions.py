@@ -57,7 +57,7 @@ class CaptionWorkerTests(unittest.IsolatedAsyncioTestCase):
         profile = ModelProfile('testvision','openai','openai-chat','TEST_MODEL','https://example.invalid',
             api_key='TEST_KEY',max_input_tokens=4096,max_output_tokens=256,capabilities=ModelCapabilities(vision=True))
         catalog = ModelCatalog({'testvision':profile},default_profile='testvision')
-        gateway = LLMGateway(providers={'openai-chat':Provider()},fallback_enabled=False)
+        gateway = LLMGateway(providers={'openai-chat':Provider()})
         self.library = MediaLibrary(self.database,root=Path(self.temp.name),model_catalog=catalog,llm_gateway=gateway,vision_profile='testvision')
         self.addAsyncCleanup(self.library.close)
         self.vision = VisionWorker(model_catalog=catalog,llm_gateway=gateway,vision_profile='testvision')

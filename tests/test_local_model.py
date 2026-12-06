@@ -20,8 +20,8 @@ from src.plugins.ai_chat.local_model import LocalModelRuntime
 from src.plugins.ai_chat.model_catalog import ModelCatalog, ModelProfile
 
 
-QWEN = ModelProfile(name="qwen-local", provider="qwen", protocol="openai-chat", model="qwen3.8-27b", base_url="http://qwen.test/v1", api_key="", api_key_required=False, fallback_profiles=("deepseek",))
-DEEPSEEK = replace(QWEN, name="deepseek", provider="deepseek", model="deepseek-test", fallback_profiles=())
+QWEN = ModelProfile(name="qwen-local", provider="qwen", protocol="openai-chat", model="qwen3.8-27b", base_url="http://qwen.test/v1", api_key="", api_key_required=False)
+DEEPSEEK = replace(QWEN, name="deepseek", provider="deepseek", model="deepseek-test")
 
 
 class LocalModelTests(unittest.IsolatedAsyncioTestCase):
@@ -50,19 +50,18 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
     async def test_offline_skips_request_records_reason_and_recovers(self):
         await self.local.probe_once()
         calls = len(self.requests)
-        result = await self.gateway.create_completion_with_profile(QWEN, messages=[])
-        self.assertEqual(result.profile.name, "deepseek")
-        self.assertEqual(result.routing["reason_code"], "model_not_loaded")
-        self.assertEqual(result.routing["requested_profile"], "qwen-local")
-        self.assertEqual(result.routing["actual_profile"], "deepseek")
-        self.assertTrue(result.routing["fallback"])
+        routes = []
+        with self.assertRaisesRegex(LLMUnavailableError, "qwen-local"):
+            await self.gateway.create_completion_with_profile(QWEN, route_sink=routes.append, messages=[])
+        self.assertEqual(routes[0]["reason_code"], "model_not_loaded")
+        self.assertEqual(routes[0]["requested_profile"], "qwen-local")
+        self.assertEqual(routes[0]["actual_profile"], "")
         self.assertEqual(len(self.requests), calls, "chat must not perform health I/O")
-        self.assertEqual([item[0] for item in self.control_requests], ["deepseek"])
+        self.assertFalse(self.control_requests)
         self.models = [{"id": QWEN.model}]
         await self.local.probe_once()
         result = await self.gateway.create_completion_with_profile(QWEN, messages=[])
         self.assertEqual(result.profile.name, "qwen-local")
-        self.assertFalse(result.routing["fallback"])
         metrics = self.gateway.health_snapshot()[QWEN.name]
         self.assertEqual(metrics["request_count"], 1)
         self.assertIsNotNone(metrics["average_latency_ms"])
@@ -111,19 +110,23 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
             return "ok"
 
         self.provider.create_completion = fail_qwen
-        await self.gateway.create_completion_with_profile(QWEN, messages=[])
+        with self.assertRaises(LLMConnectionError):
+            await self.gateway.create_completion_with_profile(QWEN, messages=[])
         await self.local.probe_once()
-        result = await self.gateway.create_completion_with_profile(QWEN, messages=[])
-        self.assertEqual(result.routing["reason_code"], "circuit_open")
+        routes = []
+        with self.assertRaises(LLMUnavailableError):
+            await self.gateway.create_completion_with_profile(QWEN, route_sink=routes.append, messages=[])
+        self.assertEqual(routes[0]["reason_code"], "circuit_open")
         self.assertEqual([p for p, _ in self.control_requests].count(QWEN.name), 1)
         self.models = []
         await self.local.probe_once()
         self.models = [{"id": QWEN.model}]
         await self.local.probe_once()
-        await self.gateway.create_completion_with_profile(QWEN, messages=[])
+        with self.assertRaises(LLMConnectionError):
+            await self.gateway.create_completion_with_profile(QWEN, messages=[])
         self.assertEqual([p for p, _ in self.control_requests].count(QWEN.name), 2)
 
-    async def test_disabled_qwen_circuit_retries_without_clearing_cloud_circuit(self):
+    async def test_disabled_qwen_circuit_keeps_retrying_the_same_model(self):
         qwen = replace(QWEN, circuit_breaker_enabled=False)
         self.local.profile = qwen
         self.models = [{"id": qwen.model}]
@@ -150,23 +153,20 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
                 await gateway.create_completion_with_profile(qwen, messages=[])
         self.assertEqual(
             [name for name, _ in self.control_requests],
-            [qwen.name, DEEPSEEK.name, qwen.name],
+            [qwen.name, qwen.name],
         )
         health = gateway.health_snapshot()
         self.assertFalse(health[qwen.name]["circuit_breaker_enabled"])
         self.assertEqual(health[qwen.name]["retry_after_seconds"], 0)
         self.assertEqual(health[qwen.name]["total_failures"], 2)
         self.assertEqual(health[qwen.name]["status"], "degraded")
-        self.assertEqual(health[DEEPSEEK.name]["status"], "open")
         for _, kwargs in self.control_requests:
             self.assertNotIn("circuit_breaker_enabled", kwargs)
 
         failing = False
         result = await gateway.create_completion_with_profile(qwen, messages=[])
         self.assertEqual(result.profile.name, qwen.name)
-        self.assertFalse(result.routing["fallback"])
         self.assertEqual(gateway.health_snapshot()[qwen.name]["status"], "healthy")
-        self.assertEqual(gateway.health_snapshot()[DEEPSEEK.name]["status"], "open")
 
         app = FastAPI()
         register_admin(
@@ -194,19 +194,25 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
             await gateway.create_completion_with_profile(qwen, messages=[])
         self.assertEqual(len(self.control_requests), calls_before)
 
-    async def test_trace_records_health_fallback_and_no_private_request_options(self):
+    async def test_trace_records_unavailable_reason_and_no_private_request_options(self):
         module = __import__("src.plugins.ai_chat.agent_loop", fromlist=["_"])
         with patch.object(module, "_model_catalog", self.catalog), patch.object(module, "_llm_gateway", self.gateway):
             trace = AgentTrace()
+            with self.assertRaises(LLMUnavailableError):
+                await _invoke_completion(QWEN, trace=trace, messages=[])
+            decision = trace.to_payload()["model_routing"][0]
+            self.assertEqual(decision["actual_profile"], "")
+            self.assertEqual(decision["reason_code"], "health_pending")
+            self.models = [{"id": QWEN.model}]
+            await self.local.probe_once()
             await _invoke_completion(QWEN, trace=trace, messages=[])
-        decision = trace.to_payload()["model_routing"][0]
-        self.assertEqual(decision["actual_profile"], "deepseek")
-        self.assertEqual(decision["reason_code"], "health_pending")
         self.assertNotIn("route_sink", self.control_requests[0][1])
         self.assertNotIn("_trace", self.control_requests[0][1])
 
-    async def test_failed_fallback_still_records_route(self):
+    async def test_failed_request_still_records_route(self):
         decisions = []
+        self.models = [{"id": QWEN.model}]
+        await self.local.probe_once()
 
         async def fail(_profile, **_kwargs):
             raise LLMConnectionError("offline")
@@ -216,4 +222,4 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
             await self.gateway.create_completion_with_profile(QWEN, route_sink=decisions.append, messages=[])
         self.assertEqual(len(decisions), 1)
         self.assertEqual(decisions[0]["actual_profile"], "")
-        self.assertEqual([item["status"] for item in decisions[0]["outcomes"]], ["skipped", "failed"])
+        self.assertEqual([item["status"] for item in decisions[0]["outcomes"]], ["failed"])

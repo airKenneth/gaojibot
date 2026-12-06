@@ -47,14 +47,10 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.qwen = ModelProfile(
             name="qwen-local", provider="qwen", protocol="openai-chat",
             model="qwen-test", base_url="http://model.test/v1", api_key="test",
-            thinking="enabled", fallback_profiles=("luna",),
-        )
-        self.luna = ModelProfile(
-            name="luna", provider="cliproxy", protocol="openai-chat",
-            model="luna-test", base_url="http://model.test/v1", api_key="test",
+            thinking="enabled",
         )
         self.catalog = ModelCatalog(
-            {"qwen-local": self.qwen, "luna": self.luna},
+            {"qwen-local": self.qwen},
             default_profile="qwen-local",
         )
 
@@ -79,24 +75,13 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trace.model_routing[0]["actual_profile"], "")
         self.assertEqual(trace.model_routing[-1]["actual_profile"], "qwen-local")
 
-    async def test_second_empty_excludes_qwen_and_uses_fallback(self):
-        provider, runtime = self.runtime([completion(), completion(), completion("answer", reasoning="", finish="stop")])
-        trace = agent.AgentTrace()
-        with runtime:
-            answer = await agent.ask_deepseek("question", system_prompt="TEST", profile=self.qwen, trace=trace)
-        self.assertEqual(answer, "answer")
-        self.assertEqual([name for name, _ in provider.calls], ["qwen-local", "qwen-local", "luna"])
-        self.assertNotIn("excluded_profiles", provider.calls[-1][1])
-        self.assertEqual(trace.output_tokens, 24)
-        self.assertEqual(trace.model_routing[-1]["actual_profile"], "luna")
-
-    async def test_all_empty_stops_after_two_recovery_requests(self):
-        provider, runtime = self.runtime([completion(), completion(), completion()])
+    async def test_all_empty_stops_after_one_recovery_request(self):
+        provider, runtime = self.runtime([completion(), completion()])
         trace = agent.AgentTrace()
         with runtime, self.assertRaises(LLMEmptyResponseError):
             await agent.ask_deepseek("question", system_prompt="TEST", profile=self.qwen, trace=trace)
-        self.assertEqual(len(provider.calls), 3)
-        self.assertEqual(trace.output_tokens, 24)
+        self.assertEqual([name for name, _ in provider.calls], ["qwen-local", "qwen-local"])
+        self.assertEqual(trace.output_tokens, 16)
         self.assertEqual(trace.model_routing[-1]["actual_profile"], "")
 
     async def test_completed_tools_are_not_executed_again(self):
@@ -122,7 +107,7 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     await agent.ask_deepseek("question", system_prompt="TEST", profile=self.qwen)
                 self.assertEqual(len(provider.calls), 1)
 
-    async def test_cancellation_does_not_start_fallback(self):
+    async def test_cancellation_stops_recovery(self):
         provider, runtime = self.runtime([completion(), asyncio.CancelledError()])
         with runtime, self.assertRaises(asyncio.CancelledError):
             await agent.ask_deepseek("question", system_prompt="TEST", profile=self.qwen)

@@ -6,7 +6,7 @@ File uploads use the configured account directly, without route proofs.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 import json
 import logging
 from pathlib import Path
@@ -31,11 +31,7 @@ def _object(value, required, optional=()):
 
 def _proactive(raw):
     from .native_background_factory import ProactiveConfiguration
-    data=dict(_object(raw,('enabled',),('profile','max_reply_chars')))
-    profile=data.pop('profile',None)
-    if profile is not None and (type(profile) is not str or not 1<=len(profile)<=128 or profile!=profile.strip()):raise ValueError
-    if data['enabled'] and profile is None:raise ValueError
-    return ProactiveConfiguration(**data),profile
+    return ProactiveConfiguration(**_object(raw,('enabled',),('max_reply_chars',)))
 
 
 logger = logging.getLogger(__name__)
@@ -71,7 +67,6 @@ class HostConfiguration:
     files: dict | None = field(default=None,repr=False)
     media: object | None = field(default=None,repr=False)
     proactive: object | None = field(default=None,repr=False)
-    proactive_profile: str | None = None
 
     @classmethod
     def parse(cls,text):
@@ -89,7 +84,7 @@ class HostConfiguration:
         background=_optional('background',lambda:dict(raw.get('native_background') or {}),{})
         if 'proactive' in background:
             parsed=_optional('proactive',lambda:_proactive(background['proactive']))
-            if parsed is not None:values.update(proactive=parsed[0],proactive_profile=parsed[1])
+            if parsed is not None:values.update(proactive=parsed)
         return cls(account,**values)
 
     @classmethod
@@ -102,13 +97,9 @@ class HostConfiguration:
         return _optional('host_configuration',lambda:cls.parse(_read_secret(path,None)))
 
     def build(self,context,*,file_link_ttl_seconds=3600):
-        config=self
-        if self.proactive_profile is not None and _optional(
-                'proactive',lambda:context.model_catalog.resolve(self.proactive_profile)) is None:
-            config=replace(config,proactive=None)
         service=HostServices(database=context.database,transaction=context.delivery_store.transaction,
             database_calls=context.db_call)
-        return ConfiguredHost(config,context,service,file_link_ttl_seconds=file_link_ttl_seconds)
+        return ConfiguredHost(self,context,service,file_link_ttl_seconds=file_link_ttl_seconds)
 
 
 class ConfiguredHost:
@@ -150,8 +141,7 @@ class ConfiguredHost:
     async def background_factory(self,runtime,token):
         self._session(runtime,token)
         from .native_background_factory import background_factory,ProactiveConfiguration
-        factory=background_factory(proactive_configuration=self.config.proactive or ProactiveConfiguration(),
-            proactive_profile=self.config.proactive_profile)
+        factory=background_factory(proactive_configuration=self.config.proactive or ProactiveConfiguration())
         return await factory(runtime,token)
 
     async def files_factory(self,runtime,token,rest):

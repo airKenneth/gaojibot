@@ -276,7 +276,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
             async with verified_ready_platform() as fake:
                 runtime=self.runtime(loaded=runtime_fixture.loaded_config(fake.app_id,base=fake.base_url),
                     application=app,ledger=app.message_ledger,journal=app.turn_journal,
-                    background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True),proactive_profile='test'))
+                    background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True)))
                 self.assertTrue(await runtime.start())
                 await asyncio.wait_for(fake.wait_ready(),5)
                 await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")
@@ -328,7 +328,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
             async with verified_ready_platform() as fake:
                 runtime=self.runtime(loaded=runtime_fixture.loaded_config(fake.app_id,base=fake.base_url),
                     application=app,ledger=app.message_ledger,journal=app.turn_journal,
-                    background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True),proactive_profile='test'))
+                    background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True)))
                 self.assertTrue(await runtime.start())
                 await asyncio.wait_for(fake.wait_ready(),5)
                 await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")

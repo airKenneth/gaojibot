@@ -86,7 +86,6 @@ class LLMEmptyResponseError(LLMError):
     pass
 
 
-PROVIDER_AUTH_ATTEMPTS = 3
 
 
 class LLMFailureKind(str, Enum):
@@ -105,7 +104,6 @@ class LLMFailureKind(str, Enum):
 class CompletionResult:
     response: Any
     profile: ModelProfile
-    fallback_count: int = 0
     routing: dict[str, Any] = field(default_factory=dict)
 
 
@@ -123,7 +121,6 @@ class ModelCircuit:
     consecutive_failures: int = 0
     total_failures: int = 0
     total_successes: int = 0
-    fallback_uses: int = 0
     opened_until: float = 0.0
     probe_in_flight: bool = False
     last_error_kind: str = ""
@@ -173,8 +170,6 @@ class ModelHealthRegistry:
     def record_success(
         self,
         profile_name: str,
-        *,
-        used_as_fallback: bool = False,
     ) -> None:
         circuit = self._circuits.setdefault(profile_name, ModelCircuit())
         circuit.consecutive_failures = 0
@@ -184,7 +179,6 @@ class ModelHealthRegistry:
         circuit.last_error = ""
         circuit.last_success_at = int(time.time())
         circuit.total_successes += 1
-        circuit.fallback_uses += int(used_as_fallback)
 
     def record_latency(self, profile_name: str, seconds: float) -> None:
         circuit = self._circuits.setdefault(profile_name, ModelCircuit())
@@ -257,7 +251,6 @@ class ModelHealthRegistry:
                 "consecutive_failures": circuit.consecutive_failures,
                 "total_failures": circuit.total_failures,
                 "total_successes": circuit.total_successes,
-                "fallback_uses": circuit.fallback_uses,
                 "retry_after_seconds": retry_after,
                 "last_error_kind": circuit.last_error_kind,
                 "last_error": circuit.last_error,
@@ -695,7 +688,6 @@ class LLMGateway:
         providers: dict[str, CompletionProvider] | None = None,
         *,
         catalog: ModelCatalog | None = None,
-        fallback_enabled: bool = True,
         failure_threshold: int = 2,
         cooldown_seconds: float = 120.0,
         long_cooldown_seconds: float = 3600.0,
@@ -713,7 +705,6 @@ class LLMGateway:
         self._catalog = catalog
         self.local_model = local_model
         self._ready_generation = 0
-        self._fallback_enabled = bool(fallback_enabled)
         self.health = ModelHealthRegistry(
             failure_threshold=failure_threshold,
             cooldown_seconds=cooldown_seconds,
@@ -734,13 +725,11 @@ class LLMGateway:
         profile: ModelProfile,
         *,
         route_sink: Callable[[dict[str, Any]], None] | None = None,
-        excluded_profiles: frozenset[str] = frozenset(),
         **kwargs: Any,
     ) -> CompletionResult:
-        candidates = self._completion_candidates(profile, kwargs)
-        attempted = 0
-        auth_failures: dict[str, int] = {}
-        last_error: BaseException | None = None
+        scope = _profile_scope.get()
+        if scope is not None and profile.name not in scope:
+            raise LLMConfigError(f"profile {profile.name!r} is outside this task's model policy")
         outcomes: list[dict[str, Any]] = []
 
         def finish_route(
@@ -753,224 +742,173 @@ class LLMGateway:
                 "actual_model": actual.model if actual else "",
                 "reason_code": first.get("reason_code", "direct"),
                 "reason": first.get("reason", "直接使用首选模型"),
-                "fallback": actual is not None and actual.name != profile.name,
                 "outcomes": list(outcomes), "created_at": int(time.time()),
             }
             if publish and route_sink is not None:
                 route_sink(routing)
             return routing
 
-        for candidate in candidates:
-            if candidate.name in excluded_profiles:
-                outcomes.append({
-                    "profile": candidate.name,
-                    "status": "skipped",
-                    "reason_code": "empty_response",
-                    "reason": "本轮该模型未生成正文，改用备用模型",
-                })
-                continue
-            if self.local_model is not None:
-                unavailable = self.local_model.unavailable_reason(candidate.name)
-                if unavailable is not None:
-                    code, reason = unavailable
-                    outcomes.append({"profile": candidate.name, "status": "skipped", "reason_code": code, "reason": reason})
-                    telemetry.observe_model(requested_profile=profile.name, actual_profile=candidate.name, provider=candidate.provider_identity, status="health_skipped", duration=0)
-                    continue
-                if candidate.name == self.local_model.profile.name:
-                    generation = self.local_model.snapshot()["ready_generation"]
-                    if generation != self._ready_generation:
-                        self.health.readiness_recovered(candidate.name)
-                        self._ready_generation = generation
-            # A rejected account fails every model it serves; try a few, then move on.
-            if auth_failures.get(candidate.provider_identity, 0) >= PROVIDER_AUTH_ATTEMPTS:
-                outcomes.append({"profile": candidate.name, "status": "skipped", "reason_code": "provider_auth_failed", "reason": "该服务商鉴权已连续失败，改用其他服务商"})
-                continue
-            if not self.health.acquire(
-                candidate.name,
-                circuit_breaker_enabled=candidate.circuit_breaker_enabled,
-            ):
-                outcomes.append({"profile": candidate.name, "status": "skipped", "reason_code": "circuit_open", "reason": "模型熔断冷却中"})
-                telemetry.observe_model(
-                    requested_profile=profile.name,
-                    actual_profile=candidate.name,
-                    provider=candidate.provider_identity,
-                    status="circuit_open",
-                    duration=0.0,
-                )
-                continue
-            attempted += 1
-            request_started = time.monotonic()
-            managed_stream = False
-            raw_stream = None
-            routing: dict[str, Any] = {}
-            tool_choice_compatibility_applied = False
-
-            def finish_stream(exc: BaseException | None) -> None:
-                duration = time.monotonic() - request_started
-                try:
-                    if exc is None:
-                        status = "succeeded"
-                        if tool_choice_compatibility_applied:
-                            code = "tool_choice_compatibility"
-                            reason = "模型不支持指定工具，已自动改用工具自动选择"
-                        else:
-                            code, reason = "direct", "模型响应接收完成"
-                        self.health.record_success(
-                            candidate.name, used_as_fallback=candidate.name != profile.name,
-                        )
-                    elif isinstance(exc, (LLMError, asyncio.TimeoutError, httpx.TimeoutException)):
-                        failure = classify_llm_failure(exc)
-                        self.health.record_failure(candidate.name, failure, exc)
-                        status = code = failure.kind.value
-                        reason = "模型响应流失败：" + code
-                    else:
-                        status = "cancelled" if isinstance(exc, asyncio.CancelledError) else "unexpected_error"
-                        code, reason = status, "模型响应流被中断"
-                    outcomes[-1].update(
-                        status="succeeded" if exc is None else "failed",
-                        reason_code=code, reason=reason,
-                    )
-                    telemetry.observe_model(
-                        requested_profile=profile.name, actual_profile=candidate.name,
-                        provider=candidate.provider_identity, status=status, duration=duration,
-                    )
-                    routing.update(finish_route(candidate if exc is None else None))
-                finally:
-                    self.health.release(candidate.name)
-                    self.health.record_latency(candidate.name, duration)
-
-            try:
-                request = _request_for_profile(candidate, kwargs)
-                with telemetry.stage("model.connect" if request.get("stream") else "model.request"):
-                    try:
-                        async with asyncio.timeout(candidate.timeout_seconds):
-                            response, tool_choice_compatibility_applied = (
-                                await self._create_with_tool_choice_compatibility(candidate, request)
-                            )
-                            if request.get("stream"):
-                                raw_stream = response
-                                response = _CompletionStream(raw_stream, candidate, finish_stream)
-                                await response.prime()
-                    except TimeoutError as exc:
-                        raise LLMOutcomeUnknownError("model completion timed out; outcome unknown") from exc
-                if request.get("stream"):
-                    outcomes.append(
-                        {
-                            "profile": candidate.name,
-                            "status": "streaming",
-                            "reason_code": (
-                                "tool_choice_compatibility"
-                                if tool_choice_compatibility_applied
-                                else "direct"
-                            ),
-                            "reason": (
-                                "模型不支持指定工具，已自动改用工具自动选择"
-                                if tool_choice_compatibility_applied
-                                else "正在接收模型响应"
-                            ),
-                        }
-                    )
-                    routing.update(finish_route(candidate, publish=False))
-                    managed_stream = True
-                    return CompletionResult(
-                        response=response, profile=candidate,
-                        fallback_count=max(attempted - 1, 1) if candidate.name != profile.name else 0,
-                        routing=routing,
-                    )
-            except (LLMError, asyncio.TimeoutError, httpx.TimeoutException) as exc:
-                failure = classify_llm_failure(exc)
-                safe_error = _safe_error_text(exc)
-                reason = "模型请求失败：" + failure.kind.value
-                if safe_error:
-                    reason += "；" + safe_error
-                outcomes.append({"profile": candidate.name, "status": "failed", "reason_code": failure.kind.value, "reason": reason})
-                telemetry.observe_model(
-                    requested_profile=profile.name,
-                    actual_profile=candidate.name,
-                    provider=candidate.provider_identity,
-                    status=failure.kind.value,
-                    duration=time.monotonic() - request_started,
-                )
-                self.health.record_failure(candidate.name, failure, exc)
-                if failure.kind is LLMFailureKind.AUTH:
-                    auth_failures[candidate.provider_identity] = auth_failures.get(candidate.provider_identity, 0) + 1
-                last_error = exc
-                _logger.warning(
-                    "Model profile %s failed (%s); fallback=%s; detail=%s",
-                    candidate.name,
-                    failure.kind.value,
-                    failure.retryable and self._fallback_enabled,
-                    safe_error or "unavailable",
-                )
-                if not failure.retryable or not self._fallback_enabled:
-                    finish_route(None)
-                    _assert_model_job_owned()
-                    raise
-                continue
-            except BaseException:
-                outcomes.append({"profile": candidate.name, "status": "failed", "reason_code": "interrupted", "reason": "模型请求被中断"})
-                finish_route(None)
-                telemetry.observe_model(
-                    requested_profile=profile.name,
-                    actual_profile=candidate.name,
-                    provider=candidate.provider_identity,
-                    status="unexpected_error",
-                    duration=time.monotonic() - request_started,
-                )
-                raise
-            finally:
-                if not managed_stream:
-                    self.health.release(candidate.name)
-                    self.health.record_latency(candidate.name, time.monotonic() - request_started)
-                    if raw_stream is not None:
-                        await _close_completion_stream(raw_stream)
-            outcomes.append(
-                {
-                    "profile": candidate.name,
-                    "status": "succeeded",
-                    "reason_code": (
-                        "tool_choice_compatibility"
-                        if tool_choice_compatibility_applied
-                        else "direct"
-                    ),
-                    "reason": (
-                        "模型不支持指定工具，已自动改用工具自动选择"
-                        if tool_choice_compatibility_applied
-                        else "直接使用首选模型"
-                    ),
-                }
+        def unavailable(code: str, reason: str, status: str) -> LLMUnavailableError:
+            outcomes.append({"profile": profile.name, "status": "skipped", "reason_code": code, "reason": reason})
+            telemetry.observe_model(
+                requested_profile=profile.name, actual_profile=profile.name,
+                provider=profile.provider_identity, status=status, duration=0.0,
             )
+            finish_route(None)
+            return LLMUnavailableError(f"model profile {profile.name!r} is unavailable: {reason}")
+
+        if self.local_model is not None:
+            local_unavailable = self.local_model.unavailable_reason(profile.name)
+            if local_unavailable is not None:
+                raise unavailable(*local_unavailable, "health_skipped")
+            if profile.name == self.local_model.profile.name:
+                generation = self.local_model.snapshot()["ready_generation"]
+                if generation != self._ready_generation:
+                    self.health.readiness_recovered(profile.name)
+                    self._ready_generation = generation
+        if not self.health.acquire(
+            profile.name,
+            circuit_breaker_enabled=profile.circuit_breaker_enabled,
+        ):
+            raise unavailable("circuit_open", "模型熔断冷却中", "circuit_open")
+        request_started = time.monotonic()
+        managed_stream = False
+        raw_stream = None
+        routing: dict[str, Any] = {}
+        tool_choice_compatibility_applied = False
+
+        def finish_stream(exc: BaseException | None) -> None:
+            duration = time.monotonic() - request_started
+            try:
+                if exc is None:
+                    status = "succeeded"
+                    if tool_choice_compatibility_applied:
+                        code = "tool_choice_compatibility"
+                        reason = "模型不支持指定工具，已自动改用工具自动选择"
+                    else:
+                        code, reason = "direct", "模型响应接收完成"
+                    self.health.record_success(profile.name)
+                elif isinstance(exc, (LLMError, asyncio.TimeoutError, httpx.TimeoutException)):
+                    failure = classify_llm_failure(exc)
+                    self.health.record_failure(profile.name, failure, exc)
+                    status = code = failure.kind.value
+                    reason = "模型响应流失败：" + code
+                else:
+                    status = "cancelled" if isinstance(exc, asyncio.CancelledError) else "unexpected_error"
+                    code, reason = status, "模型响应流被中断"
+                outcomes[-1].update(
+                    status="succeeded" if exc is None else "failed",
+                    reason_code=code, reason=reason,
+                )
+                telemetry.observe_model(
+                    requested_profile=profile.name, actual_profile=profile.name,
+                    provider=profile.provider_identity, status=status, duration=duration,
+                )
+                routing.update(finish_route(profile if exc is None else None))
+            finally:
+                self.health.release(profile.name)
+                self.health.record_latency(profile.name, duration)
+
+        try:
+            request = _request_for_profile(profile, kwargs)
+            with telemetry.stage("model.connect" if request.get("stream") else "model.request"):
+                try:
+                    async with asyncio.timeout(profile.timeout_seconds):
+                        response, tool_choice_compatibility_applied = (
+                            await self._create_with_tool_choice_compatibility(profile, request)
+                        )
+                        if request.get("stream"):
+                            raw_stream = response
+                            response = _CompletionStream(raw_stream, profile, finish_stream)
+                            await response.prime()
+                except TimeoutError as exc:
+                    raise LLMOutcomeUnknownError("model completion timed out; outcome unknown") from exc
+            if request.get("stream"):
+                outcomes.append(
+                    {
+                        "profile": profile.name,
+                        "status": "streaming",
+                        "reason_code": (
+                            "tool_choice_compatibility"
+                            if tool_choice_compatibility_applied
+                            else "direct"
+                        ),
+                        "reason": (
+                            "模型不支持指定工具，已自动改用工具自动选择"
+                            if tool_choice_compatibility_applied
+                            else "正在接收模型响应"
+                        ),
+                    }
+                )
+                routing.update(finish_route(profile, publish=False))
+                managed_stream = True
+                return CompletionResult(response=response, profile=profile, routing=routing)
+        except (LLMError, asyncio.TimeoutError, httpx.TimeoutException) as exc:
+            failure = classify_llm_failure(exc)
+            safe_error = _safe_error_text(exc)
+            reason = "模型请求失败：" + failure.kind.value
+            if safe_error:
+                reason += "；" + safe_error
+            outcomes.append({"profile": profile.name, "status": "failed", "reason_code": failure.kind.value, "reason": reason})
             telemetry.observe_model(
                 requested_profile=profile.name,
-                actual_profile=candidate.name,
-                provider=candidate.provider_identity,
-                status="succeeded",
+                actual_profile=profile.name,
+                provider=profile.provider_identity,
+                status=failure.kind.value,
                 duration=time.monotonic() - request_started,
             )
-            self.health.record_success(
-                candidate.name,
-                used_as_fallback=candidate.name != profile.name,
+            self.health.record_failure(profile.name, failure, exc)
+            _logger.warning(
+                "Model profile %s failed (%s); detail=%s",
+                profile.name,
+                failure.kind.value,
+                safe_error or "unavailable",
             )
-            if candidate.name != profile.name:
-                _logger.warning(
-                    "Model request routed from profile %s to fallback %s",
-                    profile.name,
-                    candidate.name,
-                )
-            return CompletionResult(
-                response=response,
-                profile=candidate,
-                fallback_count=max(attempted - 1, 1)
-                if candidate.name != profile.name
-                else 0,
-                routing=finish_route(candidate),
+            finish_route(None)
+            _assert_model_job_owned()
+            raise
+        except BaseException:
+            outcomes.append({"profile": profile.name, "status": "failed", "reason_code": "interrupted", "reason": "模型请求被中断"})
+            finish_route(None)
+            telemetry.observe_model(
+                requested_profile=profile.name,
+                actual_profile=profile.name,
+                provider=profile.provider_identity,
+                status="unexpected_error",
+                duration=time.monotonic() - request_started,
             )
-        finish_route(None)
-        if last_error is not None:
-            raise last_error
-        raise LLMUnavailableError(
-            f"all compatible fallback profiles for {profile.name!r} are cooling down"
+            raise
+        finally:
+            if not managed_stream:
+                self.health.release(profile.name)
+                self.health.record_latency(profile.name, time.monotonic() - request_started)
+                if raw_stream is not None:
+                    await _close_completion_stream(raw_stream)
+        outcomes.append(
+            {
+                "profile": profile.name,
+                "status": "succeeded",
+                "reason_code": (
+                    "tool_choice_compatibility"
+                    if tool_choice_compatibility_applied
+                    else "direct"
+                ),
+                "reason": (
+                    "模型不支持指定工具，已自动改用工具自动选择"
+                    if tool_choice_compatibility_applied
+                    else "直接使用首选模型"
+                ),
+            }
         )
+        telemetry.observe_model(
+            requested_profile=profile.name,
+            actual_profile=profile.name,
+            provider=profile.provider_identity,
+            status="succeeded",
+            duration=time.monotonic() - request_started,
+        )
+        self.health.record_success(profile.name)
+        return CompletionResult(response=response, profile=profile, routing=finish_route(profile))
 
     async def _create_with_tool_choice_compatibility(
         self, profile: ModelProfile, request: dict[str, Any]
@@ -1054,41 +992,6 @@ class LLMGateway:
         if self.local_model is not None:
             snapshot.setdefault(self.local_model.profile.name, {})["readiness"] = self.local_model.snapshot()
         return snapshot
-
-    def _completion_candidates(
-        self,
-        primary: ModelProfile,
-        kwargs: dict[str, Any],
-    ) -> list[ModelProfile]:
-        scope = _profile_scope.get()
-        if scope is not None and primary.name not in scope:
-            raise LLMConfigError(f"profile {primary.name!r} is outside this task's model policy")
-        candidates = [primary]
-        if not self._fallback_enabled or self._catalog is None:
-            return candidates
-
-        preferred: list[ModelProfile] = []
-        for name in primary.fallback_profiles:
-            selected = self._catalog.try_resolve(name)
-            if selected is not None:
-                preferred.append(selected)
-        automatic = [
-            candidate
-            for candidate in self._catalog.profiles
-            if candidate.name != primary.name
-        ]
-        automatic.sort(key=lambda item: item.provider != primary.provider)
-        seen = {primary.name}
-        for candidate in (*preferred, *automatic):
-            if scope is not None and candidate.name not in scope:
-                continue
-            if candidate.name in seen or not candidate.configured:
-                continue
-            if not _profile_supports_request(candidate, kwargs):
-                continue
-            seen.add(candidate.name)
-            candidates.append(candidate)
-        return candidates
 
     async def list_models(self, profile: ModelProfile) -> list[str]:
         if not profile.capabilities.model_listing:
@@ -1267,23 +1170,6 @@ def _should_retry_tool_choice_as_auto(
     )
 
 
-def _profile_supports_request(
-    profile: ModelProfile,
-    kwargs: dict[str, Any],
-) -> bool:
-    if kwargs.get("tools") and not profile.capabilities.tools:
-        return False
-    if kwargs.get("stream") and not profile.capabilities.streaming:
-        return False
-    if kwargs.get("response_format") and not profile.capabilities.json_mode:
-        return False
-    if _request_contains_videos(kwargs.get('messages')) and not _supports_video(profile):
-        return False
-    if _request_contains_images(kwargs.get("messages")):
-        return profile.capabilities.vision
-    return True
-
-
 def _supports_video(profile: ModelProfile) -> bool:
     return profile.protocol == 'openai-chat' and profile.capabilities.video
 
@@ -1293,24 +1179,6 @@ def _request_contains_videos(messages: object) -> bool:
         isinstance(block,dict) and block.get('type') in {'video','video_url','input_video'}
         for message in messages if isinstance(message,dict) and isinstance(message.get('content'),list)
         for block in message['content'])
-
-
-def _request_contains_images(messages: object) -> bool:
-    if not isinstance(messages, list):
-        return False
-    for message in messages:
-        if not isinstance(message, dict):
-            continue
-        content = message.get("content")
-        if not isinstance(content, list):
-            continue
-        for block in content:
-            if isinstance(block, dict) and block.get("type") in {
-                "image",
-                "image_url",
-            }:
-                return True
-    return False
 
 
 def _openai_error_detail(exc: APIStatusError) -> str:

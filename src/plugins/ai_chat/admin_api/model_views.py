@@ -33,7 +33,6 @@ def _model_overview(
                 "reasoning_effort": profile.reasoning_effort or None,
                 "supports_reasoning_effort": profile.provider
                 in {"openai", "cliproxy"},
-                "fallback_profiles": list(profile.fallback_profiles),
                 "circuit_breaker_enabled": profile.circuit_breaker_enabled,
                 "health": health.get(
                     profile.name,

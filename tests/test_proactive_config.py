@@ -2,14 +2,34 @@
 import asyncio
 from datetime import datetime,timezone
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from src.plugins.ai_chat.conversation_config import change
 from src.plugins.ai_chat.platform_types import EndpointKey
 from src.plugins.ai_chat.execution_control import MigrationDenied
 from src.plugins.ai_chat.adapters.qq_official.native_background_factory import background_factory,ProactiveConfiguration
+from src.plugins.ai_chat.application.shared_proactive import SharedProactiveScorer
+from src.plugins.ai_chat.model_catalog import ModelProfile
 from tests import test_qq_official_turn_endtoend as base
 from tests.test_qq_official_runtime_sender import verified_ready_platform
+
+
+class ProactiveModelTests(unittest.IsolatedAsyncioTestCase):
+    async def test_each_conversation_is_judged_by_its_current_model(self):
+        profiles = {name: ModelProfile(name,'openai','openai-chat','TEST_'+name,'https://example.invalid',api_key_required=False)
+                    for name in ('TEST_A','TEST_B')}
+        used, record = [], AsyncMock()
+        async def ask(system,user,*,profile,trace):
+            used.append((profile.name,trace.profile))
+            return {'action':'speak','reason':'TEST reason'}
+        scorer = SharedProactiveScorer(profile_resolver=lambda endpoint: profiles[endpoint.name],persona='TEST',
+            clock_prompt=lambda: '',record_usage=record)
+        with patch('src.plugins.ai_chat.application.shared_proactive.ask_deepseek_json',side_effect=ask):
+            for name in ('TEST_A','TEST_B'):
+                await scorer(text='TEST',history=[],endpoint=SimpleNamespace(name=name),actor=None)
+        self.assertEqual(used,[('TEST_A','TEST_A'),('TEST_B','TEST_B')])
+        self.assertEqual(record.await_count,2)
 
 
 class ProactiveConfigTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCase):
@@ -32,7 +52,7 @@ class ProactiveConfigTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTes
             async with verified_ready_platform() as fake:
                 runtime = self.runtime(loaded=base.runtime_fixture.loaded_config(fake.app_id,base=fake.base_url),
                     application=app,ledger=app.message_ledger,journal=app.turn_journal,
-                    background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True),proactive_profile='test'))
+                    background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True)))
                 self.assertTrue(await runtime.start())
                 await asyncio.wait_for(fake.wait_ready(),10)
                 await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")

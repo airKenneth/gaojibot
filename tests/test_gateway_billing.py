@@ -10,8 +10,6 @@ from src.bot_storage.async_calls import DatabaseCalls
 from src.plugins.ai_chat.billing_context import BillingContext,billing_scope,active_billing
 from src.plugins.ai_chat.llm_gateway import LLMGateway,LLMConnectionError,LLMConfigError,LLMProviderError,OpenAIChatProvider
 from src.plugins.ai_chat.model_budget import ModelCallBudget,ModelBudgetExceeded,model_budget_scope
-from src.plugins.ai_chat.model_catalog import ModelCatalog
-from src.plugins.ai_chat.model_pricing import ModelPricing
 from tests import test_model_billing as fixture
 from tests.test_llm_gateway import FakeStream,stream_chunk
 from tests.test_model_budget import completion
@@ -30,24 +28,18 @@ class GatewayBillingTests(unittest.IsolatedAsyncioTestCase):
         with self.store.transaction() as cursor:
             return [dict(row) for row in cursor.execute('SELECT * FROM model_usage_calls ORDER BY started_at,call_id').fetchall()]
 
-    async def test_retry_fallback_each_keep_their_own_actual_profile_and_snapshot(self):
-        primary = replace(self.profile,fallback_profiles=('backup',))
-        backup = replace(self.profile,name='backup',model='TEST_BACKUP',pricing=ModelPricing('20','2','80'))
-        self.gateway = LLMGateway({'openai-chat':self.provider},catalog=ModelCatalog(
-            {p.name:p for p in (primary,backup)},default_profile=primary.name))
+    async def test_compatibility_retry_keeps_one_row_per_attempt(self):
         self.provider.create_completion.side_effect = [LLMProviderError('test',400,'tool_choice_not_supported'),
-            LLMConnectionError('TEST_NETWORK'),completion(1000,50,600)]
+            completion(1000,50,600)]
         with billing_scope(self.context):
-            response = await self.gateway.create_completion_with_profile(primary,messages=[],tools=[{'type':'function'}],
+            response = await self.gateway.create_completion_with_profile(self.profile,messages=[],tools=[{'type':'function'}],
                 tool_choice={'type':'function','function':{'name':'reply'}})
-        self.assertEqual(response.profile,backup)
+        self.assertEqual(response.profile,self.profile)
         self.assertIsNone(active_billing())
         rows = self.rows()
-        self.assertEqual(len(rows),3)
+        self.assertEqual(len(rows),2)
         self.assertEqual(sum(row['cost_complete'] for row in rows),1)
-        row = next(row for row in rows if row['cost_complete'])
-        self.assertEqual((row['profile'],row['cost_usd']),('backup',Decimal('0.0132')))
-        self.assertTrue(all(row['finished_at'] is not None for row in rows))
+        self.assertTrue(all(row['profile'] == self.profile.name and row['finished_at'] is not None for row in rows))
 
     async def test_stream_receipt_and_early_close_are_distinct_from_quota_bounds(self):
         full = FakeStream(stream_chunk('TEST_TEXT'),stream_chunk(finish='stop'),completion(1000,50,600))
