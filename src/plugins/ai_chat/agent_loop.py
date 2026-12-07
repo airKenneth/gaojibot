@@ -200,6 +200,92 @@ class ToolLoopCheckpoint:
     replay_safe_tools: frozenset[str] = frozenset()
 
 
+ToolLoopPhase = Literal["between", "model", "batch", "inflight", "stop"]
+
+
+@dataclass
+class ToolLoopState:
+    phase: ToolLoopPhase = "between"
+    tool_round: int = 0
+    loop_sequence: int = 0
+    tool_context_chars: int = 0
+    total_tool_calls: int = 0
+    next_tool_choice: ToolChoice = "auto"
+    stop_reason: str = "工具调用轮次已达到系统上限。"
+    fingerprint_history: list[str] = field(default_factory=list)
+    fingerprint_counts: dict[str, int] = field(default_factory=dict)
+    next_index: int = 0
+    batch_images: bool = False
+    budget_exhausted: bool = False
+    last_progress_call: int = 0
+    prompt_overhead: int = 0
+    closing: bool = False
+
+
+def _restore_tool_loop_state(
+    saved: dict[str, Any] | None,
+    tool_choice: ToolChoice,
+) -> ToolLoopState:
+    if saved is None:
+        return ToolLoopState(next_tool_choice=tool_choice)
+    total_tool_calls = saved["total_tool_calls"]
+    return ToolLoopState(
+        phase=saved["phase"],
+        tool_round=saved["tool_round"],
+        loop_sequence=saved["loop_sequence"],
+        tool_context_chars=saved["tool_context_chars"],
+        total_tool_calls=total_tool_calls,
+        next_tool_choice=saved["next_tool_choice"],
+        stop_reason=saved["stop_reason"],
+        fingerprint_history=list(saved["fingerprint_history"]),
+        fingerprint_counts=dict(saved["fingerprint_counts"]),
+        next_index=saved["next_index"],
+        batch_images=saved["batch_images"],
+        budget_exhausted=saved["budget_exhausted"],
+        last_progress_call=saved.get("last_progress_call", total_tool_calls),
+        prompt_overhead=saved.get("prompt_overhead", 0),
+        closing=saved.get("closing", False),
+    )
+
+
+def _tool_loop_checkpoint_snapshot(
+    state: ToolLoopState,
+    messages: list[ChatMessage],
+    base_message_count: int,
+    phase: ToolLoopPhase,
+    index: int,
+) -> dict[str, Any]:
+    suffix, resumable = durable_messages(messages[base_message_count:])
+    return {
+        "phase": phase,
+        "resumable": resumable,
+        "messages": suffix,
+        "tool_round": state.tool_round,
+        "loop_sequence": state.loop_sequence,
+        "tool_context_chars": state.tool_context_chars,
+        "total_tool_calls": state.total_tool_calls,
+        "next_tool_choice": state.next_tool_choice,
+        "stop_reason": state.stop_reason,
+        "fingerprint_history": list(state.fingerprint_history),
+        "fingerprint_counts": dict(state.fingerprint_counts),
+        "next_index": index,
+        "batch_images": state.batch_images,
+        "budget_exhausted": state.budget_exhausted,
+        "last_progress_call": state.last_progress_call,
+        "prompt_overhead": state.prompt_overhead,
+        "closing": state.closing,
+    }
+
+
+def _final_tool_loop_checkpoint_snapshot(answer: str) -> dict[str, Any]:
+    resumable = safe_content(answer)
+    return {
+        "phase": "final",
+        "resumable": resumable,
+        "answer": answer if resumable else "",
+    }
+
+
 _logger = logging.getLogger(__name__)
 _model_catalog: ModelCatalog | None = None
 _llm_gateway: LLMGateway | None = None
@@ -616,9 +702,7 @@ async def run_tool_loop(
 
     async def save_final(answer: str) -> None:
         if checkpoint_sink is not None:
-            safe = safe_content(answer)
-            await checkpoint_sink({"phase": "final", "resumable": safe,
-                "answer": answer if safe else ""})
+            await checkpoint_sink(_final_tool_loop_checkpoint_snapshot(answer))
 
     _last_completion_profile.set(None)
     selected_profile = _resolve_profile(profile, model)
@@ -661,65 +745,29 @@ async def run_tool_loop(
         trace.messages.append({"role": "user", "content": user_text})
         if saved is not None:
             trace.messages.extend(deepcopy(saved["messages"]))
-    next_tool_choice: ToolChoice = tool_choice
-    tool_round = 0
-    loop_sequence = 0
-    tool_context_chars = 0
-    total_tool_calls = 0
     tools = enabled_tool_definitions(tools)
-    if not tools:
-        next_tool_choice = "none"
     catalog = tool_catalog or ToolCatalog(tools)
-    stop_reason = "工具调用轮次已达到系统上限。"
+    state = _restore_tool_loop_state(saved, tool_choice)
+    if saved is None and not tools:
+        state.next_tool_choice = "none"
     unknown_stop_reason = "之前的工具执行结果未知；已停止后续工具调用。"
-    fingerprint_history: list[str] = []
-    fingerprint_counts: dict[str, int] = {}
-    phase = "between"
-    next_index = 0
-    batch_images = False
-    budget_exhausted = False
-    last_progress_call = 0
-    closing = (saved or {}).get('closing', False)
-    prompt_overhead = (saved or {}).get('prompt_overhead', 0)
     tool_chars = (max(0, 4 * _context_limits(selected_profile)[0]) if foreground_quiet_calls
                   else settings.tool_max_context_chars)
-    if saved is not None:
-        phase = saved["phase"]
-        tool_round = saved["tool_round"]
-        loop_sequence = saved["loop_sequence"]
-        tool_context_chars = saved["tool_context_chars"]
-        total_tool_calls = saved["total_tool_calls"]
-        next_tool_choice = saved["next_tool_choice"]
-        stop_reason = saved["stop_reason"]
-        fingerprint_history = list(saved["fingerprint_history"])
-        fingerprint_counts = dict(saved["fingerprint_counts"])
-        next_index = saved["next_index"]
-        batch_images = saved["batch_images"]
-        budget_exhausted = saved["budget_exhausted"]
-        last_progress_call = saved.get("last_progress_call", total_tool_calls)
 
     async def save(phase_name: str, index: int = 0) -> None:
         if checkpoint_sink is None:
             return
-        suffix, resumable = durable_messages(messages[base_message_count:])
-        await checkpoint_sink({
-            "phase": phase_name,
-            "resumable": resumable, "messages": suffix, "tool_round": tool_round,
-            "loop_sequence": loop_sequence, "tool_context_chars": tool_context_chars,
-            "total_tool_calls": total_tool_calls, "next_tool_choice": next_tool_choice,
-            "stop_reason": stop_reason, "fingerprint_history": list(fingerprint_history),
-            "fingerprint_counts": dict(fingerprint_counts), "next_index": index,
-            "batch_images": batch_images, "budget_exhausted": budget_exhausted,
-            "last_progress_call": last_progress_call, "prompt_overhead": prompt_overhead, "closing": closing,
-        })
+        await checkpoint_sink(
+            _tool_loop_checkpoint_snapshot(state, messages, base_message_count, phase_name, index)
+        )
 
-    while phase != "stop" and (
-        phase in {"batch", "inflight", "model"}
-        or max_tool_rounds is None or tool_round < max_tool_rounds
+    while state.phase != "stop" and (
+        state.phase in {"batch", "inflight", "model"}
+        or max_tool_rounds is None or state.tool_round < max_tool_rounds
     ):
         tool_images = []
-        lost_batch_images = phase in {"batch", "inflight"} and batch_images
-        if phase in {"batch", "inflight"}:
+        lost_batch_images = state.phase in {"batch", "inflight"} and state.batch_images
+        if state.phase in {"batch", "inflight"}:
             assistant_message = next(item for item in reversed(messages) if item.get("tool_calls"))
             tool_calls = [
                 SimpleNamespace(id=call.get("id", ""), function=SimpleNamespace(**call["function"]))
@@ -727,51 +775,51 @@ async def run_tool_loop(
             ]
             emitted = ""
         else:
-            if phase != "model":
-                tool_round += 1
+            if state.phase != "model":
+                state.tool_round += 1
                 await _append_pending_feedback(messages, trace, feedback_provider)
             request = _completion_kwargs(messages, selected_profile, tool_chars)
             offered = tools
             if foreground_quiet_calls:
                 limit, _ = _context_limits(_actual_profile(selected_profile))
                 estimated = _request_tokens(request, tools)
-                used = estimated + prompt_overhead
-                if not closing and (10 * used >= 9 * limit or tool_round == max_tool_rounds):
-                    closing = True
+                used = estimated + state.prompt_overhead
+                if not state.closing and (10 * used >= 9 * limit or state.tool_round == max_tool_rounds):
+                    state.closing = True
                     warning = {'role': 'system', 'content': _WRAP_UP}
                     messages.append(warning)
                     request['messages'].append(warning)
                     if trace is not None:
                         trace.messages.append(dict(warning))
-                if closing:
+                if state.closing:
                     offered = [t for t in tools if t['function']['name'] in _CLOSING_TOOLS]
                     estimated = _request_tokens(request, offered)
-                    if not offered or estimated + prompt_overhead > limit:
-                        stop_reason = '前台已到收尾边界。'
+                    if not offered or estimated + state.prompt_overhead > limit:
+                        state.stop_reason = '前台已到收尾边界。'
                         break
-            if phase != 'model':
+            if state.phase != 'model':
                 await save('model')
             await publish_transcript(messages)
             response, emitted = await _completion_with_optional_stream(
                 final_text_sink, selected_profile, trace=trace, **request,
-                tools=offered, tool_choice='auto' if closing else next_tool_choice,
+                tools=offered, tool_choice='auto' if state.closing else state.next_tool_choice,
             )
             if foreground_quiet_calls:
                 usage = _model_dump(getattr(response, 'usage', None))
                 actual = _safe_usage_int(usage.get('prompt_tokens') or usage.get('input_tokens'))
                 if actual:
-                    prompt_overhead = max(0, actual - estimated)
+                    state.prompt_overhead = max(0, actual - estimated)
             if trace is not None:
                 _configure_trace(trace, _actual_profile(selected_profile))
                 trace.add_usage(response)
             message = response.choices[0].message
             tool_calls = list(getattr(message, "tool_calls", None) or [])
-        if tool_calls and tool_batch_sink is not None and phase not in {"batch", "inflight"}:
+        if tool_calls and tool_batch_sink is not None and state.phase not in {"batch", "inflight"}:
             tool_batch_sink(tuple(str(getattr(getattr(call, 'function', None), 'name', '')) for call in tool_calls))
         if not tool_calls:
             content = (message.content or "").strip()
             feedback = final_feedback(content) if final_feedback is not None else None
-            if feedback and (max_tool_rounds is None or tool_round < max_tool_rounds):
+            if feedback and (max_tool_rounds is None or state.tool_round < max_tool_rounds):
                 candidate = _assistant_final_message(message)
                 messages.extend([candidate, {
                     "role": "user",
@@ -781,15 +829,15 @@ async def run_tool_loop(
                 if trace is not None:
                     trace.messages.append(candidate)
                 await publish_transcript(messages)
-                next_tool_choice = "auto"
-                phase = "between"
-                await save(phase)
+                state.next_tool_choice = "auto"
+                state.phase = "between"
+                await save(state.phase)
                 continue
             raced_feedback = (
                 [] if emitted else await _drain_feedback(feedback_provider)
             )
             if raced_feedback and (
-                max_tool_rounds is None or tool_round < max_tool_rounds
+                max_tool_rounds is None or state.tool_round < max_tool_rounds
             ):
                 assistant_message = _assistant_final_message(message)
                 messages.append(assistant_message)
@@ -799,9 +847,9 @@ async def run_tool_loop(
                     trace.messages.extend(
                         [dict(assistant_message), dict(feedback_message)]
                     )
-                next_tool_choice = "auto"
-                phase = "between"
-                await save(phase)
+                state.next_tool_choice = "auto"
+                state.phase = "between"
+                await save(state.phase)
                 continue
             if trace is not None:
                 trace.messages.append(_assistant_final_message(message))
@@ -812,7 +860,7 @@ async def run_tool_loop(
             await save_final(content)
             return content
 
-        if phase not in {"batch", "inflight"}:
+        if state.phase not in {"batch", "inflight"}:
             assistant_message = _assistant_tool_message(message)
             messages.append(assistant_message)
             await publish_transcript(messages)
@@ -820,18 +868,18 @@ async def run_tool_loop(
                 trace.messages.append(dict(assistant_message))
             model_note = str(assistant_message.get("content") or "").strip()
             if model_note:
-                loop_sequence += 1
+                state.loop_sequence += 1
                 await _emit_loop_event(
                     event_sink,
-                    AgentLoopEvent(kind="model_note", sequence=loop_sequence, note=model_note),
+                    AgentLoopEvent(kind="model_note", sequence=state.loop_sequence, note=model_note),
                 )
-            next_index = 0
-            batch_images = False
-            budget_exhausted = False
+            state.next_index = 0
+            state.batch_images = False
+            state.budget_exhausted = False
             await save("batch", 0)
-        max_calls = 1 if closing else (max_calls_per_round or settings.tool_max_calls_per_round)
+        max_calls = 1 if state.closing else (max_calls_per_round or settings.tool_max_calls_per_round)
         for index, call in enumerate(tool_calls[:max_calls]):
-            if index < next_index:
+            if index < state.next_index:
                 continue
             function = getattr(call, "function", None)
             name = getattr(function, "name", "")
@@ -847,11 +895,11 @@ async def run_tool_loop(
                 call_id=call_id,
                 fingerprint=fingerprint,
             ) if policy is not None else {}
-            resumed_inflight = phase == "inflight" and index == next_index
+            resumed_inflight = state.phase == "inflight" and index == state.next_index
             if not resumed_inflight:
-                loop_sequence += 1
-                total_tool_calls += 1
-            tool_sequence = loop_sequence
+                state.loop_sequence += 1
+                state.total_tool_calls += 1
+            tool_sequence = state.loop_sequence
             is_handoff = policy is not None and policy.execution_mode in {"durable-eligible", "durable-required"} and (
                 policy.execution_mode == "durable-required" or arguments.get("background") is True
             )
@@ -861,16 +909,16 @@ async def run_tool_loop(
             ):
                 tool_message = {"role": "tool", "tool_call_id": call_id, "content": UNKNOWN_RESULT}
                 messages.append(tool_message)
-                tool_context_chars += len(UNKNOWN_RESULT)
+                state.tool_context_chars += len(UNKNOWN_RESULT)
                 if trace is not None:
                     trace.messages.append(dict(tool_message))
                 await _emit_loop_event(event_sink, AgentLoopEvent(
                     kind="tool_finished", sequence=tool_sequence, tool_name=name,
                     result=UNKNOWN_RESULT, state="outcome-unknown", **event_fields))
-                budget_exhausted = True
-                stop_reason = unknown_stop_reason
-                phase = "batch"
-                await save(phase, index + 1)
+                state.budget_exhausted = True
+                state.stop_reason = unknown_stop_reason
+                state.phase = "batch"
+                await save(state.phase, index + 1)
                 await publish_transcript(messages)
                 continue
             validation = catalog.validate(
@@ -878,21 +926,21 @@ async def run_tool_loop(
                 arguments,
                 parse_error=parse_error,
             )
-            if stop_reason == unknown_stop_reason:
+            if state.stop_reason == unknown_stop_reason:
                 validation_error = "之前的工具结果未知，已停止后续调用。"
-            elif total_tool_calls > (max_total_calls or settings.tool_max_total_calls):
+            elif state.total_tool_calls > (max_total_calls or settings.tool_max_total_calls):
                 validation_error = "本回合工具调用总数已达到系统预算。"
-                budget_exhausted = True
-                stop_reason = validation_error
-            elif closing and name not in _CLOSING_TOOLS:
+                state.budget_exhausted = True
+                state.stop_reason = validation_error
+            elif state.closing and name not in _CLOSING_TOOLS:
                 validation_error = '前台收尾只允许调用一次 agent 或 say。'
             elif not validation.ok:
                 validation_error = validation.message
             elif not resumed_inflight and _is_repeated_tool_call(
                 fingerprint,
                 policy,
-                fingerprint_history,
-                fingerprint_counts,
+                state.fingerprint_history,
+                state.fingerprint_counts,
             ):
                 # Refuse only this call; the turn goes on and the total-call budget still bounds loops.
                 validation_error = (
@@ -907,9 +955,9 @@ async def run_tool_loop(
                     ensure_ascii=False,
                 )
                 if resumed_inflight:
-                    tool_context_chars += len(rejected_result)
-                    budget_exhausted = True
-                    stop_reason = unknown_stop_reason
+                    state.tool_context_chars += len(rejected_result)
+                    state.budget_exhausted = True
+                    state.stop_reason = unknown_stop_reason
                 await _emit_loop_event(
                     event_sink,
                     AgentLoopEvent(
@@ -930,14 +978,14 @@ async def run_tool_loop(
                 messages.append(tool_message)
                 if trace is not None:
                     trace.messages.append(dict(tool_message))
-                phase = "batch"
-                await save(phase, index + 1)
+                state.phase = "batch"
+                await save(state.phase, index + 1)
                 await publish_transcript(messages)
                 continue
             if not resumed_inflight:
-                fingerprint_history.append(fingerprint)
-                fingerprint_counts[fingerprint] = (
-                    fingerprint_counts.get(fingerprint, 0) + 1
+                state.fingerprint_history.append(fingerprint)
+                state.fingerprint_counts[fingerprint] = (
+                    state.fingerprint_counts.get(fingerprint, 0) + 1
                 )
             await save("inflight", index)
             await _emit_loop_event(
@@ -983,7 +1031,7 @@ async def run_tool_loop(
             except TimeoutError:
                 if is_handoff or policy.idempotency != "pure":
                     tool_result = UNKNOWN_RESULT
-                    completion_state, budget_exhausted, stop_reason = "outcome-unknown", True, unknown_stop_reason
+                    completion_state, state.budget_exhausted, state.stop_reason = "outcome-unknown", True, unknown_stop_reason
                 else:
                     tool_result = json.dumps({"ok": False, "error": "工具读取超时，已停止等待。"}, ensure_ascii=False)
                     completion_state = "timed-out"
@@ -995,12 +1043,12 @@ async def run_tool_loop(
                     "timeout",
                 )
                 if compensation_result is not None:
-                    loop_sequence += 1
+                    state.loop_sequence += 1
                     await _emit_loop_event(
                         event_sink,
                         AgentLoopEvent(
                             kind="tool_compensated",
-                            sequence=loop_sequence,
+                            sequence=state.loop_sequence,
                             tool_name=name,
                             arguments=arguments,
                             result=compensation_result,
@@ -1033,12 +1081,12 @@ async def run_tool_loop(
                     "cancelled",
                 )
                 if compensation_result is not None:
-                    loop_sequence += 1
+                    state.loop_sequence += 1
                     await _emit_loop_event(
                         event_sink,
                         AgentLoopEvent(
                             kind="tool_compensated",
-                            sequence=loop_sequence,
+                            sequence=state.loop_sequence,
                             tool_name=name,
                             arguments=arguments,
                             result=compensation_result,
@@ -1060,30 +1108,30 @@ async def run_tool_loop(
                 active_tool_step.reset(step_token)
                 active_tool_call_id.reset(invocation)
             if name == 'generate_image' and isinstance(tool_result, str) and _result_fields(tool_result).get('code') == 'generation_unknown':
-                completion_state, budget_exhausted, stop_reason = 'outcome-unknown', True, unknown_stop_reason
+                completion_state, state.budget_exhausted, state.stop_reason = 'outcome-unknown', True, unknown_stop_reason
             if name == SAY_TOOL_NAME:
                 receipt = _result_fields(tool_result)
                 if receipt.get('ok') is True and receipt.get('status') in {'enqueued', 'already_reported'}:
-                    last_progress_call = total_tool_calls
+                    state.last_progress_call = state.total_tool_calls
             # A failed local file read cannot have sent a message. Permit its
             # next attempt; successful/uncertain deliveries still cannot replay.
             if name in {'send_file_from_sandbox', 'send_file', 'send_image'}:
                 result = _result_fields(tool_result)
                 if result.get('retryable') is True and result.get('message_accepted') is False:
-                    fingerprint_history.pop()
-                    fingerprint_counts[fingerprint] -= 1
+                    state.fingerprint_history.pop()
+                    state.fingerprint_counts[fingerprint] -= 1
             remaining_context = max(
-                tool_chars - tool_context_chars,
+                tool_chars - state.tool_context_chars,
                 0,
             )
             if isinstance(tool_result, ToolImage):
                 tool_images.extend(tool_result.parts())
-                batch_images = True
+                state.batch_images = True
             tool_result = _bounded_tool_result(
                 tool_result,
                 min(settings.tool_max_result_chars, remaining_context),
             )
-            tool_context_chars += len(tool_result)
+            state.tool_context_chars += len(tool_result)
             tool_message = {
                 "role": "tool",
                 "tool_call_id": call_id,
@@ -1107,41 +1155,41 @@ async def run_tool_loop(
                     **event_fields,
                 ),
             )
-            if tool_context_chars >= tool_chars:
-                budget_exhausted = True
-            phase = "batch"
-            await save(phase, index + 1)
+            if state.tool_context_chars >= tool_chars:
+                state.budget_exhausted = True
+            state.phase = "batch"
+            await save(state.phase, index + 1)
             await publish_transcript(messages)
 
         for index, call in enumerate(tool_calls[max_calls:], start=max_calls):
-            if index < next_index:
+            if index < state.next_index:
                 continue
             function = getattr(call, "function", None)
             name = getattr(function, "name", "")
             arguments, _parse_error = _parse_tool_arguments_checked(
                 getattr(function, "arguments", "")
             )
-            total_tool_calls += 1
+            state.total_tool_calls += 1
             rejection = (
-                "之前的工具结果未知，已停止后续调用。" if stop_reason == unknown_stop_reason
+                "之前的工具结果未知，已停止后续调用。" if state.stop_reason == unknown_stop_reason
                 else "本回合工具调用总数已达到系统预算。"
-                if total_tool_calls > (max_total_calls or settings.tool_max_total_calls)
+                if state.total_tool_calls > (max_total_calls or settings.tool_max_total_calls)
                 else f"一轮最多执行 {max_calls} 个工具调用，这个没有执行；需要的话挑最要紧的下一轮再调。"
             )
-            if total_tool_calls > (max_total_calls or settings.tool_max_total_calls):
-                budget_exhausted = True
-                if stop_reason != unknown_stop_reason:
-                    stop_reason = rejection
+            if state.total_tool_calls > (max_total_calls or settings.tool_max_total_calls):
+                state.budget_exhausted = True
+                if state.stop_reason != unknown_stop_reason:
+                    state.stop_reason = rejection
             rejected_result = json.dumps(
                 {"ok": False, "error": rejection},
                 ensure_ascii=False,
             )
-            loop_sequence += 1
+            state.loop_sequence += 1
             await _emit_loop_event(
                 event_sink,
                 AgentLoopEvent(
                     kind="tool_rejected",
-                    sequence=loop_sequence,
+                    sequence=state.loop_sequence,
                     tool_name=name,
                     arguments=arguments,
                     result=rejected_result,
@@ -1156,17 +1204,17 @@ async def run_tool_loop(
             messages.append(tool_message)
             if trace is not None:
                 trace.messages.append(dict(tool_message))
-            phase = "batch"
-            await save(phase, index + 1)
-        if (foreground_quiet_calls and not closing and not budget_exhausted
-                and total_tool_calls - last_progress_call >= foreground_quiet_calls
-                and tool_context_chars + len(_QUIET_REMINDER) < tool_chars):
+            state.phase = "batch"
+            await save(state.phase, index + 1)
+        if (foreground_quiet_calls and not state.closing and not state.budget_exhausted
+                and state.total_tool_calls - state.last_progress_call >= foreground_quiet_calls
+                and state.tool_context_chars + len(_QUIET_REMINDER) < tool_chars):
             # Mark the host decision, not the tool's text: escaping/truncation happens when building the request.
             messages[-1]['quiet_notice'] = True
             if trace is not None:
                 trace.messages[-1]['quiet_notice'] = True
-            last_progress_call = total_tool_calls
-            tool_context_chars += len(_QUIET_REMINDER)
+            state.last_progress_call = state.total_tool_calls
+            state.tool_context_chars += len(_QUIET_REMINDER)
         if lost_batch_images:
             messages.append({'role': 'user', 'content': '[恢复时部分图片未保存，无法查看原图片。]'})
         if tool_images:
@@ -1174,24 +1222,24 @@ async def run_tool_loop(
         await publish_transcript(messages)
         if after_tool_round is not None:
             after_tool_round()
-        if closing or budget_exhausted:
-            if closing and not budget_exhausted:
-                stop_reason = '前台收尾工具机会已使用。'
-            if tool_context_chars >= tool_chars and stop_reason != unknown_stop_reason:
-                stop_reason = "工具结果累计内容已达到系统预算。"
-            phase = "stop"
-            await save(phase)
+        if state.closing or state.budget_exhausted:
+            if state.closing and not state.budget_exhausted:
+                state.stop_reason = '前台收尾工具机会已使用。'
+            if state.tool_context_chars >= tool_chars and state.stop_reason != unknown_stop_reason:
+                state.stop_reason = "工具结果累计内容已达到系统预算。"
+            state.phase = "stop"
+            await save(state.phase)
             break
-        next_tool_choice = "auto"
-        phase = "between"
-        await save(phase)
+        state.next_tool_choice = "auto"
+        state.phase = "between"
+        await save(state.phase)
 
-    if phase != "stop":
+    if state.phase != "stop":
         await save("stop")
     stop_message = {
         "role": "system",
         "content": (
-            f"{stop_reason}现在不要再调用工具，"
+            f"{state.stop_reason}现在不要再调用工具，"
             "请根据已经成功获得的结果直接回答；如果任务尚未完成，"
             "必须明确说明卡在哪一步以及还缺少什么，不要假装已经完成。"
         ),
@@ -1200,7 +1248,7 @@ async def run_tool_loop(
     if trace is not None:
         trace.messages.append(dict(stop_message))
     request = _completion_kwargs(messages, selected_profile, tool_chars)
-    if foreground_quiet_calls and _request_tokens(request, []) + prompt_overhead > _context_limits(_actual_profile(selected_profile))[1]:
+    if foreground_quiet_calls and _request_tokens(request, []) + state.prompt_overhead > _context_limits(_actual_profile(selected_profile))[1]:
         answer = '前台上下文已满，无法继续核实或整理结果。请不要把未确认的步骤当作已完成。'
         final_message = {'role': 'assistant', 'content': answer}
         await publish_transcript([*messages, final_message])
