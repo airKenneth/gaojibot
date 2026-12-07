@@ -45,12 +45,12 @@ QQ_EXCLUSIVE = {
 # Full ordered definitions from this tree before any split-10 tool changes.
 # Hashes include descriptions, parameter schemas, ordering and extra fields.
 QQ_FOREGROUND_SHA256 = {
-    'private': '850a714f10b4425935bf097965847ba6ba00a4716eb35c4d7fafa80e23f71164',
-    'group': '4c1023fade65219abe6ef9d1399b1aef81bb261295dff1ed286d126ab207bc0b',
+    'private': 'bf1fc18afc1996e436b2640a3f399e927b0599c794d97d26717404ce100df731',
+    'group': '82db0013bf2203d426e52e95be11ecda7b3a9aaf5e6bd99fd18b84b8fe47b838',
 }
 QQ_BACKGROUND_SHA256 = 'e9475c58f2eae82b71bf594c31fbe5cfd66bc0d98f35ce1fad2746fe9756d1c1'
 QQ_CONTAINER_SHA256 = '57568632e1933574116df5060998354b8f2c16c42c1b8afcd99874d95586412f'
-DISCORD_FOREGROUND_SHA256 = '560f546baa8236a792000751c036139086c1fb2faf9b6d74f7c408c1ccfb48e8'
+DISCORD_FOREGROUND_SHA256 = '0821e7ff31551cb30bddf5b010faa8b75f7d4e3e145fb2569362271d6506b751'
 
 
 class Cursor:
