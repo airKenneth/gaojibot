@@ -14,7 +14,7 @@ from src.plugins.ai_chat.application.accounts import AccountRuntime, AccountServ
 from src.plugins.ai_chat.adapters.qq_official.background_factory import background_agents as OfficialBackgroundAgents
 from src.plugins.ai_chat.application.background_delivery import present
 from src.plugins.ai_chat.adapters.qq_official.send_store import OfficialSendStore
-from src.plugins.ai_chat.agent_loop import ask_deepseek_with_tools
+from src.plugins.ai_chat.agent_loop import run_tool_loop
 from src.plugins.ai_chat import pi_engine
 from src.plugins.ai_chat.pi_engine import PiEngine
 from src.plugins.ai_chat.config import settings
@@ -129,7 +129,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
                 call.function.arguments = json.dumps(brief)
             with patch('src.plugins.ai_chat.agent_loop._create_completion',
                        new=AsyncMock(side_effect=[batch('history'), handoff, final()])) as model:
-                await ask_deepseek_with_tools('TEST request', [tool('history'), DEFINITIONS[0]], execute,
+                await run_tool_loop('TEST request', [tool('history'), DEFINITIONS[0]], execute,
                     system_prompt='TEST', profile=replace(profile, max_input_tokens=20_000, max_output_tokens=1000),
                     max_tool_rounds=40, foreground_quiet_calls=12)
             closing = model.await_args_list[1].kwargs
@@ -191,7 +191,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
                 async def reply(*args, **kwargs):
                     self.assertEqual(await args[2]('agent_steer', {'message': 'TEST answer'}), '{"ok":true}')
                     return '[silence]'
-                with patch('src.plugins.ai_chat.application.background_delivery.ask_deepseek_with_tools', side_effect=reply):
+                with patch('src.plugins.ai_chat.application.background_delivery.run_tool_loop', side_effect=reply):
                     await present(service, row, question='TEST question')
                 self.assertEqual(await feedback(), ['TEST answer'])
             await progress('shell')
@@ -251,7 +251,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(base64.b64decode(encoded).decode(), structured_report)
             self.assertEqual(row['state'], 'completed')
             runtime.services.file_service = SimpleNamespace(generation=SimpleNamespace(background=AsyncMock()))
-            with patch('src.plugins.ai_chat.application.background_delivery.ask_deepseek_with_tools', new=AsyncMock()) as foreground:
+            with patch('src.plugins.ai_chat.application.background_delivery.run_tool_loop', new=AsyncMock()) as foreground:
                 with patch.object(runtime.outbox, 'enqueue', side_effect=RuntimeError('TEST enqueue failure')):
                     with self.assertRaisesRegex(RuntimeError, 'TEST enqueue failure'):
                         await present(service, row)
@@ -289,7 +289,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
             service.store.update(number, state='cancelled')
             row = service.store.get(number)
         runtime.services.file_service = SimpleNamespace(generation=SimpleNamespace(background=AsyncMock()))
-        with patch('src.plugins.ai_chat.application.background_delivery.ask_deepseek_with_tools', new=AsyncMock()) as foreground:
+        with patch('src.plugins.ai_chat.application.background_delivery.run_tool_loop', new=AsyncMock()) as foreground:
             await present(service, row)
             foreground.assert_not_awaited()
             runtime.services.file_service.generation.background.assert_not_awaited()

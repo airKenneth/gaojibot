@@ -491,7 +491,7 @@ async def complete_json(
     return payload
 
 
-async def ask_deepseek_with_tools(
+async def run_tool_loop(
     user_text: str,
     tools: list[ToolDefinition],
     execute_tool: ToolExecutor,
@@ -1617,4 +1617,3 @@ async def list_llm_models(
 
 
 LLMTrace = AgentTrace
-ask_llm_with_tools = ask_deepseek_with_tools

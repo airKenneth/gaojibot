@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 
 
-from src.plugins.ai_chat.agent_loop import ask_deepseek_with_tools
+from src.plugins.ai_chat.agent_loop import run_tool_loop
 from src.plugins.ai_chat.tool_policy import (
     TOOL_POLICIES,
     ToolPolicy,
@@ -74,7 +74,7 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
             "src.plugins.ai_chat.agent_loop._create_completion",
             new=AsyncMock(side_effect=[_tool_response("history", {}, "TEST_CALL"), _final()]),
         ) as model:
-            answer = await ask_deepseek_with_tools(
+            answer = await run_tool_loop(
                 "TEST_QUERY", [_tool("history")], execute, system_prompt="TEST", event_sink=sink,
             )
 
@@ -92,7 +92,7 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
                     _tool_response(name, {}, "TEST_FIRST"),
                     _tool_response(name, {}, "TEST_SECOND"), _final(),
                 ])):
-                    answer = await ask_deepseek_with_tools("TEST_QUERY", [_tool(name)], execute, system_prompt="TEST")
+                    answer = await run_tool_loop("TEST_QUERY", [_tool(name)], execute, system_prompt="TEST")
                 self.assertEqual(answer, "完成。")
                 self.assertEqual(execute.await_count, count)
 
@@ -104,7 +104,7 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
         with patch("src.plugins.ai_chat.agent_loop._create_completion", new=AsyncMock(side_effect=[
             _tool_response("TEST_UNKNOWN_TOOL", {}, "TEST_CALL"), _final(),
         ])):
-            answer = await ask_deepseek_with_tools(
+            answer = await run_tool_loop(
                 "TEST_QUERY", [_tool("history")], execute, system_prompt="TEST", event_sink=sink,
             )
         self.assertEqual(answer, "完成。")
@@ -127,7 +127,7 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
         with patch("src.plugins.ai_chat.agent_loop._create_completion", new=model):
-            await ask_deepseek_with_tools(
+            await run_tool_loop(
                 "处理任务",
                 [_tool("say", {"text": {"type": "string"}}, ["text"])],
                 execute,
@@ -176,7 +176,7 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
                 ]
             ),
         ):
-            answer = await ask_deepseek_with_tools(
+            answer = await run_tool_loop(
                 "运行命令",
                 [
                     _tool(
@@ -228,7 +228,7 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
                 ]
             ),
         ):
-            await ask_deepseek_with_tools(
+            await run_tool_loop(
                 "后台构建",
                 [
                     _tool(

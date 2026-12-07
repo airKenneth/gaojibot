@@ -4,7 +4,7 @@ from contextlib import nullcontext
 import hashlib
 from types import SimpleNamespace
 
-from ..agent_loop import AgentTrace, ask_deepseek_with_tools
+from ..agent_loop import AgentTrace, run_tool_loop
 from .turn_context import turn_window
 from ..background_tools import BackgroundPlatform
 from ..background_reports import report_notice
@@ -64,7 +64,7 @@ async def _present(service, row, *, question=None):
             '只有需要用户补充时才向用户提问，提醒用户可以直接告诉你补充要求。')
         with scoped(app,inbound.endpoint,'background_agent',inbound.actor,background_job_id=row['job_id'],
                 current=lambda:service.calls(current)):
-            answer = await ask_deepseek_with_tools(prompt, tools, execute, profile=profile, trace=trace,
+            answer = await run_tool_loop(prompt, tools, execute, profile=profile, trace=trace,
                 group_context=history, memory_context=memory, system_prompt=system_prompt(app.settings.system_prompt, examples=app.settings.style_examples, notes=service.notes),
                 tool_catalog=ToolCatalog(tools, ignore_unknown_fields=True),
                 max_tool_rounds=24, max_total_calls=80, max_calls_per_round=24)
@@ -157,7 +157,7 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
             '如无需打扰群友则输出 [silence]；若在 /work 下生成了需要交付的文件，可用 send_file_from_sandbox 发送。）'
         )
         with scoped(app, endpoint, 'background_agent', requester):
-            answer = await ask_deepseek_with_tools(
+            answer = await run_tool_loop(
                 prompt,
                 tools,
                 execute,

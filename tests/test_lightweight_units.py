@@ -188,7 +188,7 @@ class HostResidentAndWakeTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_present_wake_delivers_foreground_summary_to_outbox(self):
         with patch(
-            'src.plugins.ai_chat.application.background_delivery.ask_deepseek_with_tools',
+            'src.plugins.ai_chat.application.background_delivery.run_tool_loop',
             new=AsyncMock(return_value='后台命令跑完啦，结果一切正常。'),
         ), patch(
             'src.plugins.ai_chat.application.background_delivery.turn_window',
@@ -203,7 +203,7 @@ class HostResidentAndWakeTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         wake = AsyncMock(return_value=None)
         self.service.runtime.services.file_service = SimpleNamespace(generation=SimpleNamespace(wake=wake))
         with patch(
-            'src.plugins.ai_chat.application.background_delivery.ask_deepseek_with_tools',
+            'src.plugins.ai_chat.application.background_delivery.run_tool_loop',
             new=AsyncMock(side_effect=RuntimeError('TEST model down')),
         ), patch(
             'src.plugins.ai_chat.application.background_delivery.turn_window',
@@ -220,7 +220,7 @@ class HostResidentAndWakeTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
     async def test_present_wake_gets_the_foreground_tool_budget(self):
         model = AsyncMock(return_value='[silence]')
         with patch(
-            'src.plugins.ai_chat.application.background_delivery.ask_deepseek_with_tools',
+            'src.plugins.ai_chat.application.background_delivery.run_tool_loop',
             new=model,
         ), patch(
             'src.plugins.ai_chat.application.background_delivery.turn_window',

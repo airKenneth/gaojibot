@@ -17,7 +17,7 @@ from src.plugins.ai_chat.agent_loop import (
     _assistant_tool_message,
     _create_streaming_completion,
     complete_text,
-    ask_deepseek_with_tools,
+    run_tool_loop,
 )
 from src.plugins.ai_chat.billing_context import BillingContext, billing_scope
 from src.plugins.ai_chat.job_gateway import JobGateway
@@ -163,7 +163,7 @@ class AgySessionTests(unittest.IsolatedAsyncioTestCase):
                     endpoint = EndpointKey(self.account, kind, "TEST_CONVERSATION")
                     execute = AsyncMock(return_value="TEST_TOOL_RESULT")
                     with billing_scope(self.context(endpoint, 1)):
-                        await ask_deepseek_with_tools("TEST_FIRST", [tool], execute,
+                        await run_tool_loop("TEST_FIRST", [tool], execute,
                                                       system_prompt="TEST_SYSTEM", profile=self.selected)
                     execute.assert_awaited_once_with("history", {})
                     with billing_scope(self.context(endpoint, 2)):

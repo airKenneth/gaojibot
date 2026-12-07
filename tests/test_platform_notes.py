@@ -68,7 +68,7 @@ class BackgroundNotesTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(background_delivery, 'turn_window', return_value=((), '', '')), \
                 patch.object(background_delivery, 'scoped', return_value=nullcontext()), \
                 patch.object(background_delivery, '_enqueue', new=AsyncMock()), \
-                patch.object(background_delivery, 'ask_deepseek_with_tools', new=AsyncMock(return_value='TEST answer')) as llm:
+                patch.object(background_delivery, 'run_tool_loop', new=AsyncMock(return_value='TEST answer')) as llm:
             async def calls(fn, *args, **kwargs):
                 return fn(*args, **kwargs)
             service.restore = lambda _: source

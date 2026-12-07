@@ -93,7 +93,7 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
         execute = AsyncMock(return_value="2026-09-03")
         tools = [{"type":"function", "function":{"name":"history", "description":"TEST read history", "parameters":{"type":"object", "properties":{}}}}]
         with runtime:
-            answer = await agent.ask_deepseek_with_tools("time", tools, execute, system_prompt="TEST", profile=self.qwen)
+            answer = await agent.run_tool_loop("time", tools, execute, system_prompt="TEST", profile=self.qwen)
         self.assertEqual(answer, "done")
         execute.assert_awaited_once()
         self.assertEqual(provider.calls[-1][1]["tool_choice"], "none")

@@ -10,7 +10,7 @@ import httpx2
 from src.plugins.ai_chat.media.content_reader import PinnedContentReader, PinnedMediaTransport
 from src.plugins.ai_chat.application.image_input import current_images, read_image
 from src.plugins.ai_chat.media.types import MediaDenied, MediaRef
-from src.plugins.ai_chat.agent_loop import _build_messages, ask_deepseek_with_tools
+from src.plugins.ai_chat.agent_loop import _build_messages, run_tool_loop
 from src.plugins.ai_chat.model_catalog import ModelCapabilities, ModelProfile
 from src.plugins.ai_chat.tool_images import ToolImage
 from src.plugins.ai_chat.vision_worker import VisionJobError, VisionWorker
@@ -94,7 +94,7 @@ class ImageInputTests(unittest.IsolatedAsyncioTestCase):
                                api_key_required=False, capabilities=ModelCapabilities(vision=True, tools=False))
         image = ToolImage('TEST image', 'data:image/png;base64,TEST')
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=complete):
-            await ask_deepseek_with_tools('TEST', [], None, profile=profile,
+            await run_tool_loop('TEST', [], None, profile=profile,
                                          system_prompt='TEST system', input_images=(image,))
         self.assertIn(image.data_url, str(calls[0]['messages'][-1]))
 

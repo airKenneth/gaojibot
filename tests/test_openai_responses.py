@@ -261,7 +261,7 @@ class ResponsesProviderTests(unittest.IsolatedAsyncioTestCase):
         with (patch.object(agent, "_runtime", return_value=(catalog, gateway)),
               patch.object(agent, "settings", replace(agent.settings, stream_enabled=True)),
               model_budget_scope(budget)):
-            answer = await agent.ask_deepseek_with_tools(
+            answer = await agent.run_tool_loop(
                 "TEST time?", [TOOL], execute, system_prompt="TEST system", profile=selected,
                 trace=trace, final_text_sink=sink,
             )

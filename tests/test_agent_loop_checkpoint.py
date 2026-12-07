@@ -6,7 +6,7 @@ from copy import deepcopy
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
 
-from src.plugins.ai_chat.agent_loop import ask_deepseek_with_tools
+from src.plugins.ai_chat.agent_loop import run_tool_loop
 from src.plugins.ai_chat.adapters.qq_official.progress import ProgressEmitter
 from src.plugins.ai_chat.tool_invocation import active_tool_step
 from src.plugins.ai_chat.model_catalog import ModelProfile
@@ -40,7 +40,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
     async def interrupted(self, args, response, error=Stop):
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=response)):
             with self.assertRaises(error):
-                await ask_deepseek_with_tools(**args)
+                await run_tool_loop(**args)
 
     async def test_completed_batch_resume_and_final_recovery(self):
         store = Store(lambda s: s['phase'] == 'batch' and s['next_index'] == 1)
@@ -62,7 +62,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.state['messages'][-1]['content'], 'first-result')
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final())) as model:
-            self.assertEqual(await ask_deepseek_with_tools(**args, checkpoint_state=store.state), 'done')
+            self.assertEqual(await run_tool_loop(**args, checkpoint_state=store.state), 'done')
         self.assertEqual(execute.await_count, 2)
         self.assertEqual(execute.await_args_list[1].args[0], 'two')
         self.assertIn('first-result', str(model.await_args.kwargs['messages']))
@@ -70,7 +70,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.state['phase'], 'final')
         self.assertIsNone(active_tool_step.get())
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock()) as model:
-            self.assertEqual(await ask_deepseek_with_tools(**args, checkpoint_state=store.state), 'done')
+            self.assertEqual(await run_tool_loop(**args, checkpoint_state=store.state), 'done')
             model.assert_not_awaited()
 
     async def test_inflight_history_and_schedule_reads_are_replayed(self):
@@ -84,7 +84,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
                 execute.assert_not_awaited()
                 store.stop = None
                 with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final())):
-                    self.assertEqual(await ask_deepseek_with_tools(**args, checkpoint_state=store.state), 'done')
+                    self.assertEqual(await run_tool_loop(**args, checkpoint_state=store.state), 'done')
                 execute.assert_awaited_once_with(name, {})
 
     async def test_unknown_side_effect_stops_remaining_calls_and_model_has_no_tools(self):
@@ -98,7 +98,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         del store.state['last_progress_call']  # In-flight snapshot from before the quiet reminder.
         execute = AsyncMock()
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final('unknown'))) as model:
-            answer = await ask_deepseek_with_tools(**{**args, 'execute_tool': execute}, checkpoint_state=store.state)
+            answer = await run_tool_loop(**{**args, 'execute_tool': execute}, checkpoint_state=store.state)
         self.assertEqual(answer, 'unknown')
         execute.assert_not_awaited()
         request = model.await_args.kwargs
@@ -110,7 +110,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         execute = AsyncMock(return_value='{"ok":false,"code":"generation_unknown"}')
         model = AsyncMock(side_effect=[batch('generate_image', 'generate_image'), final('unknown')])
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=model):
-            answer = await ask_deepseek_with_tools(user_text='test', system_prompt='TEST', tools=[tool('generate_image')], execute_tool=execute)
+            answer = await run_tool_loop(user_text='test', system_prompt='TEST', tools=[tool('generate_image')], execute_tool=execute)
         self.assertEqual(answer, 'unknown')
         execute.assert_awaited_once()
         self.assertNotIn('tools', model.await_args.kwargs)
@@ -124,7 +124,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         await self.interrupted(args, batch('one', 'two'))
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final())) as model:
-            await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
+            await run_tool_loop(**args, checkpoint_state=store.state)
         execute.assert_awaited_once()
         self.assertIn('remember this', str(model.await_args.kwargs['messages']))
         self.assertIn('预算', str(model.await_args.kwargs['messages']))
@@ -142,7 +142,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('不可用', store.state['messages'][-1]['content'])
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final())) as model:
-            await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
+            await run_tool_loop(**args, checkpoint_state=store.state)
         self.assertIn('不可用', str(model.await_args.kwargs['messages']))
         execute.assert_awaited_once()
 
@@ -156,7 +156,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('TEST_IMAGE_DATA', json.dumps(store.state))
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final())) as model:
-            await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
+            await run_tool_loop(**args, checkpoint_state=store.state)
         self.assertIn('图片未保存', str(model.await_args.kwargs['messages']))
         execute.assert_awaited_once()
 
@@ -169,7 +169,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion',
                    new=AsyncMock(side_effect=[batch('say'), final()])) as model:
-            await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
+            await run_tool_loop(**args, checkpoint_state=store.state)
         execute.assert_awaited_once()
         self.assertIn('重复', str(model.await_args.kwargs['messages']))
         self.assertIn('tools', model.await_args.kwargs)
@@ -185,12 +185,12 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.state['total_tool_calls'], 11)
         store.stop = lambda state: state['phase'] == 'between'
         with self.assertRaises(Stop):
-            await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
+            await run_tool_loop(**args, checkpoint_state=store.state)
         self.assertEqual(sum(msg.get('quiet_notice', False) for msg in store.state['messages']), 1)
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion',
                    new=AsyncMock(return_value=final())) as model:
-            await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
+            await run_tool_loop(**args, checkpoint_state=store.state)
         tool_results = [message['content'] for message in model.await_args.kwargs['messages']
                         if message['role'] == 'tool']
         self.assertEqual(execute.await_count, 13)
@@ -210,7 +210,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(str(store.state['messages']).count('[前台收尾]'), 1)
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(side_effect=[batch('lookup'), final()])) as model:
-            await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
+            await run_tool_loop(**args, checkpoint_state=store.state)
         execute.assert_awaited_once()
         self.assertEqual(model.await_args_list[0].kwargs['tools'], [tool('say')])
         self.assertEqual(str(model.await_args.kwargs['messages']).count('[前台收尾]'), 1)
@@ -221,7 +221,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         for size, expected_calls in ((4300, 1), (7000, 0)):
             with self.subTest(size=size), patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final())) as model:
                 execute = AsyncMock()
-                await ask_deepseek_with_tools('测' * size, [tool('say')], execute, system_prompt='TEST', profile=profile,
+                await run_tool_loop('测' * size, [tool('say')], execute, system_prompt='TEST', profile=profile,
                                               foreground_quiet_calls=12, max_tool_rounds=40)
                 execute.assert_not_called()
                 self.assertEqual(model.await_count, expected_calls)
@@ -232,7 +232,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         names = [f'tool-{i}' for i in range(18)]
         execute = AsyncMock(return_value='ok')
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(side_effect=[*(batch(n) for n in names), final()])) as model:
-            await ask_deepseek_with_tools('x', [tool(n) for n in names], execute, system_prompt='TEST', foreground_quiet_calls=12, max_tool_rounds=40)
+            await run_tool_loop('x', [tool(n) for n in names], execute, system_prompt='TEST', foreground_quiet_calls=12, max_tool_rounds=40)
         self.assertEqual(execute.await_count, 18)
         self.assertNotIn('[前台收尾]', str(model.await_args.kwargs['messages']))
 
@@ -244,7 +244,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
             replies = [batch(*names), batch('say', start=11), final()]
             with self.subTest(status=status), patch('src.plugins.ai_chat.agent_loop._create_completion',
                     new=AsyncMock(side_effect=replies)) as model:
-                await ask_deepseek_with_tools('x', [tool(n) for n in [*names, 'say']], execute, system_prompt='TEST',
+                await run_tool_loop('x', [tool(n) for n in [*names, 'say']], execute, system_prompt='TEST',
                                               max_calls_per_round=24, foreground_quiet_calls=12)
                 self.assertEqual(str(model.await_args.kwargs['messages']).count('[进度提醒]'), int(not ok))
 
@@ -258,10 +258,10 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('TEST_SECRET', json.dumps(store.state))
         self.assertFalse(store.state['resumable'])
         with self.assertRaisesRegex(RuntimeError, 'suppressed'):
-            await ask_deepseek_with_tools(**args, checkpoint_state=store.state)
+            await run_tool_loop(**args, checkpoint_state=store.state)
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final('password: TEST_SECRET'))):
-            await ask_deepseek_with_tools(**args)
+            await run_tool_loop(**args)
         self.assertFalse(store.state['resumable'])
         self.assertNotIn('TEST_SECRET', json.dumps(store.state))
 

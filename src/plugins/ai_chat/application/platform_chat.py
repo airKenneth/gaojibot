@@ -11,7 +11,7 @@ from src.bot_storage import DatabaseError
 from . import ChatFailure
 from .turn_context import BOT_DISPLAY_SUFFIX, record_loop_event, speaker, turn_window
 from ..execution_control import assert_job_owned
-from ..agent_loop import AgentTrace, ask_deepseek_with_tools, ready_stream_prefix, request_sink
+from ..agent_loop import AgentTrace, run_tool_loop, ready_stream_prefix, request_sink
 from ..llm_gateway import LLMConfigError
 from ..ai_tools import WEB_SEARCH_TOOL_NAME, force_tool
 from ..conversation_keys import conversation_key
@@ -154,7 +154,7 @@ def _citation_safe_stream(sink, turn):
 class PlatformChatService:
     def __init__(
         self, app, *, scope_enabled=None,
-        registry_factory=neutral_registry_for, llm=ask_deepseek_with_tools,
+        registry_factory=neutral_registry_for, llm=run_tool_loop,
         generation_factory=None, media_factory=None, billing_factory=None, notes="",
     ) -> None:
         self.context = app
