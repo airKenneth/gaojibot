@@ -633,584 +633,762 @@ async def complete_json(
     return payload
 
 
-async def _request_tool_loop_model(
-    messages: list[ChatMessage],
-    state: ToolLoopState,
-    tools: list[ToolDefinition],
-    selected_profile: ModelProfile,
-    trace: AgentTrace | None,
-    tool_chars: int,
-    limits: ToolLoopLimits,
-    callbacks: ToolLoopCallbacks,
-    save: Callable[[str, int], Awaitable[None]],
-    publish_transcript: Callable[[list[ChatMessage]], Awaitable[None]],
-) -> tuple[Any, list[Any], str] | None:
-    if state.phase != "model":
-        state.tool_round += 1
-        await _append_pending_feedback(messages, trace, callbacks.feedback_provider)
-    request = _completion_kwargs(messages, selected_profile, tool_chars)
-    offered = tools
-    if limits.foreground_quiet_calls:
-        limit, _ = _context_limits(_actual_profile(selected_profile))
-        estimated = _request_tokens(request, tools)
-        used = estimated + state.prompt_overhead
-        if not state.closing and (10 * used >= 9 * limit or state.tool_round == limits.max_rounds):
-            state.closing = True
-            warning = {'role': 'system', 'content': _WRAP_UP}
-            messages.append(warning)
-            request['messages'].append(warning)
-            if trace is not None:
-                trace.messages.append(dict(warning))
-        if state.closing:
-            offered = [t for t in tools if t['function']['name'] in _CLOSING_TOOLS]
-            estimated = _request_tokens(request, offered)
-            if not offered or estimated + state.prompt_overhead > limit:
-                state.stop_reason = '前台已到收尾边界。'
-                return None
-    if state.phase != 'model':
-        await save('model')
-    await publish_transcript(messages)
-    response, emitted = await _completion_with_optional_stream(
-        callbacks.final_text_sink, selected_profile, trace=trace, **request,
-        tools=offered, tool_choice='auto' if state.closing else state.next_tool_choice,
-    )
-    if limits.foreground_quiet_calls:
-        usage = _model_dump(getattr(response, 'usage', None))
-        actual = _safe_usage_int(usage.get('prompt_tokens') or usage.get('input_tokens'))
-        if actual:
-            state.prompt_overhead = max(0, actual - estimated)
-    if trace is not None:
-        _configure_trace(trace, _actual_profile(selected_profile))
-        trace.add_usage(response)
-    message = response.choices[0].message
-    tool_calls = list(getattr(message, "tool_calls", None) or [])
-    return message, tool_calls, emitted
-
-
-async def _handle_tool_loop_model_reply(
-    message: Any,
-    tool_calls: list[Any],
-    emitted: str,
-    messages: list[ChatMessage],
-    state: ToolLoopState,
-    limits: ToolLoopLimits,
-    callbacks: ToolLoopCallbacks,
-    trace: AgentTrace | None,
-    save: Callable[[str, int], Awaitable[None]],
-    publish_transcript: Callable[[list[ChatMessage]], Awaitable[None]],
-    save_final: Callable[[str], Awaitable[None]],
-) -> tuple[str, str | None]:
-    if tool_calls and callbacks.tool_batch_sink is not None and state.phase not in {"batch", "inflight"}:
-        callbacks.tool_batch_sink(
-            tuple(str(getattr(getattr(call, 'function', None), 'name', '')) for call in tool_calls)
-        )
-    if not tool_calls:
-        content = (message.content or "").strip()
-        feedback = callbacks.final_feedback(content) if callbacks.final_feedback is not None else None
-        if feedback and (limits.max_rounds is None or state.tool_round < limits.max_rounds):
-            candidate = _assistant_final_message(message)
-            messages.extend([candidate, {
-                "role": "user",
-                "content": "[宿主报告校验未通过，请依据证据修正，不要重新执行有副作用的操作]\n"
-                    + quote_evidence(feedback, "validation_feedback"),
-            }])
-            if trace is not None:
-                trace.messages.append(candidate)
-            await publish_transcript(messages)
-            state.next_tool_choice = "auto"
-            state.phase = "between"
-            await save(state.phase)
-            return "continue", None
-        raced_feedback = (
-            [] if emitted else await _drain_feedback(callbacks.feedback_provider)
-        )
-        if raced_feedback and (
-            limits.max_rounds is None or state.tool_round < limits.max_rounds
+class _ToolLoopRun:
+    def __init__(
+        self,
+        prompt: AgentPrompt,
+        toolset: ToolSet,
+        model: ModelRun,
+        tool_choice: ToolChoice,
+        limits: ToolLoopLimits,
+        callbacks: ToolLoopCallbacks,
+        checkpoint: ToolLoopCheckpoint | None,
+    ) -> None:
+        self.prompt = prompt
+        self.toolset = toolset
+        self.model = model
+        self.tool_choice = tool_choice
+        self.limits = limits
+        self.callbacks = callbacks
+        self.checkpoint = checkpoint
+        self.saved = checkpoint.state if checkpoint is not None else None
+        self.completed = False
+        if checkpoint is not None and (checkpoint.sink is not None or checkpoint.state is not None) and (
+            checkpoint.sink is None or not checkpoint.idempotency_key_prefix
         ):
-            assistant_message = _assistant_final_message(message)
-            messages.append(assistant_message)
-            feedback_message = _feedback_message(raced_feedback)
-            messages.append(feedback_message)
-            if trace is not None:
-                trace.messages.extend(
-                    [dict(assistant_message), dict(feedback_message)]
-                )
-            state.next_tool_choice = "auto"
-            state.phase = "between"
-            await save(state.phase)
-            return "continue", None
-        if trace is not None:
-            trace.messages.append(_assistant_final_message(message))
-        await publish_transcript([*messages, _assistant_final_message(message)])
-        if callbacks.final_stream_state is not None:
-            callbacks.final_stream_state.sent_prefix = emitted
-            callbacks.final_stream_state.streamed_calls += int(bool(emitted))
-        await save_final(content)
-        return "final", content
+            raise LLMConfigError("Checkpointing requires a sink and stable turn key")
+        if self.saved is not None:
+            if not self.saved.get("resumable"):
+                raise RuntimeError("Checkpoint content was suppressed and cannot be resumed")
+            if self.saved.get("phase") == "final":
+                self.completed = True
+                self.final_answer = self.saved["answer"]
+                return
 
-    if state.phase not in {"batch", "inflight"}:
-        assistant_message = _assistant_tool_message(message)
-        messages.append(assistant_message)
-        await publish_transcript(messages)
-        if trace is not None:
-            trace.messages.append(dict(assistant_message))
-        model_note = str(assistant_message.get("content") or "").strip()
-        if model_note:
-            state.loop_sequence += 1
-            await _emit_loop_event(
-                callbacks.event_sink,
-                AgentLoopEvent(kind="model_note", sequence=state.loop_sequence, note=model_note),
+        _last_completion_profile.set(None)
+        self.profile = _resolve_profile(model.profile, model.model)
+        self.trace = model.trace
+        self.raw_tools = toolset.definitions
+        if callbacks.final_feedback is not None and (
+            callbacks.final_text_sink is not None
+            or not self.raw_tools
+            or not self.profile.capabilities.tools
+            or limits.max_rounds is None
+            or limits.max_rounds < 1
+        ):
+            raise LLMConfigError("Host final feedback requires a bounded non-streaming tool loop without entry dispatch")
+        self.tool_loop_enabled = bool(self.raw_tools and self.profile.capabilities.tools)
+        if not self.tool_loop_enabled:
+            return
+
+        self.messages = _build_messages(
+            prompt.user_text,
+            group_context=prompt.group_context,
+            memory_context=prompt.memory_context,
+            current_user=prompt.current_user,
+            tool_context=prompt.tool_context,
+            system_prompt=prompt.system_prompt,
+            input_images=prompt.input_images,
+        )
+        self.base_message_count = len(self.messages)
+        if self.saved is not None:
+            self.messages.extend(self.saved["messages"])
+        if self.trace is not None:
+            _configure_trace(self.trace, self.profile)
+            self.trace.messages.append({"role": "user", "content": prompt.user_text})
+            if self.saved is not None:
+                self.trace.messages.extend(deepcopy(self.saved["messages"]))
+        self.tools = enabled_tool_definitions(self.raw_tools)
+        self.catalog = toolset.catalog or ToolCatalog(self.tools)
+        self.tool_chars = (
+            max(0, 4 * _context_limits(self.profile)[0])
+            if limits.foreground_quiet_calls
+            else settings.tool_max_context_chars
+        )
+        self.unknown_stop_reason = "之前的工具执行结果未知；已停止后续工具调用。"
+        self.state = _restore_tool_loop_state(self.saved, tool_choice)
+        if self.saved is None and not self.tools:
+            self.state.next_tool_choice = "none"
+
+    async def publish_transcript(self, items: list[ChatMessage]) -> None:
+        if self.callbacks.transcript_sink is not None:
+            self.callbacks.transcript_sink(
+                deepcopy([item for item in items if item.get("role") != "system"])
             )
-        state.next_index = 0
-        state.batch_images = False
-        state.budget_exhausted = False
-        await save("batch", 0)
-    return "tools", None
 
+    async def save(self, phase: str, index: int = 0) -> None:
+        if self.checkpoint is None or self.checkpoint.sink is None:
+            return
+        await self.checkpoint.sink(
+            _tool_loop_checkpoint_snapshot(
+                self.state, self.messages, self.base_message_count, phase, index
+            )
+        )
 
-async def _execute_tool_loop_call(
-    index: int,
-    call: Any,
-    state: ToolLoopState,
-    messages: list[ChatMessage],
-    toolset: ToolSet,
-    limits: ToolLoopLimits,
-    callbacks: ToolLoopCallbacks,
-    checkpoint: ToolLoopCheckpoint | None,
-    catalog: ToolCatalog,
-    trace: AgentTrace | None,
-    unknown_stop_reason: str,
-    tool_chars: int,
-    tool_images: list[Any],
-    save: Callable[[str, int], Awaitable[None]],
-    publish_transcript: Callable[[list[ChatMessage]], Awaitable[None]],
-) -> None:
-    if index < state.next_index:
-        return
-    function = getattr(call, "function", None)
-    name = getattr(function, "name", "")
-    call_id = str(getattr(call, "id", "") or "")
-    arguments, parse_error = _parse_tool_arguments_checked(
-        getattr(function, "arguments", "")
-    )
-    arguments = catalog.normalize(name, arguments)
-    policy = catalog.policy(name) if catalog.contains(name) else None
-    fingerprint = _tool_call_fingerprint(name, arguments)
-    event_fields = _policy_event_fields(
-        policy,
-        call_id=call_id,
-        fingerprint=fingerprint,
-    ) if policy is not None else {}
-    resumed_inflight = state.phase == "inflight" and index == state.next_index
-    if not resumed_inflight:
-        state.loop_sequence += 1
-        state.total_tool_calls += 1
-    tool_sequence = state.loop_sequence
-    is_handoff = policy is not None and policy.execution_mode in {"durable-eligible", "durable-required"} and (
-        policy.execution_mode == "durable-required" or arguments.get("background") is True
-    )
-    replay_safe_tools = checkpoint.replay_safe_tools if checkpoint is not None else frozenset()
-    if resumed_inflight and not (
-        (policy is not None and not is_handoff and policy.idempotency in {"pure", "idempotent"})
-        or name in replay_safe_tools
-    ):
-        tool_message = {"role": "tool", "tool_call_id": call_id, "content": UNKNOWN_RESULT}
-        messages.append(tool_message)
-        state.tool_context_chars += len(UNKNOWN_RESULT)
-        if trace is not None:
-            trace.messages.append(dict(tool_message))
-        await _emit_loop_event(callbacks.event_sink, AgentLoopEvent(
-            kind="tool_finished", sequence=tool_sequence, tool_name=name,
-            result=UNKNOWN_RESULT, state="outcome-unknown", **event_fields))
-        state.budget_exhausted = True
-        state.stop_reason = unknown_stop_reason
-        state.phase = "batch"
-        await save(state.phase, index + 1)
-        await publish_transcript(messages)
-        return
-    validation = catalog.validate(
-        name,
-        arguments,
-        parse_error=parse_error,
-    )
-    if state.stop_reason == unknown_stop_reason:
-        validation_error = "之前的工具结果未知，已停止后续调用。"
-    elif state.total_tool_calls > (limits.max_total_calls or settings.tool_max_total_calls):
-        validation_error = "本回合工具调用总数已达到系统预算。"
-        state.budget_exhausted = True
-        state.stop_reason = validation_error
-    elif state.closing and name not in _CLOSING_TOOLS:
-        validation_error = '前台收尾只允许调用一次 agent 或 say。'
-    elif not validation.ok:
-        validation_error = validation.message
-    elif not resumed_inflight and _is_repeated_tool_call(
-        fingerprint,
-        policy,
-        state.fingerprint_history,
-        state.fingerprint_counts,
-    ):
-        # Refuse only this call; the turn goes on and the total-call budget still bounds loops.
-        validation_error = (
-            "检测到重复或循环工具调用，这次没有执行。页面或状态可能已经变了："
-            "换一种写法或做法继续；做不下去就照实说明卡在哪。"
-        )
-    else:
-        validation_error = ""
-    if validation_error:
-        rejected_result = UNKNOWN_RESULT if resumed_inflight else json.dumps(
-            {"ok": False, "error": validation_error},
-            ensure_ascii=False,
-        )
-        if resumed_inflight:
-            state.tool_context_chars += len(rejected_result)
-            state.budget_exhausted = True
-            state.stop_reason = unknown_stop_reason
+    async def save_final(self, answer: str) -> None:
+        if self.checkpoint is not None and self.checkpoint.sink is not None:
+            await self.checkpoint.sink(_final_tool_loop_checkpoint_snapshot(answer))
+
+    async def emit(self, kind: LoopEventKind, **fields: Any) -> None:
         await _emit_loop_event(
-            callbacks.event_sink,
-            AgentLoopEvent(
-                kind="tool_finished" if resumed_inflight else "tool_rejected",
+            self.callbacks.event_sink, AgentLoopEvent(kind=kind, **fields)
+        )
+
+    async def _request_tool_loop_model(self) -> tuple[Any, list[Any], str] | None:
+        if self.state.phase != "model":
+            self.state.tool_round += 1
+            await _append_pending_feedback(
+                self.messages, self.trace, self.callbacks.feedback_provider
+            )
+        request = _completion_kwargs(self.messages, self.profile, self.tool_chars)
+        offered = self.tools
+        if self.limits.foreground_quiet_calls:
+            limit, _ = _context_limits(_actual_profile(self.profile))
+            estimated = _request_tokens(request, self.tools)
+            used = estimated + self.state.prompt_overhead
+            if not self.state.closing and (
+                10 * used >= 9 * limit or self.state.tool_round == self.limits.max_rounds
+            ):
+                self.state.closing = True
+                warning = {"role": "system", "content": _WRAP_UP}
+                self.messages.append(warning)
+                request["messages"].append(warning)
+                if self.trace is not None:
+                    self.trace.messages.append(dict(warning))
+            if self.state.closing:
+                offered = [
+                    tool for tool in self.tools
+                    if tool["function"]["name"] in _CLOSING_TOOLS
+                ]
+                estimated = _request_tokens(request, offered)
+                if not offered or estimated + self.state.prompt_overhead > limit:
+                    self.state.stop_reason = '前台已到收尾边界。'
+                    return None
+        if self.state.phase != "model":
+            await self.save("model")
+        await self.publish_transcript(self.messages)
+        response, emitted = await _completion_with_optional_stream(
+            self.callbacks.final_text_sink,
+            self.profile,
+            trace=self.trace,
+            **request,
+            tools=offered,
+            tool_choice="auto" if self.state.closing else self.state.next_tool_choice,
+        )
+        if self.limits.foreground_quiet_calls:
+            usage = _model_dump(getattr(response, "usage", None))
+            actual = _safe_usage_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
+            if actual:
+                self.state.prompt_overhead = max(0, actual - estimated)
+        if self.trace is not None:
+            _configure_trace(self.trace, _actual_profile(self.profile))
+            self.trace.add_usage(response)
+        message = response.choices[0].message
+        tool_calls = list(getattr(message, "tool_calls", None) or [])
+        return message, tool_calls, emitted
+
+    async def _handle_tool_loop_model_reply(
+        self,
+        message: Any,
+        tool_calls: list[Any],
+        emitted: str,
+    ) -> tuple[str, str | None]:
+        if tool_calls and self.callbacks.tool_batch_sink is not None and self.state.phase not in {"batch", "inflight"}:
+            self.callbacks.tool_batch_sink(
+                tuple(str(getattr(getattr(call, "function", None), "name", "")) for call in tool_calls)
+            )
+        if not tool_calls:
+            content = (message.content or "").strip()
+            feedback = (
+                self.callbacks.final_feedback(content)
+                if self.callbacks.final_feedback is not None
+                else None
+            )
+            if feedback and (
+                self.limits.max_rounds is None
+                or self.state.tool_round < self.limits.max_rounds
+            ):
+                candidate = _assistant_final_message(message)
+                self.messages.extend([
+                    candidate,
+                    {
+                        "role": "user",
+                        "content": "[宿主报告校验未通过，请依据证据修正，不要重新执行有副作用的操作]\n"
+                            + quote_evidence(feedback, "validation_feedback"),
+                    },
+                ])
+                if self.trace is not None:
+                    self.trace.messages.append(candidate)
+                await self.publish_transcript(self.messages)
+                self.state.next_tool_choice = "auto"
+                self.state.phase = "between"
+                await self.save(self.state.phase)
+                return "continue", None
+            raced_feedback = (
+                [] if emitted else await _drain_feedback(self.callbacks.feedback_provider)
+            )
+            if raced_feedback and (
+                self.limits.max_rounds is None
+                or self.state.tool_round < self.limits.max_rounds
+            ):
+                assistant_message = _assistant_final_message(message)
+                self.messages.append(assistant_message)
+                feedback_message = _feedback_message(raced_feedback)
+                self.messages.append(feedback_message)
+                if self.trace is not None:
+                    self.trace.messages.extend(
+                        [dict(assistant_message), dict(feedback_message)]
+                    )
+                self.state.next_tool_choice = "auto"
+                self.state.phase = "between"
+                await self.save(self.state.phase)
+                return "continue", None
+            if self.trace is not None:
+                self.trace.messages.append(_assistant_final_message(message))
+            await self.publish_transcript(
+                [*self.messages, _assistant_final_message(message)]
+            )
+            if self.callbacks.final_stream_state is not None:
+                self.callbacks.final_stream_state.sent_prefix = emitted
+                self.callbacks.final_stream_state.streamed_calls += int(bool(emitted))
+            await self.save_final(content)
+            return "final", content
+
+        if self.state.phase not in {"batch", "inflight"}:
+            assistant_message = _assistant_tool_message(message)
+            self.messages.append(assistant_message)
+            await self.publish_transcript(self.messages)
+            if self.trace is not None:
+                self.trace.messages.append(dict(assistant_message))
+            model_note = str(assistant_message.get("content") or "").strip()
+            if model_note:
+                self.state.loop_sequence += 1
+                await self.emit(
+                    "model_note", sequence=self.state.loop_sequence, note=model_note
+                )
+            self.state.next_index = 0
+            self.state.batch_images = False
+            self.state.budget_exhausted = False
+            await self.save("batch", 0)
+        return "tools", None
+
+    async def _prepare_tool_loop_call(
+        self,
+        index: int,
+        call: Any,
+    ) -> tuple[str, str, dict[str, Any], ToolPolicy | None, str, dict[str, Any], int, bool] | None:
+        if index < self.state.next_index:
+            return None
+        function = getattr(call, "function", None)
+        name = getattr(function, "name", "")
+        call_id = str(getattr(call, "id", "") or "")
+        arguments, parse_error = _parse_tool_arguments_checked(
+            getattr(function, "arguments", "")
+        )
+        arguments = self.catalog.normalize(name, arguments)
+        policy = self.catalog.policy(name) if self.catalog.contains(name) else None
+        fingerprint = _tool_call_fingerprint(name, arguments)
+        event_fields = _policy_event_fields(
+            policy,
+            call_id=call_id,
+            fingerprint=fingerprint,
+        ) if policy is not None else {}
+        resumed_inflight = self.state.phase == "inflight" and index == self.state.next_index
+        if not resumed_inflight:
+            self.state.loop_sequence += 1
+            self.state.total_tool_calls += 1
+        tool_sequence = self.state.loop_sequence
+        is_handoff = policy is not None and policy.execution_mode in {"durable-eligible", "durable-required"} and (
+            policy.execution_mode == "durable-required" or arguments.get("background") is True
+        )
+        if resumed_inflight and not (
+            (policy is not None and not is_handoff and policy.idempotency in {"pure", "idempotent"})
+            or (
+                self.checkpoint is not None
+                and name in self.checkpoint.replay_safe_tools
+            )
+        ):
+            self.messages.append({"role": "tool", "tool_call_id": call_id, "content": UNKNOWN_RESULT})
+            self.state.tool_context_chars += len(UNKNOWN_RESULT)
+            if self.trace is not None:
+                self.trace.messages.append(dict(self.messages[-1]))
+            await self.emit(
+                "tool_finished",
+                sequence=tool_sequence,
+                tool_name=name,
+                result=UNKNOWN_RESULT,
+                state="outcome-unknown",
+                **event_fields,
+            )
+            self.state.budget_exhausted = True
+            self.state.stop_reason = self.unknown_stop_reason
+            self.state.phase = "batch"
+            await self.save(self.state.phase, index + 1)
+            await self.publish_transcript(self.messages)
+            return None
+        validation = self.catalog.validate(name, arguments, parse_error=parse_error)
+        if self.state.stop_reason == self.unknown_stop_reason:
+            validation_error = "之前的工具结果未知，已停止后续调用。"
+        elif self.state.total_tool_calls > (
+            self.limits.max_total_calls or settings.tool_max_total_calls
+        ):
+            validation_error = "本回合工具调用总数已达到系统预算。"
+            self.state.budget_exhausted = True
+            self.state.stop_reason = validation_error
+        elif self.state.closing and name not in _CLOSING_TOOLS:
+            validation_error = '前台收尾只允许调用一次 agent 或 say。'
+        elif not validation.ok:
+            validation_error = validation.message
+        elif not resumed_inflight and _is_repeated_tool_call(
+            fingerprint,
+            policy,
+            self.state.fingerprint_history,
+            self.state.fingerprint_counts,
+        ):
+            # Refuse only this call; the turn goes on and the total-call budget still bounds loops.
+            validation_error = (
+                "检测到重复或循环工具调用，这次没有执行。页面或状态可能已经变了："
+                "换一种写法或做法继续；做不下去就照实说明卡在哪。"
+            )
+        else:
+            validation_error = ""
+        if validation_error:
+            rejected_result = UNKNOWN_RESULT if resumed_inflight else json.dumps(
+                {"ok": False, "error": validation_error},
+                ensure_ascii=False,
+            )
+            if resumed_inflight:
+                self.state.tool_context_chars += len(rejected_result)
+                self.state.budget_exhausted = True
+                self.state.stop_reason = self.unknown_stop_reason
+            await self.emit(
+                "tool_finished" if resumed_inflight else "tool_rejected",
                 sequence=tool_sequence,
                 tool_name=name,
                 arguments=arguments,
                 result=rejected_result,
                 state="outcome-unknown" if resumed_inflight else "rejected",
                 **event_fields,
-            ),
+            )
+            self.messages.append({
+                "role": "tool",
+                "tool_call_id": getattr(call, "id", ""),
+                "content": rejected_result,
+            })
+            if self.trace is not None:
+                self.trace.messages.append(dict(self.messages[-1]))
+            self.state.phase = "batch"
+            await self.save(self.state.phase, index + 1)
+            await self.publish_transcript(self.messages)
+            return None
+        if not resumed_inflight:
+            self.state.fingerprint_history.append(fingerprint)
+            self.state.fingerprint_counts[fingerprint] = (
+                self.state.fingerprint_counts.get(fingerprint, 0) + 1
+            )
+        return (
+            call_id,
+            name,
+            arguments,
+            policy,
+            fingerprint,
+            event_fields,
+            tool_sequence,
+            is_handoff,
         )
-        tool_message = {
-            "role": "tool",
-            "tool_call_id": getattr(call, "id", ""),
-            "content": rejected_result,
-        }
-        messages.append(tool_message)
-        if trace is not None:
-            trace.messages.append(dict(tool_message))
-        state.phase = "batch"
-        await save(state.phase, index + 1)
-        await publish_transcript(messages)
-        return
-    if not resumed_inflight:
-        state.fingerprint_history.append(fingerprint)
-        state.fingerprint_counts[fingerprint] = (
-            state.fingerprint_counts.get(fingerprint, 0) + 1
-        )
-    await save("inflight", index)
-    await _emit_loop_event(
-        callbacks.event_sink,
-        AgentLoopEvent(
-            kind="tool_started",
+
+    async def _execute_tool_loop_call(
+        self,
+        index: int,
+        call: Any,
+        tool_images: list[Any],
+    ) -> None:
+        prepared = await self._prepare_tool_loop_call(index, call)
+        if prepared is None:
+            return
+        call_id, name, arguments, policy, fingerprint, event_fields, tool_sequence, is_handoff = prepared
+        await self.save("inflight", index)
+        await self.emit(
+            "tool_started",
             sequence=tool_sequence,
             tool_name=name,
             arguments=arguments,
             state="started",
             **event_fields,
-        ),
-    )
-    started_at = time.monotonic()
-    completion_state = ""
-    invocation = active_tool_call_id.set(call_id)
-    idempotency_key_prefix = checkpoint.idempotency_key_prefix if checkpoint is not None else ""
-    step_token = active_tool_step.set(
-        (idempotency_key_prefix, tool_sequence) if idempotency_key_prefix else None
-    )
-    try:
-        if is_handoff:
-            if callbacks.handoff_tool is None:
-                tool_result = json.dumps(
-                    {"ok": False, "error": "持久任务执行器暂时不可用。"},
-                    ensure_ascii=False,
-                )
-                completion_state = "failed"
+        )
+        started_at = time.monotonic()
+        completion_state = ""
+        invocation = active_tool_call_id.set(call_id)
+        idempotency_key_prefix = (
+            self.checkpoint.idempotency_key_prefix
+            if self.checkpoint is not None
+            else ""
+        )
+        step_token = active_tool_step.set(
+            (idempotency_key_prefix, tool_sequence) if idempotency_key_prefix else None
+        )
+        try:
+            if is_handoff:
+                if self.callbacks.handoff_tool is None:
+                    tool_result = json.dumps(
+                        {"ok": False, "error": "持久任务执行器暂时不可用。"},
+                        ensure_ascii=False,
+                    )
+                    completion_state = "failed"
+                else:
+                    tool_result = await asyncio.wait_for(
+                        self.callbacks.handoff_tool(name, arguments, fingerprint),
+                        timeout=min(policy.timeout_seconds, 30.0),
+                    )
+                    completion_state = (
+                        "handed-off"
+                        if _tool_result_succeeded(tool_result)
+                        else "failed"
+                    )
             else:
                 tool_result = await asyncio.wait_for(
-                    callbacks.handoff_tool(name, arguments, fingerprint),
-                    timeout=min(policy.timeout_seconds, 30.0),
+                    self.toolset.execute(name, arguments),
+                    timeout=policy.timeout_seconds,
                 )
-                completion_state = (
-                    "handed-off"
-                    if _tool_result_succeeded(tool_result)
-                    else "failed"
+        except TimeoutError:
+            if is_handoff or policy.idempotency != "pure":
+                tool_result = UNKNOWN_RESULT
+                completion_state = "outcome-unknown"
+                self.state.budget_exhausted = True
+                self.state.stop_reason = self.unknown_stop_reason
+            else:
+                tool_result = json.dumps(
+                    {"ok": False, "error": "工具读取超时，已停止等待。"},
+                    ensure_ascii=False,
                 )
-        else:
-            tool_result = await asyncio.wait_for(
-                toolset.execute(name, arguments),
-                timeout=policy.timeout_seconds,
+                completion_state = "timed-out"
+            compensation_result = await _run_tool_compensation(
+                self.callbacks.compensate_tool,
+                policy,
+                name,
+                arguments,
+                "timeout",
             )
-    except TimeoutError:
-        if is_handoff or policy.idempotency != "pure":
-            tool_result = UNKNOWN_RESULT
-            completion_state, state.budget_exhausted, state.stop_reason = "outcome-unknown", True, unknown_stop_reason
-        else:
-            tool_result = json.dumps({"ok": False, "error": "工具读取超时，已停止等待。"}, ensure_ascii=False)
-            completion_state = "timed-out"
-        compensation_result = await _run_tool_compensation(
-            callbacks.compensate_tool,
-            policy,
-            name,
-            arguments,
-            "timeout",
-        )
-        if compensation_result is not None:
-            state.loop_sequence += 1
-            await _emit_loop_event(
-                callbacks.event_sink,
-                AgentLoopEvent(
-                    kind="tool_compensated",
-                    sequence=state.loop_sequence,
+            if compensation_result is not None:
+                self.state.loop_sequence += 1
+                await self.emit(
+                    "tool_compensated",
+                    sequence=self.state.loop_sequence,
                     tool_name=name,
                     arguments=arguments,
                     result=compensation_result,
                     state="compensated",
                     **event_fields,
-                ),
+                )
+        except asyncio.CancelledError:
+            cancelled_result = json.dumps(
+                {"ok": False, "error": "任务已由用户或系统取消。"},
+                ensure_ascii=False,
             )
-    except asyncio.CancelledError:
-        cancelled_result = json.dumps(
-            {"ok": False, "error": "任务已由用户或系统取消。"},
-            ensure_ascii=False,
-        )
-        await _emit_loop_event(
-            callbacks.event_sink,
-            AgentLoopEvent(
-                kind="tool_finished",
+            await self.emit(
+                "tool_finished",
                 sequence=tool_sequence,
                 tool_name=name,
                 result=cancelled_result,
                 state="cancelled",
                 duration_ms=max(int((time.monotonic() - started_at) * 1000), 0),
                 **event_fields,
-            ),
-        )
-        compensation_result = await _run_tool_compensation(
-            callbacks.compensate_tool,
-            policy,
-            name,
-            arguments,
-            "cancelled",
-        )
-        if compensation_result is not None:
-            state.loop_sequence += 1
-            await _emit_loop_event(
-                callbacks.event_sink,
-                AgentLoopEvent(
-                    kind="tool_compensated",
-                    sequence=state.loop_sequence,
+            )
+            compensation_result = await _run_tool_compensation(
+                self.callbacks.compensate_tool,
+                policy,
+                name,
+                arguments,
+                "cancelled",
+            )
+            if compensation_result is not None:
+                self.state.loop_sequence += 1
+                await self.emit(
+                    "tool_compensated",
+                    sequence=self.state.loop_sequence,
                     tool_name=name,
                     arguments=arguments,
                     result=compensation_result,
                     state="compensated",
                     **event_fields,
-                ),
+                )
+            raise
+        except ModelBudgetExceeded:
+            raise
+        except Exception:
+            _logger.exception("Tool %s failed", name)
+            tool_result = json.dumps(
+                {"ok": False, "error": "工具执行时发生内部错误。"},
+                ensure_ascii=False,
             )
-        raise
-    except ModelBudgetExceeded:
-        raise
-    except Exception:
-        _logger.exception("Tool %s failed", name)
-        tool_result = json.dumps(
-            {"ok": False, "error": "工具执行时发生内部错误。"},
-            ensure_ascii=False,
+            completion_state = "failed"
+        finally:
+            active_tool_step.reset(step_token)
+            active_tool_call_id.reset(invocation)
+        await self._finish_tool_loop_result(
+            index,
+            name,
+            call_id,
+            fingerprint,
+            event_fields,
+            tool_sequence,
+            tool_result,
+            completion_state,
+            started_at,
+            tool_images,
         )
-        completion_state = "failed"
-    finally:
-        active_tool_step.reset(step_token)
-        active_tool_call_id.reset(invocation)
-    if name == 'generate_image' and isinstance(tool_result, str) and _result_fields(tool_result).get('code') == 'generation_unknown':
-        completion_state, state.budget_exhausted, state.stop_reason = 'outcome-unknown', True, unknown_stop_reason
-    if name == SAY_TOOL_NAME:
-        receipt = _result_fields(tool_result)
-        if receipt.get('ok') is True and receipt.get('status') in {'enqueued', 'already_reported'}:
-            state.last_progress_call = state.total_tool_calls
-    # A failed local file read cannot have sent a message. Permit its
-    # next attempt; successful/uncertain deliveries still cannot replay.
-    if name in {'send_file_from_sandbox', 'send_file', 'send_image'}:
-        result = _result_fields(tool_result)
-        if result.get('retryable') is True and result.get('message_accepted') is False:
-            state.fingerprint_history.pop()
-            state.fingerprint_counts[fingerprint] -= 1
-    remaining_context = max(
-        tool_chars - state.tool_context_chars,
-        0,
-    )
-    if isinstance(tool_result, ToolImage):
-        tool_images.extend(tool_result.parts())
-        state.batch_images = True
-    tool_result = _bounded_tool_result(
-        tool_result,
-        min(settings.tool_max_result_chars, remaining_context),
-    )
-    state.tool_context_chars += len(tool_result)
-    tool_message = {
-        "role": "tool",
-        "tool_call_id": call_id,
-        "content": tool_result,
-    }
-    messages.append(tool_message)
-    if trace is not None:
-        trace.messages.append(dict(tool_message))
-    await _emit_loop_event(
-        callbacks.event_sink,
-        AgentLoopEvent(
-            kind="tool_finished",
+
+    async def _finish_tool_loop_result(
+        self,
+        index: int,
+        name: str,
+        call_id: str,
+        fingerprint: str,
+        event_fields: dict[str, Any],
+        tool_sequence: int,
+        tool_result: str | ToolImage,
+        completion_state: str,
+        started_at: float,
+        tool_images: list[Any],
+    ) -> None:
+        if name == "generate_image" and isinstance(tool_result, str) and _result_fields(tool_result).get("code") == "generation_unknown":
+            completion_state = "outcome-unknown"
+            self.state.budget_exhausted = True
+            self.state.stop_reason = self.unknown_stop_reason
+        if name == SAY_TOOL_NAME:
+            receipt = _result_fields(tool_result)
+            if receipt.get("ok") is True and receipt.get("status") in {"enqueued", "already_reported"}:
+                self.state.last_progress_call = self.state.total_tool_calls
+        # A failed local file read cannot have sent a message. Permit its
+        # next attempt; successful/uncertain deliveries still cannot replay.
+        if name in {"send_file_from_sandbox", "send_file", "send_image"}:
+            result = _result_fields(tool_result)
+            if result.get("retryable") is True and result.get("message_accepted") is False:
+                self.state.fingerprint_history.pop()
+                self.state.fingerprint_counts[fingerprint] -= 1
+        remaining_context = max(self.tool_chars - self.state.tool_context_chars, 0)
+        if isinstance(tool_result, ToolImage):
+            tool_images.extend(tool_result.parts())
+            self.state.batch_images = True
+        tool_result = _bounded_tool_result(
+            tool_result,
+            min(settings.tool_max_result_chars, remaining_context),
+        )
+        self.state.tool_context_chars += len(tool_result)
+        self.messages.append({
+            "role": "tool",
+            "tool_call_id": call_id,
+            "content": tool_result,
+        })
+        if self.trace is not None:
+            self.trace.messages.append(dict(self.messages[-1]))
+        await self.emit(
+            "tool_finished",
             sequence=tool_sequence,
             tool_name=name,
             result=tool_result,
-            state=(
-                completion_state
-                or _tool_completion_state(name, tool_result)
-            ),
+            state=completion_state or _tool_completion_state(name, tool_result),
             duration_ms=max(int((time.monotonic() - started_at) * 1000), 0),
             **event_fields,
-        ),
-    )
-    if state.tool_context_chars >= tool_chars:
-        state.budget_exhausted = True
-    state.phase = "batch"
-    await save(state.phase, index + 1)
-    await publish_transcript(messages)
+        )
+        if self.state.tool_context_chars >= self.tool_chars:
+            self.state.budget_exhausted = True
+        self.state.phase = "batch"
+        await self.save(self.state.phase, index + 1)
+        await self.publish_transcript(self.messages)
 
-
-async def _finish_tool_loop_batch(
-    tool_calls: list[Any],
-    max_calls: int,
-    tool_images: list[Any],
-    lost_batch_images: bool,
-    state: ToolLoopState,
-    messages: list[ChatMessage],
-    limits: ToolLoopLimits,
-    callbacks: ToolLoopCallbacks,
-    trace: AgentTrace | None,
-    unknown_stop_reason: str,
-    tool_chars: int,
-    save: Callable[[str, int], Awaitable[None]],
-    publish_transcript: Callable[[list[ChatMessage]], Awaitable[None]],
-) -> bool:
-    for index, call in enumerate(tool_calls[max_calls:], start=max_calls):
-        if index < state.next_index:
-            continue
-        function = getattr(call, "function", None)
-        name = getattr(function, "name", "")
-        arguments, _parse_error = _parse_tool_arguments_checked(
-            getattr(function, "arguments", "")
-        )
-        state.total_tool_calls += 1
-        rejection = (
-            "之前的工具结果未知，已停止后续调用。" if state.stop_reason == unknown_stop_reason
-            else "本回合工具调用总数已达到系统预算。"
-            if state.total_tool_calls > (limits.max_total_calls or settings.tool_max_total_calls)
-            else f"一轮最多执行 {max_calls} 个工具调用，这个没有执行；需要的话挑最要紧的下一轮再调。"
-        )
-        if state.total_tool_calls > (limits.max_total_calls or settings.tool_max_total_calls):
-            state.budget_exhausted = True
-            if state.stop_reason != unknown_stop_reason:
-                state.stop_reason = rejection
-        rejected_result = json.dumps(
-            {"ok": False, "error": rejection},
-            ensure_ascii=False,
-        )
-        state.loop_sequence += 1
-        await _emit_loop_event(
-            callbacks.event_sink,
-            AgentLoopEvent(
-                kind="tool_rejected",
-                sequence=state.loop_sequence,
+    async def _finish_tool_loop_batch(
+        self,
+        tool_calls: list[Any],
+        max_calls: int,
+        tool_images: list[Any],
+        lost_batch_images: bool,
+    ) -> bool:
+        for index, call in enumerate(tool_calls[max_calls:], start=max_calls):
+            if index < self.state.next_index:
+                continue
+            function = getattr(call, "function", None)
+            name = getattr(function, "name", "")
+            arguments, _parse_error = _parse_tool_arguments_checked(
+                getattr(function, "arguments", "")
+            )
+            self.state.total_tool_calls += 1
+            rejection = (
+                "之前的工具结果未知，已停止后续调用。" if self.state.stop_reason == self.unknown_stop_reason
+                else "本回合工具调用总数已达到系统预算。"
+                if self.state.total_tool_calls > (self.limits.max_total_calls or settings.tool_max_total_calls)
+                else f"一轮最多执行 {max_calls} 个工具调用，这个没有执行；需要的话挑最要紧的下一轮再调。"
+            )
+            if self.state.total_tool_calls > (self.limits.max_total_calls or settings.tool_max_total_calls):
+                self.state.budget_exhausted = True
+                if self.state.stop_reason != self.unknown_stop_reason:
+                    self.state.stop_reason = rejection
+            rejected_result = json.dumps(
+                {"ok": False, "error": rejection},
+                ensure_ascii=False,
+            )
+            self.state.loop_sequence += 1
+            await self.emit(
+                "tool_rejected",
+                sequence=self.state.loop_sequence,
                 tool_name=name,
                 arguments=arguments,
                 result=rejected_result,
                 state="rejected",
-            ),
-        )
-        tool_message = {
-            "role": "tool",
-            "tool_call_id": getattr(call, "id", ""),
-            "content": rejected_result,
-        }
-        messages.append(tool_message)
-        if trace is not None:
-            trace.messages.append(dict(tool_message))
-        state.phase = "batch"
-        await save(state.phase, index + 1)
-    if (limits.foreground_quiet_calls and not state.closing and not state.budget_exhausted
-            and state.total_tool_calls - state.last_progress_call >= limits.foreground_quiet_calls
-            and state.tool_context_chars + len(_QUIET_REMINDER) < tool_chars):
-        # Mark the host decision, not the tool's text: escaping/truncation happens when building the request.
-        messages[-1]['quiet_notice'] = True
-        if trace is not None:
-            trace.messages[-1]['quiet_notice'] = True
-        state.last_progress_call = state.total_tool_calls
-        state.tool_context_chars += len(_QUIET_REMINDER)
-    if lost_batch_images:
-        messages.append({'role': 'user', 'content': '[恢复时部分图片未保存，无法查看原图片。]'})
-    if tool_images:
-        messages.append({'role': 'user', 'content': tool_images})
-    await publish_transcript(messages)
-    if callbacks.after_tool_round is not None:
-        callbacks.after_tool_round()
-    if state.closing or state.budget_exhausted:
-        if state.closing and not state.budget_exhausted:
-            state.stop_reason = '前台收尾工具机会已使用。'
-        if state.tool_context_chars >= tool_chars and state.stop_reason != unknown_stop_reason:
-            state.stop_reason = "工具结果累计内容已达到系统预算。"
-        state.phase = "stop"
-        await save(state.phase)
-        return True
-    return False
-
-
-async def _finalize_tool_loop(
-    state: ToolLoopState,
-    messages: list[ChatMessage],
-    selected_profile: ModelProfile,
-    trace: AgentTrace | None,
-    tool_chars: int,
-    limits: ToolLoopLimits,
-    callbacks: ToolLoopCallbacks,
-    save: Callable[[str, int], Awaitable[None]],
-    publish_transcript: Callable[[list[ChatMessage]], Awaitable[None]],
-    save_final: Callable[[str], Awaitable[None]],
-) -> str:
-    if state.phase != "stop":
-        await save("stop")
-    stop_message = {
-        "role": "system",
-        "content": (
-            f"{state.stop_reason}现在不要再调用工具，"
-            "请根据已经成功获得的结果直接回答；如果任务尚未完成，"
-            "必须明确说明卡在哪一步以及还缺少什么，不要假装已经完成。"
-        ),
-    }
-    messages.append(stop_message)
-    if trace is not None:
-        trace.messages.append(dict(stop_message))
-    request = _completion_kwargs(messages, selected_profile, tool_chars)
-    if limits.foreground_quiet_calls and _request_tokens(request, []) + state.prompt_overhead > _context_limits(_actual_profile(selected_profile))[1]:
-        answer = '前台上下文已满，无法继续核实或整理结果。请不要把未确认的步骤当作已完成。'
-        final_message = {'role': 'assistant', 'content': answer}
-        await publish_transcript([*messages, final_message])
-        if trace is not None:
-            trace.messages.append(final_message)
-        await save_final(answer)
-        return answer
-    response, emitted = await _completion_with_optional_stream(
-        callbacks.final_text_sink, selected_profile, trace=trace, **request
-    )
-    if trace is not None:
-        _configure_trace(trace, _actual_profile(selected_profile))
-        trace.add_usage(response)
-    content = response.choices[0].message.content
-    if content:
-        await publish_transcript([*messages, _assistant_final_message(response.choices[0].message)])
-        if trace is not None:
-            trace.messages.append(
-                _assistant_final_message(response.choices[0].message)
             )
-        if callbacks.final_stream_state is not None:
-            callbacks.final_stream_state.sent_prefix = emitted
-            callbacks.final_stream_state.streamed_calls += int(bool(emitted))
-        answer = content.strip()
-        await save_final(answer)
-        return answer
-    raise RuntimeError("Model did not finish after reaching the tool limit.")
+            self.messages.append({
+                "role": "tool",
+                "tool_call_id": getattr(call, "id", ""),
+                "content": rejected_result,
+            })
+            if self.trace is not None:
+                self.trace.messages.append(dict(self.messages[-1]))
+            self.state.phase = "batch"
+            await self.save(self.state.phase, index + 1)
+        if (self.limits.foreground_quiet_calls and not self.state.closing and not self.state.budget_exhausted
+                and self.state.total_tool_calls - self.state.last_progress_call >= self.limits.foreground_quiet_calls
+                and self.state.tool_context_chars + len(_QUIET_REMINDER) < self.tool_chars):
+            # Mark the host decision, not the tool's text: escaping/truncation happens when building the request.
+            self.messages[-1]["quiet_notice"] = True
+            if self.trace is not None:
+                self.trace.messages[-1]["quiet_notice"] = True
+            self.state.last_progress_call = self.state.total_tool_calls
+            self.state.tool_context_chars += len(_QUIET_REMINDER)
+        if lost_batch_images:
+            self.messages.append({"role": "user", "content": "[恢复时部分图片未保存，无法查看原图片。]"})
+        if tool_images:
+            self.messages.append({"role": "user", "content": tool_images})
+        await self.publish_transcript(self.messages)
+        if self.callbacks.after_tool_round is not None:
+            self.callbacks.after_tool_round()
+        if self.state.closing or self.state.budget_exhausted:
+            if self.state.closing and not self.state.budget_exhausted:
+                self.state.stop_reason = '前台收尾工具机会已使用。'
+            if self.state.tool_context_chars >= self.tool_chars and self.state.stop_reason != self.unknown_stop_reason:
+                self.state.stop_reason = "工具结果累计内容已达到系统预算。"
+            self.state.phase = "stop"
+            await self.save(self.state.phase)
+            return True
+        return False
+
+    async def _finalize_tool_loop(self) -> str:
+        if self.state.phase != "stop":
+            await self.save("stop")
+        stop_message = {
+            "role": "system",
+            "content": (
+                f"{self.state.stop_reason}现在不要再调用工具，"
+                "请根据已经成功获得的结果直接回答；如果任务尚未完成，"
+                "必须明确说明卡在哪一步以及还缺少什么，不要假装已经完成。"
+            ),
+        }
+        self.messages.append(stop_message)
+        if self.trace is not None:
+            self.trace.messages.append(dict(stop_message))
+        request = _completion_kwargs(self.messages, self.profile, self.tool_chars)
+        if self.limits.foreground_quiet_calls and _request_tokens(request, []) + self.state.prompt_overhead > _context_limits(_actual_profile(self.profile))[1]:
+            answer = '前台上下文已满，无法继续核实或整理结果。请不要把未确认的步骤当作已完成。'
+            final_message = {"role": "assistant", "content": answer}
+            await self.publish_transcript([*self.messages, final_message])
+            if self.trace is not None:
+                self.trace.messages.append(final_message)
+            await self.save_final(answer)
+            return answer
+        response, emitted = await _completion_with_optional_stream(
+            self.callbacks.final_text_sink, self.profile, trace=self.trace, **request
+        )
+        if self.trace is not None:
+            _configure_trace(self.trace, _actual_profile(self.profile))
+            self.trace.add_usage(response)
+        content = response.choices[0].message.content
+        if content:
+            await self.publish_transcript(
+                [*self.messages, _assistant_final_message(response.choices[0].message)]
+            )
+            if self.trace is not None:
+                self.trace.messages.append(
+                    _assistant_final_message(response.choices[0].message)
+                )
+            if self.callbacks.final_stream_state is not None:
+                self.callbacks.final_stream_state.sent_prefix = emitted
+                self.callbacks.final_stream_state.streamed_calls += int(bool(emitted))
+            answer = content.strip()
+            await self.save_final(answer)
+            return answer
+        raise RuntimeError("Model did not finish after reaching the tool limit.")
+
+    async def run(self) -> str:
+        if self.completed:
+            return self.final_answer
+        if not self.tool_loop_enabled:
+            answer = await complete_text(
+                self.prompt.user_text,
+                group_context=self.prompt.group_context,
+                memory_context=self.prompt.memory_context,
+                current_user=self.prompt.current_user,
+                profile=self.profile,
+                tool_context=self.prompt.tool_context,
+                trace=self.trace,
+                final_text_sink=self.callbacks.final_text_sink,
+                final_stream_state=self.callbacks.final_stream_state,
+                system_prompt=self.prompt.system_prompt,
+                input_images=self.prompt.input_images,
+            )
+            await self.publish_transcript([
+                {"role": "user", "content": self.prompt.user_text},
+                {"role": "assistant", "content": answer},
+            ])
+            await self.save_final(answer)
+            return answer
+
+        while self.state.phase != "stop" and (
+            self.state.phase in {"batch", "inflight", "model"}
+            or self.limits.max_rounds is None
+            or self.state.tool_round < self.limits.max_rounds
+        ):
+            tool_images = []
+            lost_batch_images = self.state.phase in {"batch", "inflight"} and self.state.batch_images
+            message = None
+            if self.state.phase in {"batch", "inflight"}:
+                assistant_message = next(
+                    item for item in reversed(self.messages) if item.get("tool_calls")
+                )
+                tool_calls = [
+                    SimpleNamespace(
+                        id=call.get("id", ""),
+                        function=SimpleNamespace(**call["function"]),
+                    )
+                    for call in assistant_message["tool_calls"]
+                ]
+                emitted = ""
+            else:
+                result = await self._request_tool_loop_model()
+                if result is None:
+                    break
+                message, tool_calls, emitted = result
+            action, answer = await self._handle_tool_loop_model_reply(
+                message, tool_calls, emitted
+            )
+            if action == "continue":
+                continue
+            if action == "final":
+                return answer
+            max_calls = (
+                1
+                if self.state.closing
+                else self.limits.max_calls_per_round or settings.tool_max_calls_per_round
+            )
+            for index, call in enumerate(tool_calls[:max_calls]):
+                await self._execute_tool_loop_call(index, call, tool_images)
+            if await self._finish_tool_loop_batch(
+                tool_calls, max_calls, tool_images, lost_batch_images
+            ):
+                break
+            self.state.next_tool_choice = "auto"
+            self.state.phase = "between"
+            await self.save(self.state.phase)
+
+        return await self._finalize_tool_loop()
 
 
 async def run_tool_loop(
@@ -1233,158 +1411,9 @@ async def run_tool_loop(
     until its consumption is committed with the snapshot. Streaming may already
     have delivered text on crash.
     """
-    user_text = prompt.user_text
-    system_prompt = prompt.system_prompt
-    group_context = prompt.group_context
-    memory_context = prompt.memory_context
-    current_user = prompt.current_user
-    tool_context = prompt.tool_context
-    input_images = prompt.input_images
-    tools = toolset.definitions
-    tool_catalog = toolset.catalog
-    model_run = model
-    model = model_run.model
-    profile = model_run.profile
-    trace = model_run.trace
-    max_tool_rounds = limits.max_rounds
-    max_calls_per_round = limits.max_calls_per_round
-    foreground_quiet_calls = limits.foreground_quiet_calls
-    final_text_sink = callbacks.final_text_sink
-    final_stream_state = callbacks.final_stream_state
-    transcript_sink = callbacks.transcript_sink
-    final_feedback = callbacks.final_feedback
-    checkpoint_state = checkpoint.state if checkpoint is not None else None
-    checkpoint_sink = checkpoint.sink if checkpoint is not None else None
-    idempotency_key_prefix = checkpoint.idempotency_key_prefix if checkpoint is not None else ""
-
-    async def publish_transcript(items):
-        if transcript_sink is not None:
-            transcript_sink(deepcopy([item for item in items if item.get("role") != "system"]))
-
-    checkpointing = checkpoint_sink is not None or checkpoint_state is not None
-    if checkpointing and (not checkpoint_sink or not idempotency_key_prefix):
-        raise LLMConfigError("Checkpointing requires a sink and stable turn key")
-    saved = checkpoint_state
-    if saved is not None:
-        if not saved.get("resumable"):
-            raise RuntimeError("Checkpoint content was suppressed and cannot be resumed")
-        if saved.get("phase") == "final":
-            return saved["answer"]
-
-    async def save_final(answer: str) -> None:
-        if checkpoint_sink is not None:
-            await checkpoint_sink(_final_tool_loop_checkpoint_snapshot(answer))
-
-    _last_completion_profile.set(None)
-    selected_profile = _resolve_profile(profile, model)
-    if final_feedback is not None and (final_text_sink is not None
-            or not tools or not selected_profile.capabilities.tools
-            or max_tool_rounds is None or max_tool_rounds < 1):
-        raise LLMConfigError("Host final feedback requires a bounded non-streaming tool loop without entry dispatch")
-    if not tools or not selected_profile.capabilities.tools:
-        answer = await complete_text(
-            user_text,
-            group_context=group_context,
-            memory_context=memory_context,
-            current_user=current_user,
-            profile=selected_profile,
-            tool_context=tool_context,
-            trace=trace,
-            final_text_sink=final_text_sink,
-            final_stream_state=final_stream_state,
-            system_prompt=system_prompt,
-            input_images=input_images,
-        )
-        await publish_transcript([{"role": "user", "content": user_text}, {"role": "assistant", "content": answer}])
-        await save_final(answer)
-        return answer
-
-    messages = _build_messages(
-        user_text,
-        group_context=group_context,
-        memory_context=memory_context,
-        current_user=current_user,
-        tool_context=tool_context,
-        system_prompt=system_prompt,
-        input_images=input_images,
-    )
-    base_message_count = len(messages)
-    if saved is not None:
-        messages.extend(saved["messages"])
-    if trace is not None:
-        _configure_trace(trace, selected_profile)
-        trace.messages.append({"role": "user", "content": user_text})
-        if saved is not None:
-            trace.messages.extend(deepcopy(saved["messages"]))
-    tools = enabled_tool_definitions(tools)
-    catalog = tool_catalog or ToolCatalog(tools)
-    state = _restore_tool_loop_state(saved, tool_choice)
-    if saved is None and not tools:
-        state.next_tool_choice = "none"
-    unknown_stop_reason = "之前的工具执行结果未知；已停止后续工具调用。"
-    tool_chars = (max(0, 4 * _context_limits(selected_profile)[0]) if foreground_quiet_calls
-                  else settings.tool_max_context_chars)
-
-    async def save(phase_name: str, index: int = 0) -> None:
-        if checkpoint_sink is None:
-            return
-        await checkpoint_sink(
-            _tool_loop_checkpoint_snapshot(state, messages, base_message_count, phase_name, index)
-        )
-
-    while state.phase != "stop" and (
-        state.phase in {"batch", "inflight", "model"}
-        or max_tool_rounds is None or state.tool_round < max_tool_rounds
-    ):
-        tool_images = []
-        lost_batch_images = state.phase in {"batch", "inflight"} and state.batch_images
-        message = None
-        if state.phase in {"batch", "inflight"}:
-            assistant_message = next(item for item in reversed(messages) if item.get("tool_calls"))
-            tool_calls = [
-                SimpleNamespace(id=call.get("id", ""), function=SimpleNamespace(**call["function"]))
-                for call in assistant_message["tool_calls"]
-            ]
-            emitted = ""
-        else:
-            result = await _request_tool_loop_model(
-                messages, state, tools, selected_profile, trace, tool_chars,
-                limits, callbacks, save, publish_transcript,
-            )
-            if result is None:
-                break
-            message, tool_calls, emitted = result
-        action, answer = await _handle_tool_loop_model_reply(
-            message, tool_calls, emitted, messages, state, limits, callbacks, trace,
-            save, publish_transcript, save_final,
-        )
-        if action == "continue":
-            continue
-        if action == "final":
-            return answer
-        max_calls = 1 if state.closing else (max_calls_per_round or settings.tool_max_calls_per_round)
-        for index, call in enumerate(tool_calls[:max_calls]):
-            await _execute_tool_loop_call(
-                index, call, state, messages, toolset, limits, callbacks, checkpoint,
-                catalog, trace, unknown_stop_reason, tool_chars, tool_images,
-                save, publish_transcript,
-            )
-        if await _finish_tool_loop_batch(
-            tool_calls, max_calls, tool_images, lost_batch_images, state, messages,
-            limits, callbacks, trace, unknown_stop_reason, tool_chars,
-            save, publish_transcript,
-        ):
-            break
-        state.next_tool_choice = "auto"
-        state.phase = "between"
-        await save(state.phase)
-
-    return await _finalize_tool_loop(
-        state, messages, selected_profile, trace, tool_chars, limits, callbacks,
-        save, publish_transcript, save_final,
-    )
-
-
+    return await _ToolLoopRun(
+        prompt, toolset, model, tool_choice, limits, callbacks, checkpoint
+    ).run()
 
 
 async def _completion_with_optional_stream(
