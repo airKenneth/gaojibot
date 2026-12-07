@@ -1062,7 +1062,7 @@ async def ask_deepseek_with_tools(
                 "之前的工具结果未知，已停止后续调用。" if stop_reason == unknown_stop_reason
                 else "本回合工具调用总数已达到系统预算。"
                 if total_tool_calls > (max_total_calls or settings.tool_max_total_calls)
-                else "单轮工具调用次数过多。"
+                else f"一轮最多执行 {max_calls} 个工具调用，这个没有执行；需要的话挑最要紧的下一轮再调。"
             )
             if total_tool_calls > (max_total_calls or settings.tool_max_total_calls):
                 budget_exhausted = True

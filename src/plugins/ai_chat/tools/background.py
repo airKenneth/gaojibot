@@ -62,7 +62,7 @@ async def execute(turn, arguments, *, name):
 
 JOB = {'type': 'string', 'description': 'agent 返回的 job#编号。'}
 DEFINITIONS = (
-    definition('agent', '启动后台任务（或用 resume 指定已完成的 job# 接着上次会话继续做）。不用于催进度或给正在运行的任务补充要求；正在运行的任务补充请用 agent_steer。立即返回 job#，最多同时三个，默认六小时，管理员可按会话设1–6小时；先在回复或 say 里说明将开始，调用成功才说已启动。',
+    definition('agent', '启动后台任务（或用 resume 指定已完成的 job# 接着上次会话继续做）。不用于催进度或给正在运行的任务补充要求；正在运行的任务补充请用 agent_steer。立即返回 job#，最多同时三个，默认六小时，管理员可按会话设1–6小时；先在回复或 say 里说明将开始，调用成功才说已启动。任务结束后宿主会把报告自动发回本会话，不用盯着，也不要反复查 agent_status。',
         {'task': {'type': 'string', 'description': '具体目标；原用户消息会由宿主从认证入站正文单独附上，不要改写原话。'},
          'acceptance': {'type': 'string', 'description': '非空、可核查的完成/验收标准；不替用户添加批准步骤。'},
          'title': {'type': 'string'},
