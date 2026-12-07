@@ -228,8 +228,12 @@ class HostResidentAndWakeTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         ):
             await present_wake(self.service, self.endpoint, '[定时任务 #1 到点触发]\n任务要求：TEST_PATROL',
                                unit='schedule-1')
-        budget = {key: model.await_args.kwargs[key]
-                  for key in ('max_tool_rounds', 'max_total_calls', 'max_calls_per_round')}
+        limits = model.await_args.kwargs['limits']
+        budget = {
+            'max_tool_rounds': limits.max_rounds,
+            'max_total_calls': limits.max_total_calls,
+            'max_calls_per_round': limits.max_calls_per_round,
+        }
         self.assertEqual(budget, {'max_tool_rounds': 40, 'max_total_calls': 160, 'max_calls_per_round': 24})
 
 

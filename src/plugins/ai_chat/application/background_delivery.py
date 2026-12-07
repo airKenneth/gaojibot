@@ -4,7 +4,9 @@ from contextlib import nullcontext
 import hashlib
 from types import SimpleNamespace
 
-from ..agent_loop import AgentPrompt, AgentTrace, ModelRun, ToolSet, run_tool_loop
+from ..agent_loop import (
+    AgentPrompt, AgentTrace, ModelRun, ToolLoopLimits, ToolSet, run_tool_loop,
+)
 from .turn_context import turn_window
 from ..background_tools import BackgroundPlatform
 from ..background_reports import report_notice
@@ -73,7 +75,7 @@ async def _present(service, row, *, question=None):
                 ),
                 ToolSet(tools, execute, ToolCatalog(tools, ignore_unknown_fields=True)),
                 model=ModelRun(profile=profile, trace=trace),
-                max_tool_rounds=24, max_total_calls=80, max_calls_per_round=24,
+                limits=ToolLoopLimits(max_rounds=24, max_calls_per_round=24, max_total_calls=80),
             )
         if not answer or not answer.strip():
             if not turn.delivered:
@@ -185,9 +187,7 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
                 ),
                 model=ModelRun(profile=profile, trace=trace),
                 # Same budget as a foreground turn: a scheduled patrol ssh-es into several hosts.
-                max_tool_rounds=40,
-                max_total_calls=160,
-                max_calls_per_round=24,
+                limits=ToolLoopLimits(max_rounds=40, max_calls_per_round=24, max_total_calls=160),
             )
         if not answer or not answer.strip():
             answer = '[silence]' if turn.delivered else ''

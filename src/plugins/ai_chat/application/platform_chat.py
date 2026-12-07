@@ -11,7 +11,10 @@ from src.bot_storage import DatabaseError
 from . import ChatFailure
 from .turn_context import BOT_DISPLAY_SUFFIX, record_loop_event, speaker, turn_window
 from ..execution_control import assert_job_owned
-from ..agent_loop import AgentPrompt, AgentTrace, ModelRun, ToolSet, run_tool_loop, ready_stream_prefix, request_sink
+from ..agent_loop import (
+    AgentPrompt, AgentTrace, ModelRun, ToolLoopCallbacks, ToolLoopLimits, ToolSet,
+    run_tool_loop, ready_stream_prefix, request_sink,
+)
 from ..llm_gateway import LLMConfigError
 from ..ai_tools import WEB_SEARCH_TOOL_NAME, force_tool
 from ..conversation_keys import conversation_key
@@ -343,17 +346,22 @@ class PlatformChatService:
                     ),
                     model=ModelRun(profile=selected_profile, trace=turn_trace),
                     tool_choice=force_tool(WEB_SEARCH_TOOL_NAME) if force_search else "auto",
-                    max_calls_per_round=24, max_total_calls=160, max_tool_rounds=40,
-                    feedback_provider=feedback_provider,
+                    limits=ToolLoopLimits(
+                        max_rounds=40, max_calls_per_round=24, max_total_calls=160,
+                        foreground_quiet_calls=12,
+                    ),
+                    callbacks=ToolLoopCallbacks(
+                        feedback_provider=feedback_provider,
+                        event_sink=(
+                            lambda event: record_loop_event(self.context, journal_turn_id, event)
+                        ) if journal_turn_id is not None else None,
+                        final_text_sink=(_citation_safe_stream(final_stream_sink, turn)
+                                         if final_stream_sink is not None else None),
+                        final_stream_state=final_stream_state,
+                    ),
                     checkpoint_state=checkpoint_state, checkpoint_sink=checkpoint.save if checkpoint else None,
                     idempotency_key_prefix=idempotency_key_prefix,
-                    checkpoint_replay_safe_tools=frozenset({'say'}), foreground_quiet_calls=12,
-                    event_sink=(
-                        lambda event: record_loop_event(self.context, journal_turn_id, event)
-                    ) if journal_turn_id is not None else None,
-                    final_text_sink=(_citation_safe_stream(final_stream_sink, turn)
-                                     if final_stream_sink is not None else None),
-                    final_stream_state=final_stream_state,
+                    checkpoint_replay_safe_tools=frozenset({'say'}),
                 )
                 if _is_silence(answer) and not turn.delivered and _must_reply(inbound, user_text):
                     # Someone asked gaoji directly: one short tool-free retry, then a plain fallback.

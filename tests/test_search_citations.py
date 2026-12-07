@@ -114,8 +114,8 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
                         delta=SimpleNamespace(content=part, tool_calls=[]), finish_reason=None)])
 
             with patch("src.plugins.ai_chat.agent_loop._invoke_completion", AsyncMock(return_value=chunks())):
-                response, emitted = await _create_streaming_completion(kwargs["final_text_sink"], profile)
-            kwargs["final_stream_state"].sent_prefix = emitted
+                response, emitted = await _create_streaming_completion(kwargs["callbacks"].final_text_sink, profile)
+            kwargs["callbacks"].final_stream_state.sent_prefix = emitted
             return response.choices[0].message.content.strip()
 
         service = PlatformChatService(app, registry_factory=lambda _: registry, llm=llm)

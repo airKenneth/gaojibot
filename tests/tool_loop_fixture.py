@@ -1,6 +1,8 @@
 from types import SimpleNamespace as NS
 
-from src.plugins.ai_chat.agent_loop import AgentPrompt, ModelRun, ToolSet
+from src.plugins.ai_chat.agent_loop import (
+    AgentPrompt, ModelRun, ToolLoopCallbacks, ToolLoopLimits, ToolSet,
+)
 
 
 def loop_inputs(**values):
@@ -24,7 +26,32 @@ def loop_inputs(**values):
         profile=values.pop('profile', None),
         trace=values.pop('trace', None),
     )
-    return {'prompt': prompt, 'toolset': toolset, 'model': model, **values}
+    limits = ToolLoopLimits(
+        max_rounds=values.pop('max_tool_rounds', 3),
+        max_calls_per_round=values.pop('max_calls_per_round', None),
+        max_total_calls=values.pop('max_total_calls', None),
+        foreground_quiet_calls=values.pop('foreground_quiet_calls', 0),
+    )
+    callbacks = ToolLoopCallbacks(
+        event_sink=values.pop('event_sink', None),
+        feedback_provider=values.pop('feedback_provider', None),
+        final_text_sink=values.pop('final_text_sink', None),
+        final_stream_state=values.pop('final_stream_state', None),
+        handoff_tool=values.pop('handoff_tool', None),
+        compensate_tool=values.pop('compensate_tool', None),
+        transcript_sink=values.pop('transcript_sink', None),
+        after_tool_round=values.pop('after_tool_round', None),
+        tool_batch_sink=values.pop('tool_batch_sink', None),
+        final_feedback=values.pop('final_feedback', None),
+    )
+    return {
+        'prompt': prompt,
+        'toolset': toolset,
+        'model': model,
+        'limits': limits,
+        'callbacks': callbacks,
+        **values,
+    }
 
 
 def tool(name, **schema):

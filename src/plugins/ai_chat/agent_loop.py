@@ -155,6 +155,14 @@ class ModelRun:
     trace: AgentTrace | None = None
 
 
+@dataclass(frozen=True)
+class ToolLoopLimits:
+    max_rounds: int | None = 3
+    max_calls_per_round: int | None = None
+    max_total_calls: int | None = None
+    foreground_quiet_calls: int = 0
+
+
 @dataclass
 class FinalStreamState:
     sent_prefix: str = ""
@@ -168,6 +176,21 @@ ToolHandoff = Callable[
 ToolCompensator = Callable[
     [str, dict[str, Any], str], Awaitable[str | None]
 ]
+
+
+@dataclass(frozen=True)
+class ToolLoopCallbacks:
+    event_sink: LoopEventSink | None = None
+    feedback_provider: FeedbackProvider | None = None
+    final_text_sink: FinalTextSink | None = None
+    final_stream_state: FinalStreamState | None = None
+    handoff_tool: ToolHandoff | None = None
+    compensate_tool: ToolCompensator | None = None
+    transcript_sink: TranscriptSink | None = None
+    after_tool_round: Callable[[], None] | None = None
+    tool_batch_sink: Callable[[tuple[str, ...]], None] | None = None
+    final_feedback: Callable[[str], str | None] | None = None
+
 
 _logger = logging.getLogger(__name__)
 _model_catalog: ModelCatalog | None = None
@@ -522,24 +545,12 @@ async def run_tool_loop(
     *,
     model: ModelRun = ModelRun(),
     tool_choice: ToolChoice = "auto",
-    max_tool_rounds: int | None = 3,
-    max_calls_per_round: int | None = None,
-    max_total_calls: int | None = None,
-    event_sink: LoopEventSink | None = None,
-    feedback_provider: FeedbackProvider | None = None,
-    final_text_sink: FinalTextSink | None = None,
-    final_stream_state: FinalStreamState | None = None,
-    handoff_tool: ToolHandoff | None = None,
-    compensate_tool: ToolCompensator | None = None,
-    transcript_sink: TranscriptSink | None = None,
-    after_tool_round: Callable[[], None] | None = None,
-    tool_batch_sink: Callable[[tuple[str, ...]], None] | None = None,
-    final_feedback: Callable[[str], str | None] | None = None,
+    limits: ToolLoopLimits = ToolLoopLimits(),
+    callbacks: ToolLoopCallbacks = ToolLoopCallbacks(),
     checkpoint_state: dict[str, Any] | None = None,
     checkpoint_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     idempotency_key_prefix: str = "",
     checkpoint_replay_safe_tools: frozenset[str] = frozenset(),
-    foreground_quiet_calls: int = 0,
 ) -> str:
     """Run one loop. Checkpoint sink commits fenced snapshots or raises.
 
@@ -565,6 +576,20 @@ async def run_tool_loop(
     model = model_run.model
     profile = model_run.profile
     trace = model_run.trace
+    max_tool_rounds = limits.max_rounds
+    max_calls_per_round = limits.max_calls_per_round
+    max_total_calls = limits.max_total_calls
+    foreground_quiet_calls = limits.foreground_quiet_calls
+    event_sink = callbacks.event_sink
+    feedback_provider = callbacks.feedback_provider
+    final_text_sink = callbacks.final_text_sink
+    final_stream_state = callbacks.final_stream_state
+    handoff_tool = callbacks.handoff_tool
+    compensate_tool = callbacks.compensate_tool
+    transcript_sink = callbacks.transcript_sink
+    after_tool_round = callbacks.after_tool_round
+    tool_batch_sink = callbacks.tool_batch_sink
+    final_feedback = callbacks.final_feedback
 
     async def publish_transcript(items):
         if transcript_sink is not None:
