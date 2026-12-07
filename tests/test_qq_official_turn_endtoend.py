@@ -269,7 +269,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
             return model_response('TEST main proactive answer', [], kwargs)
         verdicts = iter([{'action': 'silent', 'classification_reason': '群友之间的对话'}] +
                         [{'action': 'speak', 'reason': '在讨论算法问题', 'classification_reason': '可以提供具体帮助'}] * 8)
-        with patch('src.plugins.ai_chat.application.shared_proactive.ask_deepseek_json',
+        with patch('src.plugins.ai_chat.application.shared_proactive.complete_json',
                    side_effect=lambda *args, **kwargs: next(verdicts)) as model, \
                 patch('src.plugins.ai_chat.agent_loop._create_completion', new=main_completion), \
                 patch('src.plugins.ai_chat.platform_delivery.attention.HOT_LOOK_SECONDS',1):
@@ -321,7 +321,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
         app=self.application()
         async def main_completion(**kwargs):
             return model_response('TEST proactive answer',[],kwargs)
-        with patch('src.plugins.ai_chat.application.shared_proactive.ask_deepseek_json',
+        with patch('src.plugins.ai_chat.application.shared_proactive.complete_json',
                    return_value={'action':'speak','reason':'TEST reason'}) as classifier, \
                 patch('src.plugins.ai_chat.agent_loop._create_completion',new=main_completion), \
                 patch('src.plugins.ai_chat.platform_delivery.attention.HOT_LOOK_SECONDS',0):

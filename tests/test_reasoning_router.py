@@ -12,7 +12,7 @@ class ReasoningRouterTests(unittest.IsolatedAsyncioTestCase):
 
     async def route(self, answer=None, error=None, text="TEST"):
         mock = AsyncMock(return_value=answer, side_effect=error)
-        with patch.object(reasoning_router, "ask_deepseek_json", mock):
+        with patch.object(reasoning_router, "complete_json", mock):
             return await reasoning_router.chat_effort(self.catalog(), "TEST_ROUTER", text), mock
 
     async def test_chat_gets_medium_and_questions_keep_the_profile_effort(self):

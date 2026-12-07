@@ -76,7 +76,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
                         change(c,ep,'proactive_enabled',False,actor='TEST_ADMIN',now=now[0])
                         change(c,ep,'proactive_enabled',True,actor='TEST_ADMIN',now=now[0])
                 return value
-            with patch('src.plugins.ai_chat.application.shared_proactive.ask_deepseek_json', side_effect=classify) as model:
+            with patch('src.plugins.ai_chat.application.shared_proactive.complete_json', side_effect=classify) as model:
                 for i,(_,state,reason) in enumerate(cases):
                     now[0]=int(runtime.store.clock())
                     event=await self.emit(fake,f'TEST_REASON_{i}','TEST group conversation question')

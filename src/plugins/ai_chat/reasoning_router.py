@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from .agent_loop import ask_deepseek_json
+from .agent_loop import complete_json
 
 _logger = logging.getLogger(__name__)
 CHAT_EFFORT = "medium"
@@ -29,7 +29,7 @@ async def chat_effort(catalog, router_profile: str, text: str) -> str | None:
     try:
         profile = catalog.resolve(router_profile)
         async with asyncio.timeout(TIMEOUT_SECONDS):
-            answer = await ask_deepseek_json(PROMPT, text[:2000], profile=profile, recover_empty_response=False)
+            answer = await complete_json(PROMPT, text[:2000], profile=profile, recover_empty_response=False)
     except Exception as error:
         _logger.warning("Reasoning router failed, keeping the profile effort: %s", type(error).__name__)
         return None

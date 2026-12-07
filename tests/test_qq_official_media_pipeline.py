@@ -323,7 +323,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
 
     async def test_group_attention_sends_one_curated_image_without_a_chat_turn(self):
         decision = {'action': 'sticker', 'reason': 'TEST', 'classification_reason': '表情足以回应喜讯'}
-        with patch('src.plugins.ai_chat.application.shared_proactive.ask_deepseek_json', return_value=decision) as scorer, \
+        with patch('src.plugins.ai_chat.application.shared_proactive.complete_json', return_value=decision) as scorer, \
                 patch('src.plugins.ai_chat.agent_loop._create_completion') as chat:
             async with platform() as fake:
                 runtime = await self.start(fake, flags={'stickers': True}, images=True,

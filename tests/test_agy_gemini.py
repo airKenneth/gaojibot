@@ -16,7 +16,7 @@ from src.plugins.ai_chat.agent_loop import (
     _assistant_final_message,
     _assistant_tool_message,
     _create_streaming_completion,
-    ask_deepseek,
+    complete_text,
     ask_deepseek_with_tools,
 )
 from src.plugins.ai_chat.billing_context import BillingContext, billing_scope
@@ -167,10 +167,10 @@ class AgySessionTests(unittest.IsolatedAsyncioTestCase):
                                                       system_prompt="TEST_SYSTEM", profile=self.selected)
                     execute.assert_awaited_once_with("history", {})
                     with billing_scope(self.context(endpoint, 2)):
-                        await ask_deepseek("TEST_SECOND", system_prompt="TEST_SYSTEM", profile=self.selected)
+                        await complete_text("TEST_SECOND", system_prompt="TEST_SYSTEM", profile=self.selected)
                     other = EndpointKey(self.account, kind, "TEST_OTHER_CONVERSATION")
                     with billing_scope(self.context(other, 3)):
-                        await ask_deepseek("TEST_OTHER", system_prompt="TEST_SYSTEM", profile=self.selected)
+                        await complete_text("TEST_OTHER", system_prompt="TEST_SYSTEM", profile=self.selected)
                     with billing_scope(self.context(endpoint, 4)):
                         await self.gateway.create_completion(replace(self.selected, provider="test"), messages=[])
                     ids = [headers.get("X-Agy-Session-Id") for _, headers, _ in self.seen]

@@ -64,7 +64,7 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
         provider, runtime = self.runtime([completion(), completion("323", reasoning="", finish="stop")])
         trace = agent.AgentTrace()
         with runtime:
-            answer = await agent.ask_deepseek("17 * 19", system_prompt="TEST", profile=self.qwen, trace=trace)
+            answer = await agent.complete_text("17 * 19", system_prompt="TEST", profile=self.qwen, trace=trace)
         self.assertEqual(answer, "323")
         self.assertEqual(len(provider.calls), 2)
         self.assertEqual(provider.calls[0][1]["extra_body"], {"enable_thinking": True})
@@ -79,7 +79,7 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
         provider, runtime = self.runtime([completion(), completion()])
         trace = agent.AgentTrace()
         with runtime, self.assertRaises(LLMEmptyResponseError):
-            await agent.ask_deepseek("question", system_prompt="TEST", profile=self.qwen, trace=trace)
+            await agent.complete_text("question", system_prompt="TEST", profile=self.qwen, trace=trace)
         self.assertEqual([name for name, _ in provider.calls], ["qwen-local", "qwen-local"])
         self.assertEqual(trace.output_tokens, 16)
         self.assertEqual(trace.model_routing[-1]["actual_profile"], "")
@@ -104,13 +104,13 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(finish=initial.choices[0].finish_reason):
                 provider, runtime = self.runtime([initial])
                 with runtime:
-                    await agent.ask_deepseek("question", system_prompt="TEST", profile=self.qwen)
+                    await agent.complete_text("question", system_prompt="TEST", profile=self.qwen)
                 self.assertEqual(len(provider.calls), 1)
 
     async def test_cancellation_stops_recovery(self):
         provider, runtime = self.runtime([completion(), asyncio.CancelledError()])
         with runtime, self.assertRaises(asyncio.CancelledError):
-            await agent.ask_deepseek("question", system_prompt="TEST", profile=self.qwen)
+            await agent.complete_text("question", system_prompt="TEST", profile=self.qwen)
         self.assertEqual(len(provider.calls), 2)
 
     async def test_streamed_reasoning_is_not_sent_and_stream_is_closed(self):

@@ -1,5 +1,5 @@
 """One small-model decision per group glance."""
-from src.plugins.ai_chat.agent_loop import AgentTrace, ask_deepseek_json
+from src.plugins.ai_chat.agent_loop import AgentTrace, complete_json
 from src.plugins.ai_chat.message_ir import body_from_json, render_fallback_text
 from src.plugins.ai_chat.proactive import CLASSIFICATION_REASONS, ProactiveDecision, parse_proactive_decision
 
@@ -62,7 +62,7 @@ class SharedProactiveScorer:
         )
         active_persona = self.persona_resolver(endpoint) if callable(self.persona_resolver) else self.persona
         try:
-            payload = await ask_deepseek_json(
+            payload = await complete_json(
                 proactive_prompt(active_persona or self.persona, self.clock_prompt()),
                 user,
                 profile=profile,

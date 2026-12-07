@@ -25,7 +25,7 @@ class ProactiveModelTests(unittest.IsolatedAsyncioTestCase):
             return {'action':'speak','reason':'TEST reason'}
         scorer = SharedProactiveScorer(profile_resolver=lambda endpoint: profiles[endpoint.name],persona='TEST',
             clock_prompt=lambda: '',record_usage=record)
-        with patch('src.plugins.ai_chat.application.shared_proactive.ask_deepseek_json',side_effect=ask):
+        with patch('src.plugins.ai_chat.application.shared_proactive.complete_json',side_effect=ask):
             for name in ('TEST_A','TEST_B'):
                 await scorer(text='TEST',history=[],endpoint=SimpleNamespace(name=name),actor=None)
         self.assertEqual(used,[('TEST_A','TEST_A'),('TEST_B','TEST_B')])
@@ -46,7 +46,7 @@ class ProactiveConfigTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTes
             return {'action':'speak','reason':'TEST proactive reason'}
         async def main_completion(**kwargs):
             return base.model_response('TEST new proactive reply',[],kwargs)
-        with patch('src.plugins.ai_chat.application.shared_proactive.ask_deepseek_json',side_effect=completion) as model, \
+        with patch('src.plugins.ai_chat.application.shared_proactive.complete_json',side_effect=completion) as model, \
                 patch('src.plugins.ai_chat.agent_loop._create_completion',new=main_completion), \
                 patch('src.plugins.ai_chat.platform_delivery.attention.HOT_LOOK_SECONDS',0):
             async with verified_ready_platform() as fake:

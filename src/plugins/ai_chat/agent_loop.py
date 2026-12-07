@@ -386,7 +386,7 @@ def _parse_tool_arguments_checked(
     return arguments, ""
 
 
-async def ask_deepseek(
+async def complete_text(
     user_text: str,
     *,
     system_prompt: str,
@@ -438,10 +438,10 @@ REPLY_SUMMARY_PROMPT = (
 
 
 async def summarize_reply(text: str, *, profile: ModelProfile | str | None = None) -> str:
-    return await ask_deepseek(text, system_prompt=REPLY_SUMMARY_PROMPT, profile=profile)
+    return await complete_text(text, system_prompt=REPLY_SUMMARY_PROMPT, profile=profile)
 
 
-async def ask_deepseek_json(
+async def complete_json(
     system_prompt: str,
     user_text: str,
     *,
@@ -563,7 +563,7 @@ async def ask_deepseek_with_tools(
             or max_tool_rounds is None or max_tool_rounds < 1):
         raise LLMConfigError("Host final feedback requires a bounded non-streaming tool loop without entry dispatch")
     if not tools or not selected_profile.capabilities.tools:
-        answer = await ask_deepseek(
+        answer = await complete_text(
             user_text,
             group_context=group_context,
             memory_context=memory_context,
@@ -1616,9 +1616,5 @@ async def list_llm_models(
     return await gateway.list_models(selected_profile)
 
 
-# Provider-neutral names are used by new code. The old DeepSeek names remain
-# import-compatible for existing plugins, scripts, and persisted deployments.
 LLMTrace = AgentTrace
-ask_llm = ask_deepseek
-ask_llm_json = ask_deepseek_json
 ask_llm_with_tools = ask_deepseek_with_tools

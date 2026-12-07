@@ -35,7 +35,7 @@ class ApplicationMaintenanceTests(unittest.IsolatedAsyncioTestCase):
                 patch('src.plugins.ai_chat.application_maintenance.asyncio.sleep',
                       side_effect=[None, None, None, None, asyncio.CancelledError]) as sleep, \
                 patch('src.plugins.ai_chat.conversation_window.time.time', return_value=now), \
-                patch('src.plugins.ai_chat.agent_loop.ask_deepseek') as model:
+                patch('src.plugins.ai_chat.agent_loop.complete_text') as model:
             clock.now.side_effect = ticks
             with self.assertRaises(asyncio.CancelledError):
                 await maintenance._nightly_loop()
