@@ -336,7 +336,6 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             return SimpleNamespace(
                 context=lambda ctx: ToolContext(
                     ctx.services,
-                    event=ctx.event,
                     capabilities=ctx.capabilities | {"sandbox"},
                     agent_executor=executor,
                     journal_turn_id=ctx.journal_turn_id,

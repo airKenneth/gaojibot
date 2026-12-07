@@ -9,7 +9,6 @@ from src.bot_storage import DatabaseCalls
 from ..agent_loop import AgentTrace
 from ..conversation_scope import ConversationScope
 from ..platform_types import EndpointKey, InboundMessage, TurnPlatform
-from ..tasks import LegacyTaskIdentity
 
 
 class ApplicationLogger(Protocol):
@@ -101,7 +100,6 @@ class ChatOrchestrator:
         platform: TurnPlatform,
         user_text: str,
         *,
-        legacy_task_identity: LegacyTaskIdentity | None = None,
         durable_lifecycle: DurableTurnLifecycle | None = None,
         **kwargs: Any,
     ) -> ChatTurnResult | None:
@@ -125,7 +123,6 @@ class ChatOrchestrator:
         task = self.running_tasks.register_inbound(
             conversation_id=conversation_id,
             inbound=inbound,
-            legacy_identity=legacy_task_identity,
             summary=user_text,
         )
         kwargs.setdefault(

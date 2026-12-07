@@ -30,7 +30,7 @@ class SourceToolTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.app.db_call.close)
         self.turn = TurnState(
             ToolContext(
-                SimpleNamespace(context=self.app), Mock(), frozenset({"web", "self"})
+                SimpleNamespace(context=self.app), capabilities=frozenset({"web", "self"})
             ),
         )
         self.enterContext(patch.dict(tool_policy._TOOL_ENABLED_OVERRIDES, {}, clear=True))
@@ -169,9 +169,9 @@ class SourceToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.execute("use_skill"))["available"], ["example"])
         self.app.self_source.paths.return_value = (["bot.py"], False)
         self.app.self_source.search.return_value = [
-            SimpleNamespace(path="bot.py", line=1, text="import nonebot")
+            SimpleNamespace(path="bot.py", line=1, text="import TEST_RETIRED_SDK")
         ]
-        self.app.self_source.read.return_value = "import nonebot"
+        self.app.self_source.read.return_value = "import TEST_RETIRED_SDK"
         self.app.self_source.identity.return_value = {"revision": "abc"}
         for action in ("list", "search", "read", "identity"):
             response = await self.execute(

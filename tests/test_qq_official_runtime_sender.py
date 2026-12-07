@@ -1,6 +1,6 @@
 """Real official runtime, loopback platform and durable send integration.
 
-No OneBot Bot or model is created. All credentials are synthetic TEST values.
+No transport SDK or model is created. All credentials are synthetic TEST values.
 """
 from __future__ import annotations
 

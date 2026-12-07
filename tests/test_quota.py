@@ -24,7 +24,7 @@ class UsageStoreTests(unittest.TestCase):
             datetime(2026, 8, 9, 12, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
         )
 
-    def record(self, scope: str = "onebot-v11:group:1") -> None:
+    def record(self, scope: str = "TEST_PLATFORM:group:TEST_GROUP_1") -> None:
         self.store.record(
             scope_key=scope,
             source="turn",
@@ -37,26 +37,26 @@ class UsageStoreTests(unittest.TestCase):
 
     def test_daily_quota_is_scope_bound(self) -> None:
         self.record()
-        status = self.store.status("onebot-v11:group:1", now=self.now)
+        status = self.store.status("TEST_PLATFORM:group:TEST_GROUP_1", now=self.now)
         self.assertTrue(status.allowed)
         self.record()
         self.assertFalse(
-            self.store.status("onebot-v11:group:1", now=self.now).allowed
+            self.store.status("TEST_PLATFORM:group:TEST_GROUP_1", now=self.now).allowed
         )
         self.assertTrue(
-            self.store.status("onebot-v11:group:2", now=self.now).allowed
+            self.store.status("TEST_PLATFORM:group:TEST_GROUP_2", now=self.now).allowed
         )
 
     def test_override_and_daily_summary(self) -> None:
         self.record()
         self.store.set_override(
-            "onebot-v11:group:1",
+            "TEST_PLATFORM:group:TEST_GROUP_1",
             call_limit=1,
             input_limit=0,
             output_limit=0,
         )
         self.assertFalse(
-            self.store.status("onebot-v11:group:1", now=self.now).allowed
+            self.store.status("TEST_PLATFORM:group:TEST_GROUP_1", now=self.now).allowed
         )
         summary = self.store.daily_summary(days=365)
         self.assertTrue(any(item["source"] == "turn" for item in summary))

@@ -34,7 +34,7 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
         self.store = ConversationStore(self.database)
         self.addCleanup(self.ledger.close)
         self.addCleanup(self.store.close)
-        self.scope = ConversationScope("onebot-v11", "group", "101")
+        self.scope = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
         self.calls = DatabaseCalls()
         self.addAsyncCleanup(self.calls.close)
         self.ids = []

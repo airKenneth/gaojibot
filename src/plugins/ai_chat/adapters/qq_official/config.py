@@ -105,7 +105,7 @@ class OfficialConfig:
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> OfficialConfig:
         if not _boolean(env.get("AI_QQ_OFFICIAL_ENABLED", "false"), "enabled"):
-            # Dormant options cannot affect an existing OneBot deployment.
+            # Dormant options cannot affect an existing deployment.
             return cls()
         sandbox = _boolean(env.get("AI_QQ_OFFICIAL_SANDBOX", "false"), "sandbox")
         policy = env.get("AI_QQ_OFFICIAL_PRIVATE_POLICY", "owner_only").strip()

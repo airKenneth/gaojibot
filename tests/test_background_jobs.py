@@ -20,7 +20,7 @@ class BackgroundTests(unittest.IsolatedAsyncioTestCase):
         ledger = MessageLedger(database)
         self.addCleanup(self.queue.close)
         self.addCleanup(ledger.close)
-        message = ledger.record_message(ConversationScope('onebot-v11', 'group', 'TEST_GROUP'),
+        message = ledger.record_message(ConversationScope('TEST_PLATFORM', 'group', 'TEST_GROUP'),
             native_message_id='TEST_MESSAGE', sender_native_user_id='TEST_ACTOR',
             sender_display='Tester', body=MessageBody((TextNode(0, 'research'),)), occurred_at=100)
         self.source = dict(account_key='TEST_ACCOUNT', endpoint_key='TEST_ENDPOINT', actor_key='TEST_ACTOR',

@@ -23,7 +23,6 @@ class BackgroundToolSourceTests(unittest.TestCase):
         self.assertIs(structured_tool_source(context),self.source)
         self.assertEqual(context.scope,self.endpoint.scope)
         self.assertIsNone(context.inbound)
-        self.assertIsNone(context.event)
         for name in ('native_message_id','reply_credential','occurred_at','mentions_bot'):
             self.assertFalse(hasattr(self.source,name))
         # A metadata object alone neither opens tools nor yields a grant.
@@ -45,12 +44,11 @@ class BackgroundToolSourceTests(unittest.TestCase):
             with self.subTest(actor=actor.identity_kind):
                 with self.assertRaises(ValueError):replace(self.source,actor=actor)
 
-    def test_context_cannot_combine_event_or_inbound_with_background(self):
+    def test_context_cannot_combine_inbound_with_background(self):
         inbound=InboundMessage(self.endpoint,self.actor,None,'TEST_NATIVE','test','',
             MessageBody((TextNode(0,'test'),)),True,None,100,None)
-        for changes in ({'inbound':inbound},{'event':object()}):
-            with self.subTest(changes=tuple(changes)):
-                with self.assertRaises(ValueError):ToolContext(None,background_source=self.source,**changes)
+        with self.assertRaises(ValueError):
+            ToolContext(None,background_source=self.source,inbound=inbound)
         with self.assertRaises(TypeError):ToolContext(None,background_source=SimpleNamespace())
         with self.assertRaises(ValueError):
             ToolContext(None,background_source=self.source,platform=SimpleNamespace(

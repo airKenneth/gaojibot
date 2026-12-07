@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-import functools
-import logging
 import os
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -26,9 +24,6 @@ PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 TURN_BUCKETS = (0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300, 900, 1800)
 STAGE_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300)
 LOOP_LAG_BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30)
-_logger = logging.getLogger("ai_chat.observability")
-
-
 class BotTelemetry:
     """Low-cardinality metrics and optional OTLP traces for the bot runtime."""
 
@@ -506,59 +501,6 @@ def register_metrics_endpoint(
             media_type=PROMETHEUS_CONTENT_TYPE,
             headers={"Cache-Control": "no-store"},
         )
-
-
-def observed_ai_turn(
-    function: Callable[..., Any],
-) -> Callable[..., Any]:
-    @functools.wraps(function)
-    async def wrapped(*args: Any, **kwargs: Any) -> Any:
-        event = args[1] if len(args) > 1 else kwargs.get("event")
-        platform = "onebot-v11"
-        kind = "group" if hasattr(event, "group_id") else "private"
-        started = time.monotonic()
-        status = "crashed"
-        with telemetry.span(
-            "gaoji.ai_turn",
-            attributes={
-                "messaging.system": platform,
-                "messaging.conversation.type": kind,
-            },
-        ) as trace_id:
-            _logger.info(
-                "AI turn started trace_id=%s platform=%s kind=%s",
-                trace_id,
-                platform,
-                kind,
-            )
-            try:
-                result = await function(*args, **kwargs)
-                status = str(getattr(result, "status", "aborted"))
-                return result
-            except BaseException:
-                status = "crashed"
-                raise
-            finally:
-                telemetry.turns.labels(
-                    platform=platform,
-                    kind=kind,
-                    status=status,
-                ).inc()
-                telemetry.turn_duration.labels(
-                    platform=platform,
-                    kind=kind,
-                    status=status,
-                ).observe(time.monotonic() - started)
-                _logger.info(
-                    "AI turn finished trace_id=%s platform=%s kind=%s status=%s duration_seconds=%.3f",
-                    trace_id,
-                    platform,
-                    kind,
-                    status,
-                    time.monotonic() - started,
-                )
-
-    return wrapped
 
 
 def _new_local_trace_id() -> str:

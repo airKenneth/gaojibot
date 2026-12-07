@@ -158,7 +158,7 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_personal_setting_isolation_covers_all_identity_dimensions(self):
         # Deliberately alias all histories: personal identity remains distinct.
-        scope = ConversationScope("onebot-v11", "group", "123")
+        scope = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
         inputs = [message(scope=scope), message(app="B", scope=scope), message(environment="sandbox", scope=scope),
                   message(group="B", scope=scope), message(group=None, scope=scope), message(user="other", scope=scope)]
         self.assertEqual((await self.run_command("/model approved-B", inputs[0])).status, "ok")
@@ -208,8 +208,8 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.models.get_global_default())
 
     def test_a_group_default_wins_over_the_global_model(self):
-        group = ConversationScope("onebot-v11", "group", "123")
-        private = ConversationScope("onebot-v11", "private", "456")
+        group = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
+        private = ConversationScope("TEST_PLATFORM", "private", "TEST_PRIVATE")
         self.models.set_global_default("approved-A")
         self.assertEqual(self.models.get_conversation_default(private), "approved-A")
         self.assertEqual(self.models.get_conversation_default(group), "approved-A")
@@ -217,7 +217,7 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.models.get_conversation_default(group), "approved-B")
 
     async def test_explicit_group_policy_changes_actual_endpoint_only(self):
-        alias = ConversationScope("onebot-v11", "group", "123")
+        alias = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
         inbound = replace(message(scope=alias), platform_role="member")
         services = replace(self.services, host_policy=lambda _: replace(self.policy, allow_group_default=True))
         self.assertEqual((await self.run_command("/model group approved-B", inbound, services)).status, "ok")
@@ -239,7 +239,7 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.run_command("/model", services=replace(self.services, host_policy=lambda _: CommandPolicy()))).status, "denied")
 
     async def test_task_visibility_and_cancel_require_exact_endpoint_actor(self):
-        alias = ConversationScope("onebot-v11", "group", "123")
+        alias = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
         owner = replace(message(scope=alias), platform_role="owner")
         outsiders = [message(app="B", scope=alias), message(environment="sandbox", scope=alias),
                      message(group="B", scope=alias), message(group=None, scope=alias), message(user="other", scope=alias)]

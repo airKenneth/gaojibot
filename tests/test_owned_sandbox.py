@@ -410,7 +410,7 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
             reply_to_native_message_id=None, occurred_at=100, reply_credential=None)
         async def db_call(fn, *args):
             return fn(*args)
-        context = ToolContext(SimpleNamespace(context=SimpleNamespace(db_call=db_call)), event=None,
+        context = ToolContext(SimpleNamespace(context=SimpleNamespace(db_call=db_call)),
             inbound=inbound, platform=SimpleNamespace(account=inbound.endpoint.account, features=PlatformFeatures()),
             agent_executor=self.executor, capabilities=frozenset({'sandbox'}))
         registry = ToolRegistry(HANDLERS)
@@ -463,7 +463,7 @@ class PureTests(unittest.TestCase):
         self.assertEqual(len(owners), 12)
 
 
-    def test_clean_process_imports_no_nonebot_or_legacy_executor(self):
+    def test_clean_process_imports_no_legacy_sdk_or_executor(self):
         code = "import sys;sys.path[:0]=%r;import src.plugins.ai_chat.application.owned_sandbox,src.plugins.ai_chat.tools.owned_sandbox;assert not any(n=='nonebot' or n.startswith('nonebot.') for n in sys.modules);assert 'src.plugins.ai_chat.agent_tools' not in sys.modules" % [str(ROOT)]
         result = subprocess.run([sys.executable, '-B', '-I', '-c', code], env={'PATH': os.environ.get('PATH', ''), 'PYTHON_DOTENV_DISABLED': '1'}, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr.decode())

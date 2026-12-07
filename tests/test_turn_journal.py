@@ -17,8 +17,8 @@ class TurnJournalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.journal = TurnJournal(postgres_for_test(self))
         self.addCleanup(self.journal.close)
-        self.group_a = ConversationScope("onebot-v11", "group", "100")
-        self.group_b = ConversationScope("onebot-v11", "group", "200")
+        self.group_a = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP_A")
+        self.group_b = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP_B")
 
     def start(self, scope: ConversationScope, objective: str = "build project"):
         return self.journal.start_turn(

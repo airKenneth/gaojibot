@@ -95,9 +95,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
         self.app.vision_worker=worker
         account=AccountKey('qq-official',fake.app_id,'test')
         endpoint=EndpointKey(account,'private','TEST_RUNTIME_OWNER')
-        raw={'version':1,'account':account.key,'onebot_accounts':[{
-            'account':AccountKey('onebot-v11','713005','production').key,'deployment_digest':'f'*64}],
-            'media':flags}
+        raw={'version':1,'account':account.key,'media':flags}
         if images:
             raw['files']={'private_directory':str(Path(self.temp.name)/'files'),'min_free_bytes':0,
                 'native_routes':[dict(endpoint=endpoint.key,endpoint_generation=1,route_epoch=1,

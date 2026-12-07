@@ -30,7 +30,6 @@ def structured_tool_source(context) -> InboundMessage | BackgroundToolSource | N
 @dataclass(frozen=True)
 class ToolContext:
     services: Any
-    event: object | None = None
     capabilities: frozenset[str] = frozenset()
     agent_executor: Any = None
     journal_turn_id: int | None = None
@@ -42,8 +41,6 @@ class ToolContext:
         if self.inbound is not None and not isinstance(self.inbound, InboundMessage):
             raise TypeError("inbound must be an InboundMessage")
         source = structured_tool_source(self)
-        if self.background_source is not None and self.event is not None:
-            raise ValueError("non-inbound work cannot carry a legacy event")
         if source is not None and self.platform is not None:
             if source.endpoint.account != self.platform.account:
                 raise ValueError("tool platform account does not match inbound endpoint")

@@ -40,12 +40,12 @@ class ObservabilityTests(unittest.TestCase):
         )
         metrics.observe_tokens("fallback", 120, 30)
         metrics.turns.labels(
-            platform="onebot-v11",
+            platform="TEST_PLATFORM",
             kind="group",
             status="succeeded",
         ).inc()
         metrics.turn_duration.labels(
-            platform="onebot-v11",
+            platform="TEST_PLATFORM",
             kind="group",
             status="succeeded",
         ).observe(2.0)
@@ -57,7 +57,7 @@ class ObservabilityTests(unittest.TestCase):
         import asyncio
 
         asyncio.run(call_tool())
-        with metrics.delivery("onebot-v11"):
+        with metrics.delivery("TEST_PLATFORM"):
             pass
         snapshot = metrics.admin_snapshot(
             running_tasks=EmptyTasks(),

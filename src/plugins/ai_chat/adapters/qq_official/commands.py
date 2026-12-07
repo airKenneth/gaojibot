@@ -1,4 +1,4 @@
-"""Official adapter around the real shared command router; no legacy event or LLM."""
+"""Official adapter around the shared command router."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace

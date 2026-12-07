@@ -315,19 +315,19 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((fake.identify_count, fake.resume_count), (2, 3))
             await runtime.stop()
 
-    async def test_independent_stop_preserves_other_runtime_onebot_and_shared_ledger(self):
+    async def test_independent_stop_preserves_other_runtime_and_shared_ledger(self):
         shared = MessageLedger(self.database)
         self.addCleanup(shared.close)
-        legacy = BackgroundTaskSupervisor(self.logger)
+        other_runtime = BackgroundTaskSupervisor(self.logger)
         legacy_started = asyncio.Event()
         legacy_finish = asyncio.Event()
 
-        async def onebot_loop():
+        async def other_loop():
             legacy_started.set()
             await legacy_finish.wait()
 
-        legacy.start("onebot-existing", onebot_loop)
-        self.addAsyncCleanup(legacy.stop_all)
+        other_runtime.start("TEST_OTHER_RUNTIME", other_loop)
+        self.addAsyncCleanup(other_runtime.stop_all)
         await legacy_started.wait()
         first_protocol, second_protocol = ControlledProtocol(), ControlledProtocol()
         first = self.runtime(protocol=first_protocol, ledger=shared)
@@ -339,13 +339,13 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(shared, "close", wraps=shared.close) as close:
             await first.stop()
             close.assert_not_called()
-        self.assertEqual(legacy.running(), ("onebot-existing",))
+        self.assertEqual(other_runtime.running(), ("TEST_OTHER_RUNTIME",))
         self.assertEqual(second.state, "running")
         await second_gateway.emit(native_id="TEST_SECOND_STILL_RUNNING")
         await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=? AND status='processed'",
                            ("TEST_SECOND_STILL_RUNNING",))
-        recorded = await asyncio.to_thread(shared.record_message, ConversationScope("onebot-v11", "group", "10001"),
-            native_message_id="10002", sender_native_user_id="10003", sender_display="Legacy", body=MessageBody((TextNode(0, "still alive"),)))
+        recorded = await asyncio.to_thread(shared.record_message, ConversationScope("onebot-v11", "group", "TEST_LEGACY_GROUP"),
+            native_message_id="TEST_LEGACY_MESSAGE", sender_native_user_id="TEST_LEGACY_USER", sender_display="Legacy", body=MessageBody((TextNode(0, "still alive"),)))
         self.assertGreater(recorded.canonical_message_id, 0)
 
     async def test_gateway_terminal_budget_pauses_persistently_until_explicit_resume(self):

@@ -246,7 +246,7 @@ class PlatformChatService:
         if self.context.settings.search_enabled and (force_search or self.context.settings.search_auto_enabled):
             capabilities.add("web")
         context = ToolContext(
-            self.services, event=None, capabilities=frozenset(capabilities),
+            self.services, capabilities=frozenset(capabilities),
             journal_turn_id=journal_turn_id, inbound=inbound, platform=platform,
         )
         file_session = (await self.generation_factory(inbound, platform)

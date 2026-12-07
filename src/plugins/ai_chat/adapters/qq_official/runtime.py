@@ -1,4 +1,4 @@
-"""Default-off official ingress, shared turns and sender, independent of OneBot."""
+"""Default-off official ingress, shared turns and sender."""
 from __future__ import annotations
 
 import asyncio

@@ -35,24 +35,20 @@ _FEATURE_NAMES = frozenset(field.name for field in fields(PlatformFeatures))
 
 
 def platform_enabled(handler: ToolHandler, context: ToolContext) -> bool:
-    """Check the actual transport before any legacy availability callback runs.
+    """Check the actual transport before any availability callback runs.
 
-    Old callers with only a legacy event keep their existing behavior. Structured
-    callers require both account-bound inputs; history aliases grant no access.
-    Unknown/custom handlers must opt in explicitly to non-OneBot execution.
+    Structured callers require both account-bound inputs; history aliases grant
+    no access.
     """
     from .state import structured_tool_source
     inbound, platform = structured_tool_source(context), context.platform
     neutral = getattr(handler, "platform_neutral", False) is True
     required = getattr(handler, "required_features", frozenset())
     if inbound is None and platform is None:
-        return context.event is not None or (neutral and required == frozenset())
+        return neutral and required == frozenset()
     if inbound is None or platform is None or platform.account != inbound.endpoint.account:
         return False
-    if inbound.endpoint.account.platform != "onebot-v11":
-        if not neutral:
-            return False
-    elif not neutral and context.event is None:
+    if not neutral:
         return False
     if not isinstance(required, frozenset) or not required <= _FEATURE_NAMES:
         return False

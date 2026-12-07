@@ -22,7 +22,7 @@ class PlatformTurnContinuityTests(unittest.TestCase):
         self.ledger, self.journal = MessageLedger(database), TurnJournal(database)
         self.addCleanup(self.ledger.close)
         self.addCleanup(self.journal.close)
-        self.scope = ConversationScope("onebot-v11", "group", "123")
+        self.scope = ConversationScope("TEST_PLATFORM", "group", "TEST_HISTORY")
         self.app = SimpleNamespace(message_ledger=self.ledger, turn_journal=self.journal,
             settings=SimpleNamespace(turn_expand_max_chars=3000))
         self.own, self.other = self.inbound("APP_A"), self.inbound("APP_B")

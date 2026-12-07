@@ -96,9 +96,6 @@ def create_router(context: AdminRouteContext) -> APIRouter:
                 {
                     "task_id": item.task_id,
                     "conversation_id": item.conversation_id,
-                    "group_id": item.group_id,
-                    "user_id": item.user_id,
-                    "message_id": item.message_id,
                     "summary": item.summary,
                     "elapsed_seconds": item.elapsed_seconds,
                 }

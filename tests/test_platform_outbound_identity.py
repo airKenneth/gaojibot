@@ -95,7 +95,7 @@ class BotAuthorLedgerTests(unittest.TestCase):
         self.assertNotEqual(*members)
 
     def test_shared_canonical_history_keeps_outbound_author_reply_and_dedup_account_qualified(self):
-        history = ConversationScope("onebot-v11", "group", "123")
+        history = ConversationScope("TEST_PLATFORM", "group", "TEST_HISTORY")
         sent = []
         for account in (self.account, replace(self.account, app_id="TEST_APP_B"),
                         replace(self.account, environment="sandbox")):

@@ -7,7 +7,7 @@ import sys
 import unittest
 
 import httpx
-# This pure module can be tested without booting the entire NoneBot application.
+# This pure module can be tested without booting the application.
 _spec = importlib.util.spec_from_file_location("gaoji_test_semantic_recall", Path(__file__).parents[1] / "src/plugins/ai_chat/semantic_recall.py")
 _module = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = _module
@@ -68,7 +68,7 @@ class SemanticRecallTests(unittest.TestCase):
             count = await self.service.index(
                 [
                     SemanticDocument(
-                        scope_key="onebot-v11:group:1",
+                        scope_key="TEST_SCOPE:group:TEST_GROUP",
                         source_type="message",
                         source_handle="msg#1",
                         content="Arch Linux package manager",
@@ -77,7 +77,7 @@ class SemanticRecallTests(unittest.TestCase):
                 ]
             )
             hits = await self.service.search(
-                ["onebot-v11:group:1"],
+                ["TEST_SCOPE:group:TEST_GROUP"],
                 "pacman",
             )
             return count, hits

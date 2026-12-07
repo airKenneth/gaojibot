@@ -8,40 +8,14 @@ from .platform_types import ActorKey, EndpointKey, InboundMessage
 
 
 @dataclass(frozen=True)
-class LegacyTaskIdentity:
-    """Explicit OneBot metadata supplied by its adapter, never inferred from openid."""
-
-    user_id: int
-    group_id: int | None
-    message_id: int
-
-    def __post_init__(self) -> None:
-        if (
-            type(self.user_id) is not int
-            or type(self.message_id) is not int
-            or (self.group_id is not None and type(self.group_id) is not int)
-        ):
-            raise ValueError("Legacy task identity requires integer OneBot IDs")
-
-
-@dataclass(frozen=True)
 class RunningTaskInfo:
     task_id: str
     conversation_id: str
-    user_id: int | None
-    group_id: int | None
-    message_id: int | None
     summary: str
     started_at: float
     endpoint: EndpointKey | None = field(default=None, repr=False)
     actor: ActorKey | None = field(default=None, repr=False)
     native_message_id: str | None = field(default=None, repr=False)
-    legacy_identity: LegacyTaskIdentity | None = field(default=None, repr=False)
-
-    @property
-    def legacy_visible(self) -> bool:
-        return self.endpoint is None or self.legacy_identity is not None
-
     @property
     def elapsed_seconds(self) -> int:
         return max(int(time.time() - self.started_at), 0)
@@ -59,36 +33,12 @@ class RunningTaskRegistry:
         conversation_id: str,
         inbound: InboundMessage,
         summary: str,
-        legacy_identity: LegacyTaskIdentity | None = None,
     ) -> RunningTaskInfo:
-        """Register a real endpoint/actor independently of its history mapping.
-
-        Numeric compatibility metadata is accepted only for OneBot and must
-        exactly describe this inbound message. Other platforms leave the old
-        fields empty; a database principal is never substituted for a QQ ID.
-        """
+        """Register a real endpoint/actor independently of its history mapping."""
         if not isinstance(inbound, InboundMessage):
             raise TypeError("Structured task registration requires InboundMessage")
         if not inbound.actor.matches_endpoint(inbound.endpoint):
             raise ValueError("Task actor does not belong to the endpoint")
-        if legacy_identity is not None:
-            if not isinstance(legacy_identity, LegacyTaskIdentity):
-                raise TypeError("Invalid legacy task identity")
-            if inbound.endpoint.account.platform != "onebot-v11":
-                raise ValueError("Legacy task identity is only valid for OneBot")
-            native_target = (
-                legacy_identity.group_id
-                if inbound.endpoint.kind == "group"
-                else legacy_identity.user_id
-            )
-            if (
-                (inbound.endpoint.kind == "group" and legacy_identity.group_id is None)
-                or (inbound.endpoint.kind == "private" and legacy_identity.group_id is not None)
-                or inbound.endpoint.native_conversation_id != str(native_target)
-                or inbound.actor.native_user_id != str(legacy_identity.user_id)
-                or inbound.native_message_id != str(legacy_identity.message_id)
-            ):
-                raise ValueError("Legacy identity does not match the inbound message")
         task = asyncio.current_task()
         if task is None:
             raise RuntimeError("No current asyncio task to register.")
@@ -97,15 +47,11 @@ class RunningTaskRegistry:
         info = RunningTaskInfo(
             task_id=task_id,
             conversation_id=conversation_id,
-            user_id=legacy_identity.user_id if legacy_identity else None,
-            group_id=legacy_identity.group_id if legacy_identity else None,
-            message_id=legacy_identity.message_id if legacy_identity else None,
             summary=" ".join(summary.split())[:80],
             started_at=time.time(),
             endpoint=inbound.endpoint,
             actor=inbound.actor,
             native_message_id=inbound.native_message_id,
-            legacy_identity=legacy_identity,
         )
         self._tasks[task_id] = (info, task)
         self._feedback[task_id] = []

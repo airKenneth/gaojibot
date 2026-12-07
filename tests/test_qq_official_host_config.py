@@ -47,6 +47,6 @@ class HostConfigTests(unittest.TestCase):
         self.assertIsNone(config.proactive)
 
     def test_legacy_proofs_and_migration_settings_are_ignored(self):
-        raw=self.raw|dict(onebot_accounts=None,deadlines='obsolete',
+        raw=self.raw|dict(deadlines='obsolete',
             files={'private_directory':'/tmp/TEST_FILES','native_routes':'obsolete','download':'obsolete'})
         self.assertEqual(HostConfiguration.parse(json.dumps(raw)).files,{'private_directory':Path('/tmp/TEST_FILES')})

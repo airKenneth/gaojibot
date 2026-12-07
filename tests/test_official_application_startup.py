@@ -1,4 +1,4 @@
-"""Official application startup: no OneBot SDK, explicit lifespan and workers."""
+"""Official application startup: no legacy SDK, explicit lifespan and workers."""
 import asyncio
 import json
 import os
@@ -43,7 +43,7 @@ assert not any(n=='nonebot' or n.startswith('nonebot.') for n in sys.modules)
 
     def test_old_configuration_fields_are_ignored(self):
         from src.plugins.ai_chat.platform_types import AccountKey
-        raw={'version':1,'account':AccountKey('qq-official','TEST_APP','production').key,'onebot_accounts':[],
+        raw={'version':1,'account':AccountKey('qq-official','TEST_APP','production').key,
              'native_background':{'schedules':{'enabled':True},'proactive':{'enabled':False}}}
         config=HostConfiguration.parse(json.dumps(raw))
         self.assertEqual(config.account.app_id,'TEST_APP')

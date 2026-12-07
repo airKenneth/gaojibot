@@ -23,7 +23,7 @@ class DeliveryStoreTests(unittest.TestCase):
             postgres_for_test(self), max_attempts=3, lease_seconds=30
         )
         self.addCleanup(self.store.close)
-        self.scope = ConversationScope("onebot-v11", "group", "100")
+        self.scope = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
         self.body = MessageBody((TextNode(0, "hello"),))
 
     def enqueue(self, key: str = "turn:1:chunk:0"):

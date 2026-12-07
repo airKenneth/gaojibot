@@ -156,7 +156,7 @@ class ReplyParagraphTests(unittest.TestCase):
         with self.assertRaisesRegex(RenderError, "invalid_render_options"):
             render_plan(body("第一段"), ENDPOINT, paragraphs=1)
 
-    def test_import_and_plan_do_not_load_onebot_or_nonebot(self):
+    def test_import_and_plan_do_not_load_legacy_sdk(self):
         code = '''import sys
 class NoSDK:
     def find_spec(self, name, *args):

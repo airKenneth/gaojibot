@@ -18,7 +18,7 @@ from src.plugins.ai_chat.config import Settings, settings
 from src.plugins.ai_chat.application_construction import build_owned_context
 from src.plugins.ai_chat.model_catalog import ModelCatalog
 
-MODE = {'AI_ONEBOT_ENABLED':'false', 'AI_QQ_OFFICIAL_ENABLED':'true'}
+MODE = {'AI_QQ_OFFICIAL_ENABLED':'true'}
 
 class ConfigurationTests(unittest.TestCase):
     def test_explicit_application_environment_is_used_by_shared_settings(self):

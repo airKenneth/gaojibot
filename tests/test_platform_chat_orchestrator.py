@@ -49,7 +49,7 @@ class PlatformChatOrchestratorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(user_text, "问题")
             active = self.tasks.list_for_endpoint(message.endpoint, message.actor)
             self.assertEqual(len(active), 1)
-            self.assertIsNone(active[0].user_id)
+            self.assertEqual(active[0].endpoint, message.endpoint)
             self.assertEqual(active[0].native_message_id, "TEST_MESSAGE")
             self.assertNotIn("event", kwargs)
             return "测试回复"
@@ -63,7 +63,7 @@ class PlatformChatOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.tasks.list_all(), [])
 
     async def test_history_route_does_not_change_actual_endpoint_or_actor(self):
-        canonical = ConversationScope("onebot-v11", "group", "900001")
+        canonical = ConversationScope("test-platform", "group", "TEST_GROUP")
         message = replace(self.message, canonical_scope=canonical)
         await self.orchestrator.run(message, self.platform, "问题")
         self.ports.endpoint_enabled.assert_called_once_with(message.endpoint)

@@ -1,4 +1,4 @@
-"""Console authentication without implicit OneBot identity or approval transport."""
+"""Console authentication without implicit chat identity or approval transport."""
 from __future__ import annotations
 import os
 from src.bot_security.store import SecurityError, SecurityStore

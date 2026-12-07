@@ -1,4 +1,4 @@
-"""Presentation constants shared by the OneBot services."""
+"""Shared presentation constants."""
 
 import re
 from zoneinfo import ZoneInfo

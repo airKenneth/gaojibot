@@ -158,7 +158,7 @@ class LegacySnapshotTests(HistoricalImport, unittest.TestCase):
                 """
             )
             connection.execute(
-                "INSERT INTO conversations VALUES (1, 'scope', 'onebot-v11', "
+                "INSERT INTO conversations VALUES (1, 'scope', 'TEST_PLATFORM', "
                 "'group', '42', 10, 11)"
             )
             connection.commit()

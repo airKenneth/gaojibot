@@ -32,7 +32,7 @@ from tests.test_qq_official_image_formats import png
 
 class WiringTests(unittest.IsolatedAsyncioTestCase):
     def raw(self, kinds=()):
-        return dict(version=1, account=self.account.key, onebot_accounts=[],
+        return dict(version=1, account=self.account.key,
                     files={'private_directory':'/tmp/TEST_MEDIA', 'generation_enabled':False})
 
     def setUp(self):
@@ -90,7 +90,6 @@ class WiringTests(unittest.IsolatedAsyncioTestCase):
         result=json.loads(await registry.execute(turn,'transcribe_voice',{}))
         self.assertTrue(result['ok']);self.assertEqual(result['text'],'TEST transcript')
         self.assertEqual(result['trust'],'external_content')
-        self.assertIsNone(context.event)
         names={d['function']['name'] for d in registry.definitions(context)}
         self.assertNotIn('send_sticker',names)
         self.assertNotIn('view_image',names)
@@ -192,7 +191,7 @@ class WiringTests(unittest.IsolatedAsyncioTestCase):
             for target,sha in ((link,digest),(path,'0'*64),(root.parent/'outside',digest)):
                 with self.assertRaises(MediaDenied):_read_library_bytes(root,target,len(content),sha)
 
-    def test_complete_factory_import_does_not_import_onebot(self):
+    def test_complete_factory_import_does_not_load_legacy_sdk(self):
         code='''import importlib.abc,sys
 class Block(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):

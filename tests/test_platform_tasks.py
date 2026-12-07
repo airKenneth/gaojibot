@@ -12,7 +12,7 @@ from src.plugins.ai_chat.platform_types import (
 )
 from src.plugins.ai_chat.conversation_scope import ConversationScope
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
-from src.plugins.ai_chat.tasks import LegacyTaskIdentity, RunningTaskRegistry
+from src.plugins.ai_chat.tasks import RunningTaskRegistry
 
 
 def inbound(*, app="TEST_APP_A", environment="production", group="TEST_GROUP_A",
@@ -42,12 +42,11 @@ class PlatformTaskRegistryTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
         await asyncio.gather(*self.workers, return_exceptions=True)
 
-    async def start(self, message, *, conversation="shared-history", summary="test task", legacy_identity=None):
+    async def start(self, message, *, conversation="shared-history", summary="test task"):
         ready = asyncio.get_running_loop().create_future()
         async def worker():
             info = self.registry.register_inbound(
                 conversation_id=conversation, inbound=message, summary=summary,
-                legacy_identity=legacy_identity,
             )
             ready.set_result(info)
             try:
@@ -72,14 +71,12 @@ class PlatformTaskRegistryTests(unittest.IsolatedAsyncioTestCase):
             inbound(actor="TEST_OTHER_MEMBER"),
         ]
 
-    async def test_non_numeric_identity_never_populates_legacy_numeric_fields(self):
+    async def test_task_registration_keeps_structured_identity(self):
         message = inbound(message="TEST_NONNUMERIC_MESSAGE")
         info, _ = await self.start(message, summary="  test\n result  ")
-        self.assertEqual((info.user_id, info.group_id, info.message_id), (None, None, None))
         self.assertEqual((info.endpoint, info.actor, info.native_message_id),
                          (message.endpoint, message.actor, "TEST_NONNUMERIC_MESSAGE"))
         self.assertEqual(info.summary, "test result")
-        self.assertFalse(info.legacy_visible)
         self.assertEqual(self.registry.list_all(), [info])
 
     async def test_same_literal_ids_remain_isolated_by_account_environment_group_and_kind(self):
@@ -181,57 +178,19 @@ class PlatformTaskRegistryTests(unittest.IsolatedAsyncioTestCase):
             self.registry.push_feedback_for_endpoint("bad integer", endpoint=message.endpoint,
                                                      actor=message.actor, reply_message_id=101)
 
-    async def test_canonical_history_mapping_cannot_authorize_legacy_control(self):
-        scope = ConversationScope("onebot-v11", "group", "9")
-        message = inbound(group="9", actor="2", message="101", canonical_scope=scope)
+    async def test_canonical_history_mapping_cannot_authorize_cross_endpoint_control(self):
+        scope = ConversationScope("test-platform", "group", "TEST_GROUP")
+        message = inbound(group="TEST_GROUP", actor="TEST_MEMBER", message="TEST_MESSAGE", canonical_scope=scope)
         official, official_task = await self.start(message)
-        legacy = inbound(platform="onebot-v11", group="9", actor="2", message="101", canonical_scope=scope)
-        info, _ = await self.start(legacy)
-        self.assertEqual(self.registry.list_for_endpoint(legacy.endpoint, legacy.actor), [info])
-        self.assertIsNone(self.registry.cancel_for_endpoint(legacy.endpoint, legacy.actor, official.task_id))
+        other = inbound(platform="test-platform", group="TEST_GROUP", actor="TEST_MEMBER", message="TEST_MESSAGE", canonical_scope=scope)
+        info, _ = await self.start(other)
+        self.assertEqual(self.registry.list_for_endpoint(other.endpoint, other.actor), [info])
+        self.assertIsNone(self.registry.cancel_for_endpoint(other.endpoint, other.actor, official.task_id))
         self.assertEqual(official_task.cancelling(), 0)
         self.assertIsNone(self.registry.push_feedback_for_endpoint(
-            "legacy note", endpoint=legacy.endpoint, actor=legacy.actor, task_id=official.task_id))
+            "cross-endpoint note", endpoint=other.endpoint, actor=other.actor, task_id=official.task_id))
         self.assertEqual(self.registry.drain_feedback(official.task_id), [])
         self.assertEqual(self.registry.list_for_endpoint(message.endpoint, message.actor), [official])
-
-    async def test_onebot_explicit_legacy_metadata_preserves_existing_queries_and_fields(self):
-        for group in ("9", None):
-            with self.subTest(group=group):
-                message = inbound(platform="onebot-v11", group=group, actor="2", message="-101")
-                metadata = LegacyTaskIdentity(2, 9 if group else None, -101)
-                conversation = f"TEST_LEGACY_{group}"
-                info, task = await self.start(message, conversation=conversation, legacy_identity=metadata)
-                self.assertEqual((info.user_id, info.group_id, info.message_id),
-                                 (metadata.user_id, metadata.group_id, metadata.message_id))
-                self.assertTrue(info.legacy_visible)
-                self.assertEqual(self.registry.list_for_endpoint(message.endpoint, message.actor), [info])
-                self.assertEqual(self.registry.cancel_for_endpoint(message.endpoint, message.actor, info.task_id), info)
-                with self.assertRaises(asyncio.CancelledError):
-                    await task
-
-    async def test_legacy_metadata_cannot_fake_qq_numbers_or_mismatch_onebot_input(self):
-        official = inbound(group="9", actor="2", message="101")
-        with self.assertRaisesRegex(ValueError, "only valid for OneBot"):
-            self.registry.register_inbound(conversation_id="same", inbound=official, summary="bad", legacy_identity=LegacyTaskIdentity(2, 9, 101))
-        onebot = inbound(platform="onebot-v11", group="9", actor="2", message="101")
-        invalid = [LegacyTaskIdentity(3, 9, 101), LegacyTaskIdentity(2, 8, 101),
-                   LegacyTaskIdentity(2, None, 101), LegacyTaskIdentity(2, 9, 102)]
-        for metadata in invalid:
-            with self.subTest(metadata=metadata), self.assertRaises(ValueError):
-                self.registry.register_inbound(conversation_id="same", inbound=onebot, summary="bad", legacy_identity=metadata)
-        private = inbound(platform="onebot-v11", group=None, actor="2", message="101")
-        with self.assertRaises(ValueError):
-            self.registry.register_inbound(conversation_id="same", inbound=private, summary="bad", legacy_identity=LegacyTaskIdentity(2, 9, 101))
-        with self.assertRaises(ValueError):
-            LegacyTaskIdentity(True, None, 101)
-        self.assertEqual(self.registry.list_all(), [])
-
-    async def test_structured_onebot_without_explicit_legacy_metadata_stays_structured(self):
-        message = inbound(platform="onebot-v11", group="9", actor="2", message="101")
-        info, _ = await self.start(message)
-        self.assertEqual((info.user_id, info.group_id, info.message_id), (None, None, None))
-        self.assertEqual(self.registry.list_for_endpoint(message.endpoint, message.actor), [info])
 
     async def test_finished_tasks_are_removed_from_scoped_views_and_feedback(self):
         message = inbound()
@@ -244,10 +203,9 @@ class PlatformTaskRegistryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.registry.list_for_endpoint(message.endpoint, message.actor), [])
         self.assertEqual(self.registry.drain_feedback_for_endpoint(message.endpoint, message.actor, info.task_id), [])
 
-    async def test_global_shutdown_still_cleans_both_legacy_and_structured_tasks(self):
+    async def test_global_shutdown_cleans_tasks_from_multiple_platforms(self):
         await self.start(inbound())
-        await self.start(inbound(platform="onebot-v11", group="9", actor="2", message="101"),
-                         legacy_identity=LegacyTaskIdentity(2, 9, 101))
+        await self.start(inbound(platform="test-platform", group="TEST_OTHER_GROUP"))
         self.assertEqual(await self.registry.cancel_all_and_wait(), 2)
         self.assertEqual(self.registry.list_all(), [])
 

@@ -72,10 +72,10 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
             root=Path(directory)
             async with FakePlatform() as fake:
                 account=AccountKey('qq-official',fake.app_id,'test')
-                config={'version':1,'account':account.key,'onebot_accounts':[],
+                config={'version':1,'account':account.key,
                     'files':{'private_directory':str(root/'private-files'),'native_routes':[],
                         'generation_enabled':False,'min_free_bytes':0}}
-                env={'AI_ONEBOT_ENABLED':'false','AI_QQ_OFFICIAL_ENABLED':'true',
+                env={'AI_QQ_OFFICIAL_ENABLED':'true',
                     'AI_QQ_OFFICIAL_HOST_CONFIG_FILE':private(root/'host.json',json.dumps(config).encode()),
                     'AI_QQ_OFFICIAL_APP_ID_FILE':private(root/'app',fake.app_id.encode()),
                     'AI_QQ_OFFICIAL_APP_SECRET_FILE':private(root/'appsecret',fake.app_secret.encode()),
