@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 from src.plugins.ai_chat.llm_gateway import LLMEmptyResponseError, LLMGateway
 from src.plugins.ai_chat.model_catalog import ModelCatalog, ModelProfile
+from tests.tool_loop_fixture import loop_inputs
 
 agent = importlib.import_module("src.plugins.ai_chat.agent_loop")
 
@@ -93,7 +94,10 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
         execute = AsyncMock(return_value="2026-09-03")
         tools = [{"type":"function", "function":{"name":"history", "description":"TEST read history", "parameters":{"type":"object", "properties":{}}}}]
         with runtime:
-            answer = await agent.run_tool_loop("time", tools, execute, system_prompt="TEST", profile=self.qwen)
+            answer = await agent.run_tool_loop(**loop_inputs(
+                user_text="time", tools=tools, execute_tool=execute,
+                system_prompt="TEST", profile=self.qwen,
+            ))
         self.assertEqual(answer, "done")
         execute.assert_awaited_once()
         self.assertEqual(provider.calls[-1][1]["tool_choice"], "none")

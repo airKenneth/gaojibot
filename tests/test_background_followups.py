@@ -56,12 +56,12 @@ class BackgroundFollowupTests(unittest.IsolatedAsyncioTestCase):
     async def ask(self, text, *tool_calls):
         results = []
 
-        async def llm(user_text, tools, execute_tool, **kwargs):
-            self.assertEqual(user_text, text)
-            self.prompts.append(kwargs)
-            self.assertIn('agent_status', {tool['function']['name'] for tool in tools})
+        async def llm(prompt, toolset, *, model, **_kwargs):
+            self.assertEqual(prompt.user_text, text)
+            self.prompts.append(prompt)
+            self.assertIn('agent_status', {tool['function']['name'] for tool in toolset.definitions})
             for name, arguments in tool_calls:
-                results.append(json.loads(await execute_tool(name, arguments)))
+                results.append(json.loads(await toolset.execute(name, arguments)))
             return 'TEST feedback'
 
         chat = PlatformChatService(self.app, scope_enabled=lambda _: True, llm=llm)
@@ -95,11 +95,11 @@ class BackgroundFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(job, rejected['error'])
         self.assertEqual(status['jobs'][0]['last_tool'], 'shell')
         self.assertEqual(status['jobs'][0]['elapsed_seconds'], 7)
-        snapshot = self.prompts[-1]['tool_context']
+        snapshot = self.prompts[-1].tool_context
         for text in (job, 'TEST web page', 'running', 'shell'):
             self.assertIn(text, snapshot)
-        self.assertNotIn(job, self.prompts[-1]['system_prompt'])
-        self.assertEqual(self.prompts[0]['system_prompt'], self.prompts[-1]['system_prompt'])
+        self.assertNotIn(job, self.prompts[-1].system_prompt)
+        self.assertEqual(self.prompts[0].system_prompt, self.prompts[-1].system_prompt)
         _, steered = await self.ask('再加一个按钮', ('agent_status', {'job': job}),
             ('agent_steer', {'job': job, 'message': 'TEST add button'}))
         self.assertTrue(steered['steered'])

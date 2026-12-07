@@ -16,6 +16,7 @@ from src.plugins.ai_chat.tool_images import ToolImage
 from src.plugins.ai_chat.vision_worker import VisionJobError, VisionWorker
 from tests import test_image_selection as selection
 from tests.test_qq_official_image_formats import png
+from tests.tool_loop_fixture import loop_inputs
 
 
 class ImageInputTests(unittest.IsolatedAsyncioTestCase):
@@ -94,8 +95,10 @@ class ImageInputTests(unittest.IsolatedAsyncioTestCase):
                                api_key_required=False, capabilities=ModelCapabilities(vision=True, tools=False))
         image = ToolImage('TEST image', 'data:image/png;base64,TEST')
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=complete):
-            await run_tool_loop('TEST', [], None, profile=profile,
-                                         system_prompt='TEST system', input_images=(image,))
+            await run_tool_loop(**loop_inputs(
+                user_text='TEST', tools=[], execute_tool=None, profile=profile,
+                system_prompt='TEST system', input_images=(image,),
+            ))
         self.assertIn(image.data_url, str(calls[0]['messages'][-1]))
 
     async def test_download_limit_and_decoder_timeout_are_explicit(self):

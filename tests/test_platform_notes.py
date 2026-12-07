@@ -74,5 +74,5 @@ class BackgroundNotesTests(unittest.IsolatedAsyncioTestCase):
             service.restore = lambda _: source
             service.calls = calls
             await background_delivery._present(service, row, question='TEST question')
-        self.assertEqual(llm.await_args.kwargs['system_prompt'].encode(),
+        self.assertEqual(llm.await_args.args[0].system_prompt.encode(),
             (FIXTURES / 'system_prompt.txt').read_bytes())

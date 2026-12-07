@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 
 from src.plugins.ai_chat.agent_loop import run_tool_loop
+from tests.tool_loop_fixture import loop_inputs
 from src.plugins.ai_chat.tool_policy import (
     TOOL_POLICIES,
     ToolPolicy,
@@ -74,9 +75,10 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
             "src.plugins.ai_chat.agent_loop._create_completion",
             new=AsyncMock(side_effect=[_tool_response("history", {}, "TEST_CALL"), _final()]),
         ) as model:
-            answer = await run_tool_loop(
-                "TEST_QUERY", [_tool("history")], execute, system_prompt="TEST", event_sink=sink,
-            )
+            answer = await run_tool_loop(**loop_inputs(
+                user_text="TEST_QUERY", tools=[_tool("history")], execute_tool=execute,
+                system_prompt="TEST", event_sink=sink,
+            ))
 
         self.assertEqual(answer, "完成。")
         execute.assert_awaited_once_with("history", {})
@@ -92,7 +94,9 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
                     _tool_response(name, {}, "TEST_FIRST"),
                     _tool_response(name, {}, "TEST_SECOND"), _final(),
                 ])):
-                    answer = await run_tool_loop("TEST_QUERY", [_tool(name)], execute, system_prompt="TEST")
+                    answer = await run_tool_loop(**loop_inputs(
+                        user_text="TEST_QUERY", tools=[_tool(name)], execute_tool=execute, system_prompt="TEST",
+                    ))
                 self.assertEqual(answer, "完成。")
                 self.assertEqual(execute.await_count, count)
 
@@ -104,9 +108,10 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
         with patch("src.plugins.ai_chat.agent_loop._create_completion", new=AsyncMock(side_effect=[
             _tool_response("TEST_UNKNOWN_TOOL", {}, "TEST_CALL"), _final(),
         ])):
-            answer = await run_tool_loop(
-                "TEST_QUERY", [_tool("history")], execute, system_prompt="TEST", event_sink=sink,
-            )
+            answer = await run_tool_loop(**loop_inputs(
+                user_text="TEST_QUERY", tools=[_tool("history")], execute_tool=execute,
+                system_prompt="TEST", event_sink=sink,
+            ))
         self.assertEqual(answer, "完成。")
         execute.assert_not_awaited()
         self.assertEqual(events[0].kind, "tool_rejected")
@@ -127,14 +132,14 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
         with patch("src.plugins.ai_chat.agent_loop._create_completion", new=model):
-            await run_tool_loop(
-                "处理任务",
-                [_tool("say", {"text": {"type": "string"}}, ["text"])],
-                execute,
+            await run_tool_loop(**loop_inputs(
+                user_text="处理任务",
+                tools=[_tool("say", {"text": {"type": "string"}}, ["text"])],
+                execute_tool=execute,
                 system_prompt="TEST",
                 event_sink=sink,
                 max_tool_rounds=4,
-            )
+            ))
 
         execute.assert_awaited_once()
         rejected = [event for event in events if event.kind == "tool_rejected"]
@@ -176,9 +181,9 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
                 ]
             ),
         ):
-            answer = await run_tool_loop(
-                "运行命令",
-                [
+            answer = await run_tool_loop(**loop_inputs(
+                user_text="运行命令",
+                tools=[
                     _tool(
                         "sandbox_exec",
                         {
@@ -188,11 +193,11 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
                         ["sandbox_id", "command"],
                     )
                 ],
-                execute,
+                execute_tool=execute,
                 system_prompt="TEST",
                 compensate_tool=compensator,
                 event_sink=sink,
-            )
+            ))
 
         self.assertEqual(answer, "命令超时。")
         execute.assert_awaited_once()
@@ -228,9 +233,9 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
                 ]
             ),
         ):
-            await run_tool_loop(
-                "后台构建",
-                [
+            await run_tool_loop(**loop_inputs(
+                user_text="后台构建",
+                tools=[
                     _tool(
                         "sandbox_exec",
                         {
@@ -241,11 +246,11 @@ class AgentKernelTests(unittest.IsolatedAsyncioTestCase):
                         ["sandbox_id", "command"],
                     )
                 ],
-                execute,
+                execute_tool=execute,
                 system_prompt="TEST",
                 handoff_tool=handoff,
                 event_sink=sink,
-            )
+            ))
 
         execute.assert_not_awaited()
         handoff.assert_awaited_once()

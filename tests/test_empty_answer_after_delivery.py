@@ -112,8 +112,8 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        async def llm(user_text, tools, execute_tool, **_kwargs) -> str:
-            res = json.loads(await execute_tool("reply_with_voice", {"text": "你好"}))
+        async def llm(prompt, toolset, *, model, **_kwargs) -> str:
+            res = json.loads(await toolset.execute("reply_with_voice", {"text": "你好"}))
             self.assertTrue(res["ok"])
             return ""
 
@@ -149,8 +149,8 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             reply_with_voice=AsyncMock(side_effect=MediaDenied("voice_failed")),
         )
 
-        async def llm(user_text, tools, execute_tool, **_kwargs) -> str:
-            res = json.loads(await execute_tool("reply_with_voice", {"text": "你好"}))
+        async def llm(prompt, toolset, *, model, **_kwargs) -> str:
+            res = json.loads(await toolset.execute("reply_with_voice", {"text": "你好"}))
             self.assertFalse(res["ok"])
             return ""
 
@@ -176,8 +176,8 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             async def say(self, text):
                 return {"ok": True, "status": "enqueued"}
 
-        async def llm_say(_user_text, _tools, execute_tool, **_kwargs) -> str:
-            res = json.loads(await execute_tool("say", {"text": "正在发"}))
+        async def llm_say(prompt, toolset, *, model, **_kwargs) -> str:
+            res = json.loads(await toolset.execute("say", {"text": "正在发"}))
             self.assertTrue(res["ok"])
             return ""
 
@@ -211,8 +211,8 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             mark_sent=Mock(),
         )
 
-        async def llm(_user_text, _tools, execute_tool, **_kwargs) -> str:
-            res = json.loads(await execute_tool("send_sticker", {"query": "笑死"}))
+        async def llm(prompt, toolset, *, model, **_kwargs) -> str:
+            res = json.loads(await toolset.execute("send_sticker", {"query": "笑死"}))
             self.assertTrue(res["ok"])
             return ""
 
@@ -251,8 +251,8 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             finish=lambda answer: f"{answer}\n\n待发送的转发摘要",
         )
 
-        async def llm(_user_text, _tools, execute_tool, **_kwargs):
-            await execute_tool("say", {"text": "正在处理"})
+        async def llm(prompt, toolset, *, model, **_kwargs):
+            await toolset.execute("say", {"text": "正在处理"})
             return ""
 
         reply = await self._service(llm=llm, media_session=media_session).ask(
@@ -271,8 +271,8 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             input_images=AsyncMock(return_value=((), '')), current=AsyncMock(), finish=lambda answer: answer,
             forward=AsyncMock(return_value={'state': 'stored', 'artifact_id': 'art-forward'}),
         )
-        async def llm(_user_text, _tools, execute_tool, **_kwargs):
-            result = json.loads(await execute_tool('send_forward_summary', {}))
+        async def llm(prompt, toolset, *, model, **_kwargs):
+            result = json.loads(await toolset.execute('send_forward_summary', {}))
             self.assertTrue(result['ok'])
             return ''
         service = self._service(llm=llm, media_session=media,
@@ -305,8 +305,8 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             input_images=AsyncMock(return_value=((), '')), current=AsyncMock(), forward=forward,
             finish=lambda answer: '\n\n'.join([answer, *pending]),
         )
-        async def llm(_user_text, _tools, execute_tool, **_kwargs):
-            self.assertTrue(json.loads(await execute_tool('send_forward_summary', {}))['ok'])
+        async def llm(prompt, toolset, *, model, **_kwargs):
+            self.assertTrue(json.loads(await toolset.execute('send_forward_summary', {}))['ok'])
             return ''
         service = self._service(llm=llm, media_session=media,
             registry_factory=lambda ctx: media_registry(neutral_registry_for(ctx), ctx))
@@ -345,8 +345,8 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 close=AsyncMock(),
             )
 
-        async def llm_file(_user_text, _tools, execute_tool, **_kwargs) -> str:
-            res = json.loads(await execute_tool("send_file_from_sandbox", {"path": "out.png"}))
+        async def llm_file(prompt, toolset, *, model, **_kwargs) -> str:
+            res = json.loads(await toolset.execute("send_file_from_sandbox", {"path": "out.png"}))
             self.assertTrue(res["ok"])
             return ""
 
@@ -386,8 +386,8 @@ class MustReplyTests(unittest.IsolatedAsyncioTestCase):
     async def _ask(self, answers, *, inbound=None, text="你现在代码规模多少行"):
         calls = []
 
-        async def llm(user_text, tools, execute_tool, **_kwargs):
-            calls.append((user_text, len(tools)))
+        async def llm(prompt, toolset, *, model, **_kwargs):
+            calls.append((prompt.user_text, len(toolset.definitions)))
             return answers[len(calls) - 1]
 
         reply = await self._service(llm=llm).ask(

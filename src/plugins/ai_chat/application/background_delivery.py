@@ -4,7 +4,7 @@ from contextlib import nullcontext
 import hashlib
 from types import SimpleNamespace
 
-from ..agent_loop import AgentTrace, run_tool_loop
+from ..agent_loop import AgentPrompt, AgentTrace, ModelRun, ToolSet, run_tool_loop
 from .turn_context import turn_window
 from ..background_tools import BackgroundPlatform
 from ..background_reports import report_notice
@@ -64,10 +64,17 @@ async def _present(service, row, *, question=None):
             '只有需要用户补充时才向用户提问，提醒用户可以直接告诉你补充要求。')
         with scoped(app,inbound.endpoint,'background_agent',inbound.actor,background_job_id=row['job_id'],
                 current=lambda:service.calls(current)):
-            answer = await run_tool_loop(prompt, tools, execute, profile=profile, trace=trace,
-                group_context=history, memory_context=memory, system_prompt=system_prompt(app.settings.system_prompt, examples=app.settings.style_examples, notes=service.notes),
-                tool_catalog=ToolCatalog(tools, ignore_unknown_fields=True),
-                max_tool_rounds=24, max_total_calls=80, max_calls_per_round=24)
+            answer = await run_tool_loop(
+                AgentPrompt(
+                    user_text=prompt,
+                    system_prompt=system_prompt(app.settings.system_prompt, examples=app.settings.style_examples, notes=service.notes),
+                    group_context=history,
+                    memory_context=memory,
+                ),
+                ToolSet(tools, execute, ToolCatalog(tools, ignore_unknown_fields=True)),
+                model=ModelRun(profile=profile, trace=trace),
+                max_tool_rounds=24, max_total_calls=80, max_calls_per_round=24,
+            )
         if not answer or not answer.strip():
             if not turn.delivered:
                 raise ValueError('empty_background_answer')
@@ -158,22 +165,25 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
         )
         with scoped(app, endpoint, 'background_agent', requester):
             answer = await run_tool_loop(
-                prompt,
-                tools,
-                execute,
-                profile=profile,
-                trace=trace,
-                group_context=history,
-                memory_context=memory,
-                system_prompt=system_prompt(custom_persona or app.settings.system_prompt, examples=app.settings.style_examples, notes=service.notes),
-                tool_catalog=ToolCatalog(
-                    tools,
-                    ignore_unknown_fields=True,
-                    policies={
-                        name: replace(policy_for_tool(name), timeout_seconds=310)
-                        for name in ('send_file', 'send_file_from_sandbox', 'send_image', 'shell', 'run_code')
-                    },
+                AgentPrompt(
+                    user_text=prompt,
+                    system_prompt=system_prompt(custom_persona or app.settings.system_prompt, examples=app.settings.style_examples, notes=service.notes),
+                    group_context=history,
+                    memory_context=memory,
                 ),
+                ToolSet(
+                    tools,
+                    execute,
+                    ToolCatalog(
+                        tools,
+                        ignore_unknown_fields=True,
+                        policies={
+                            name: replace(policy_for_tool(name), timeout_seconds=310)
+                            for name in ('send_file', 'send_file_from_sandbox', 'send_image', 'shell', 'run_code')
+                        },
+                    ),
+                ),
+                model=ModelRun(profile=profile, trace=trace),
                 # Same budget as a foreground turn: a scheduled patrol ssh-es into several hosts.
                 max_tool_rounds=40,
                 max_total_calls=160,

@@ -130,6 +130,31 @@ class AgentTrace:
         }
 
 
+@dataclass(frozen=True)
+class AgentPrompt:
+    user_text: str
+    system_prompt: str
+    group_context: tuple[str, ...] | str = ()
+    memory_context: str = ""
+    current_user: str = ""
+    tool_context: str = ""
+    input_images: tuple[ToolImage, ...] = ()
+
+
+@dataclass(frozen=True)
+class ToolSet:
+    definitions: list[ToolDefinition]
+    execute: ToolExecutor
+    catalog: ToolCatalog | None = None
+
+
+@dataclass(frozen=True)
+class ModelRun:
+    model: str | None = None
+    profile: ModelProfile | str | None = None
+    trace: AgentTrace | None = None
+
+
 @dataclass
 class FinalStreamState:
     sent_prefix: str = ""
@@ -492,22 +517,14 @@ async def complete_json(
 
 
 async def run_tool_loop(
-    user_text: str,
-    tools: list[ToolDefinition],
-    execute_tool: ToolExecutor,
+    prompt: AgentPrompt,
+    toolset: ToolSet,
     *,
-    system_prompt: str,
-    group_context: tuple[str, ...] | str = (),
-    memory_context: str = "",
-    current_user: str = "",
+    model: ModelRun = ModelRun(),
     tool_choice: ToolChoice = "auto",
     max_tool_rounds: int | None = 3,
     max_calls_per_round: int | None = None,
     max_total_calls: int | None = None,
-    model: str | None = None,
-    profile: ModelProfile | str | None = None,
-    tool_context: str = "",
-    trace: AgentTrace | None = None,
     event_sink: LoopEventSink | None = None,
     feedback_provider: FeedbackProvider | None = None,
     final_text_sink: FinalTextSink | None = None,
@@ -518,8 +535,6 @@ async def run_tool_loop(
     after_tool_round: Callable[[], None] | None = None,
     tool_batch_sink: Callable[[tuple[str, ...]], None] | None = None,
     final_feedback: Callable[[str], str | None] | None = None,
-    tool_catalog: ToolCatalog | None = None,
-    input_images: tuple[ToolImage, ...] = (),
     checkpoint_state: dict[str, Any] | None = None,
     checkpoint_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     idempotency_key_prefix: str = "",
@@ -536,6 +551,21 @@ async def run_tool_loop(
     until its consumption is committed with the snapshot. Streaming may already
     have delivered text on crash.
     """
+    user_text = prompt.user_text
+    system_prompt = prompt.system_prompt
+    group_context = prompt.group_context
+    memory_context = prompt.memory_context
+    current_user = prompt.current_user
+    tool_context = prompt.tool_context
+    input_images = prompt.input_images
+    tools = toolset.definitions
+    execute_tool = toolset.execute
+    tool_catalog = toolset.catalog
+    model_run = model
+    model = model_run.model
+    profile = model_run.profile
+    trace = model_run.trace
+
     async def publish_transcript(items):
         if transcript_sink is not None:
             transcript_sink(deepcopy([item for item in items if item.get("role") != "system"]))

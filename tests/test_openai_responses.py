@@ -26,6 +26,7 @@ from src.plugins.ai_chat.llm_gateway import (
 )
 from src.plugins.ai_chat.model_budget import ModelCallBudget, model_budget_scope
 from src.plugins.ai_chat.model_catalog import ModelCapabilities, ModelCatalog, ModelProfile
+from tests.tool_loop_fixture import loop_inputs
 
 agent = importlib.import_module("src.plugins.ai_chat.agent_loop")
 TOOL = {"type": "function", "function": {
@@ -261,10 +262,10 @@ class ResponsesProviderTests(unittest.IsolatedAsyncioTestCase):
         with (patch.object(agent, "_runtime", return_value=(catalog, gateway)),
               patch.object(agent, "settings", replace(agent.settings, stream_enabled=True)),
               model_budget_scope(budget)):
-            answer = await agent.run_tool_loop(
-                "TEST time?", [TOOL], execute, system_prompt="TEST system", profile=selected,
-                trace=trace, final_text_sink=sink,
-            )
+            answer = await agent.run_tool_loop(**loop_inputs(
+                user_text="TEST time?", tools=[TOOL], execute_tool=execute,
+                system_prompt="TEST system", profile=selected, trace=trace, final_text_sink=sink,
+            ))
         self.assertEqual(answer, "TEST answer")
         sink.assert_not_awaited()
         execute.assert_awaited_once_with("history", {})

@@ -27,6 +27,7 @@ from src.plugins.ai_chat.model_catalog import ModelCapabilities, ModelCatalog
 from src.plugins.ai_chat.platform_types import AccountKey, EndpointKey
 from src.plugins.ai_chat.pi_engine import background_route
 from tests.test_job_gateway import free_port
+from tests.tool_loop_fixture import loop_inputs
 from tests.test_llm_gateway import profile
 
 AGY_PARTS = {"agy": {"model": "gemini-4-argon-high", "parts": ["TEST_NATIVE_PART"]}}
@@ -163,8 +164,10 @@ class AgySessionTests(unittest.IsolatedAsyncioTestCase):
                     endpoint = EndpointKey(self.account, kind, "TEST_CONVERSATION")
                     execute = AsyncMock(return_value="TEST_TOOL_RESULT")
                     with billing_scope(self.context(endpoint, 1)):
-                        await run_tool_loop("TEST_FIRST", [tool], execute,
-                                                      system_prompt="TEST_SYSTEM", profile=self.selected)
+                        await run_tool_loop(**loop_inputs(
+                            user_text="TEST_FIRST", tools=[tool], execute_tool=execute,
+                            system_prompt="TEST_SYSTEM", profile=self.selected,
+                        ))
                     execute.assert_awaited_once_with("history", {})
                     with billing_scope(self.context(endpoint, 2)):
                         await complete_text("TEST_SECOND", system_prompt="TEST_SYSTEM", profile=self.selected)

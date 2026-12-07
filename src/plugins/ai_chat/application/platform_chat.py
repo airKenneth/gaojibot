@@ -11,7 +11,7 @@ from src.bot_storage import DatabaseError
 from . import ChatFailure
 from .turn_context import BOT_DISPLAY_SUFFIX, record_loop_event, speaker, turn_window
 from ..execution_control import assert_job_owned
-from ..agent_loop import AgentTrace, run_tool_loop, ready_stream_prefix, request_sink
+from ..agent_loop import AgentPrompt, AgentTrace, ModelRun, ToolSet, run_tool_loop, ready_stream_prefix, request_sink
 from ..llm_gateway import LLMConfigError
 from ..ai_tools import WEB_SEARCH_TOOL_NAME, force_tool
 from ..conversation_keys import conversation_key
@@ -318,23 +318,33 @@ class PlatformChatService:
                     notes=self.notes,
                 )
                 answer = await self._call_model(
-                    inbound, platform, journal_turn_id, user_text, tools, execute_tool,
-                    current_user=speaker(inbound),
-                    group_context=group_context, memory_context=memory_context,
+                    inbound, platform, journal_turn_id,
+                    AgentPrompt(
+                        user_text=user_text,
+                        system_prompt=system,
+                        group_context=group_context,
+                        memory_context=memory_context,
+                        current_user=speaker(inbound),
+                        tool_context="\n\n".join(context_parts),
+                        input_images=input_images,
+                    ),
+                    ToolSet(
+                        tools,
+                        execute_tool,
+                        ToolCatalog(tools, ignore_unknown_fields=True, policies={
+                            'send_file_from_sandbox': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=310),
+                            'send_file': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=310),
+                            'send_image': replace(policy_for_tool('send_image'), timeout_seconds=310),
+                            'shell': replace(policy_for_tool('shell'), timeout_seconds=310),
+                            'run_code': replace(policy_for_tool('run_code'), timeout_seconds=310),
+                            'video': replace(policy_for_tool('video'), timeout_seconds=250),
+                            'generate_image': replace(policy_for_tool('generate_image'), timeout_seconds=150),
+                        }),
+                    ),
+                    model=ModelRun(profile=selected_profile, trace=turn_trace),
                     tool_choice=force_tool(WEB_SEARCH_TOOL_NAME) if force_search else "auto",
-                    profile=selected_profile, input_images=input_images,
-                    tool_catalog=ToolCatalog(tools, ignore_unknown_fields=True, policies={
-                        'send_file_from_sandbox': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=310),
-                        'send_file': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=310),
-                        'send_image': replace(policy_for_tool('send_image'), timeout_seconds=310),
-                        'shell': replace(policy_for_tool('shell'), timeout_seconds=310),
-                        'run_code': replace(policy_for_tool('run_code'), timeout_seconds=310),
-                        'video': replace(policy_for_tool('video'), timeout_seconds=250),
-                        'generate_image': replace(policy_for_tool('generate_image'), timeout_seconds=150),
-                    }),
                     max_calls_per_round=24, max_total_calls=160, max_tool_rounds=40,
-                    tool_context="\n\n".join(context_parts), system_prompt=system,
-                    trace=turn_trace, feedback_provider=feedback_provider,
+                    feedback_provider=feedback_provider,
                     checkpoint_state=checkpoint_state, checkpoint_sink=checkpoint.save if checkpoint else None,
                     idempotency_key_prefix=idempotency_key_prefix,
                     checkpoint_replay_safe_tools=frozenset({'say'}), foreground_quiet_calls=12,
@@ -348,10 +358,17 @@ class PlatformChatService:
                 if _is_silence(answer) and not turn.delivered and _must_reply(inbound, user_text):
                     # Someone asked gaoji directly: one short tool-free retry, then a plain fallback.
                     answer = await self._call_model(
-                        inbound, platform, journal_turn_id, user_text + _MUST_REPLY_NOTE, [], execute_tool,
-                        current_user=speaker(inbound), group_context=group_context,
-                        memory_context=memory_context, profile=selected_profile,
-                        tool_context="\n\n".join(context_parts), system_prompt=system, trace=turn_trace,
+                        inbound, platform, journal_turn_id,
+                        AgentPrompt(
+                            user_text=user_text + _MUST_REPLY_NOTE,
+                            system_prompt=system,
+                            group_context=group_context,
+                            memory_context=memory_context,
+                            current_user=speaker(inbound),
+                            tool_context="\n\n".join(context_parts),
+                        ),
+                        ToolSet([], execute_tool),
+                        model=ModelRun(profile=selected_profile, trace=turn_trace),
                     )
                     if _is_silence(answer) or not (answer or "").strip():
                         answer = _MUST_REPLY_FALLBACK

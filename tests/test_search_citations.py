@@ -103,9 +103,9 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
 
         registry.execute = execute
 
-        async def llm(_text, _tools, execute_tool, **kwargs):
+        async def llm(prompt, toolset, *, model, **kwargs):
             if with_sources:
-                await execute_tool("web_search", {"queries": ["TEST"]})
+                await toolset.execute("web_search", {"queries": ["TEST"]})
             content = "第一段引用[3]。\n\n第二段引用[1]。" if with_sources else "普通第一段。\n\n普通第二段。"
 
             async def chunks():
