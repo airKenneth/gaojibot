@@ -192,6 +192,14 @@ class ToolLoopCallbacks:
     final_feedback: Callable[[str], str | None] | None = None
 
 
+@dataclass(frozen=True)
+class ToolLoopCheckpoint:
+    state: dict[str, Any] | None = None
+    sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+    idempotency_key_prefix: str = ""
+    replay_safe_tools: frozenset[str] = frozenset()
+
+
 _logger = logging.getLogger(__name__)
 _model_catalog: ModelCatalog | None = None
 _llm_gateway: LLMGateway | None = None
@@ -547,17 +555,14 @@ async def run_tool_loop(
     tool_choice: ToolChoice = "auto",
     limits: ToolLoopLimits = ToolLoopLimits(),
     callbacks: ToolLoopCallbacks = ToolLoopCallbacks(),
-    checkpoint_state: dict[str, Any] | None = None,
-    checkpoint_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
-    idempotency_key_prefix: str = "",
-    checkpoint_replay_safe_tools: frozenset[str] = frozenset(),
+    checkpoint: ToolLoopCheckpoint | None = None,
 ) -> str:
     """Run one loop. Checkpoint sink commits fenced snapshots or raises.
 
     A stable, unique turn prefix is required for checkpointing. The caller must
     restore the same inputs, tools and budgets, and suppress unsafe turns. Unsafe
     results and images are omitted. In-flight keyed/non-idempotent tools replay
-    only with an explicit downstream dedup guarantee in checkpoint_replay_safe_tools
+    only with an explicit downstream dedup guarantee in replay_safe_tools
     (e.g. say with the same keyed QQ outbox). The feedback provider must redeliver
     until its consumption is committed with the snapshot. Streaming may already
     have delivered text on crash.
@@ -590,6 +595,10 @@ async def run_tool_loop(
     after_tool_round = callbacks.after_tool_round
     tool_batch_sink = callbacks.tool_batch_sink
     final_feedback = callbacks.final_feedback
+    checkpoint_state = checkpoint.state if checkpoint is not None else None
+    checkpoint_sink = checkpoint.sink if checkpoint is not None else None
+    idempotency_key_prefix = checkpoint.idempotency_key_prefix if checkpoint is not None else ""
+    checkpoint_replay_safe_tools = checkpoint.replay_safe_tools if checkpoint is not None else frozenset()
 
     async def publish_transcript(items):
         if transcript_sink is not None:

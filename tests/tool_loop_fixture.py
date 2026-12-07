@@ -1,7 +1,8 @@
 from types import SimpleNamespace as NS
 
 from src.plugins.ai_chat.agent_loop import (
-    AgentPrompt, ModelRun, ToolLoopCallbacks, ToolLoopLimits, ToolSet,
+    AgentPrompt, ModelRun, ToolLoopCallbacks, ToolLoopCheckpoint, ToolLoopLimits,
+    ToolSet,
 )
 
 
@@ -44,12 +45,19 @@ def loop_inputs(**values):
         tool_batch_sink=values.pop('tool_batch_sink', None),
         final_feedback=values.pop('final_feedback', None),
     )
+    checkpoint = ToolLoopCheckpoint(
+        state=values.pop('checkpoint_state', None),
+        sink=values.pop('checkpoint_sink', None),
+        idempotency_key_prefix=values.pop('idempotency_key_prefix', ''),
+        replay_safe_tools=values.pop('checkpoint_replay_safe_tools', frozenset()),
+    )
     return {
         'prompt': prompt,
         'toolset': toolset,
         'model': model,
         'limits': limits,
         'callbacks': callbacks,
+        'checkpoint': checkpoint,
         **values,
     }
 

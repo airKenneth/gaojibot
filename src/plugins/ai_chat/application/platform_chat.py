@@ -12,7 +12,8 @@ from . import ChatFailure
 from .turn_context import BOT_DISPLAY_SUFFIX, record_loop_event, speaker, turn_window
 from ..execution_control import assert_job_owned
 from ..agent_loop import (
-    AgentPrompt, AgentTrace, ModelRun, ToolLoopCallbacks, ToolLoopLimits, ToolSet,
+    AgentPrompt, AgentTrace, ModelRun, ToolLoopCallbacks, ToolLoopCheckpoint,
+    ToolLoopLimits, ToolSet,
     run_tool_loop, ready_stream_prefix, request_sink,
 )
 from ..llm_gateway import LLMConfigError
@@ -359,9 +360,12 @@ class PlatformChatService:
                                          if final_stream_sink is not None else None),
                         final_stream_state=final_stream_state,
                     ),
-                    checkpoint_state=checkpoint_state, checkpoint_sink=checkpoint.save if checkpoint else None,
-                    idempotency_key_prefix=idempotency_key_prefix,
-                    checkpoint_replay_safe_tools=frozenset({'say'}),
+                    checkpoint=ToolLoopCheckpoint(
+                        state=checkpoint_state,
+                        sink=checkpoint.save if checkpoint else None,
+                        idempotency_key_prefix=idempotency_key_prefix,
+                        replay_safe_tools=frozenset({'say'}),
+                    ),
                 )
                 if _is_silence(answer) and not turn.delivered and _must_reply(inbound, user_text):
                     # Someone asked gaoji directly: one short tool-free retry, then a plain fallback.
