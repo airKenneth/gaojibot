@@ -1608,7 +1608,7 @@ def _actual_profile(fallback: ModelProfile) -> ModelProfile:
     return _last_completion_profile.get() or fallback
 
 
-async def list_deepseek_models(
+async def list_llm_models(
     profile: ModelProfile | str | None = None,
 ) -> list[str]:
     selected_profile = _resolve_profile(profile)
@@ -1622,4 +1622,3 @@ LLMTrace = AgentTrace
 ask_llm = ask_deepseek
 ask_llm_json = ask_deepseek_json
 ask_llm_with_tools = ask_deepseek_with_tools
-list_llm_models = list_deepseek_models
