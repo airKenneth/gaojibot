@@ -75,6 +75,11 @@
     opsHostAddressTraversesTailnet = lib.hasInfix ''iifname "vz-gaoji-ops" ip saddr 10.237.0.16/28 ip daddr 192.0.2.123 dnat ip to 10.237.0.2'' ctHost.networking.nftables.tables.gaoji-ops.content
       && lib.hasInfix ''iifname "uplink" ip saddr 10.237.0.16/28 ip daddr 10.237.0.2 dnat ip to 192.0.2.123'' ctHost.systemd.services.gaoji-ops-network.script;
     opsTailscaledRunsInNamespace = ctOps.systemd.services.gaoji-ops-tailscaled.serviceConfig.NetworkNamespacePath == "/run/netns/gaoji-ops";
+    opsDnsBindsResolvedDirectory = let
+      bind = builtins.head ctOps.systemd.services.gaoji-ops-tailscaled.serviceConfig.BindReadOnlyPaths;
+    in lib.hasSuffix "-gaoji-ops-resolve:/run/systemd/resolve" bind;
+    opsRequiresResolved = builtins.any (a: !a.assertion && lib.hasInfix "systemd-resolved" a.message)
+      (container {imports = [operations]; services.resolved.enable = false;}).assertions;
     opsBridgeRoutesThroughNamespace = opsBridge.networkConfig.DHCPServer
       && opsBridge.address == ["10.237.0.17/28"]
       && builtins.any (r: r.From == "10.237.0.16/28" && r.IncomingInterface == "vz-gaoji-ops" && r.Table == 237 && r.Priority == 237) opsBridge.routingPolicyRules

@@ -33,7 +33,21 @@
   opsPeer = "${ops.uplink}.2";
   opsSocket = "/run/${opsName}-tailscale/tailscaled.sock";
   opsTailscale = "${pkgs.tailscale}/bin/tailscale --socket=${opsSocket}";
-  opsResolver = pkgs.writeText "${opsName}-resolv.conf" (lib.concatMapStrings (server: "nameserver ${server}\n") ops.dns);
+  # /etc/resolv.conf leads to resolved's stub file, which resolved replaces by rename; a file bound
+  # on it falls off at the next rewrite, so the tailnet node binds the whole directory instead.
+  opsResolverDir = let
+    resolver = pkgs.writeText "${opsName}-resolv.conf" (lib.concatMapStrings (server: "nameserver ${server}\n") ops.dns);
+  in
+    pkgs.linkFarm "${opsName}-resolve" [
+      {
+        name = "stub-resolv.conf";
+        path = resolver;
+      }
+      {
+        name = "resolv.conf";
+        path = resolver;
+      }
+    ];
   # Containers on the operations network resolve fleet names via MagicDNS first, falling back to public DNS.
   opsGuestResolver = pkgs.writeText "${opsName}-guest-resolv.conf" (
     "nameserver 100.100.100.100\n" + lib.concatMapStrings (server: "nameserver ${server}\n") ops.dns
@@ -406,6 +420,10 @@ in {
         message = "Sandboxes require a persistent absolute vmRoot outside the Nix store";
       }
       {
+        assertion = !sandboxOps || config.services.resolved.enable;
+        message = "The operations network's DNS is bound over systemd-resolved's directory";
+      }
+      {
         assertion = builtins.match "^[A-Za-z0-9_.-]+$" cfg.stateDirectory != null;
         message = "services.gaoji.stateDirectory must be a directory name, not a path";
       }
@@ -755,7 +773,7 @@ in {
           StateDirectoryMode = "0700";
           RuntimeDirectory = "${opsName}-tailscale";
           RuntimeDirectoryMode = "0700";
-          BindReadOnlyPaths = ["${opsResolver}:/etc/resolv.conf"];
+          BindReadOnlyPaths = ["${opsResolverDir}:/run/systemd/resolve"];
           Restart = "on-failure";
           RestartSec = 5;
         }
