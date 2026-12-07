@@ -10,3 +10,4 @@ b03ad34481d09f23ca5b1ae0ae1e404ca32303ef:tests/test_file_outbox_process_loss.py:
 # SHA-256 of the Discord foreground tool schemas in a test, not a credential:
 # the discord-api-token rule matches the hex digest after DISCORD_ in its name.
 eee25574e9d2305e12c2dd97f8814c410e23b94f:tests/test_platform_tool_catalog.py:discord-api-token:53
+397c38084a49a29dde5d1578495aab0c07765127:tests/test_platform_tool_catalog.py:discord-api-token:53
