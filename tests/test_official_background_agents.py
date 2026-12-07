@@ -175,7 +175,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
                 gateway = SimpleNamespace(start=AsyncMock(), open=lambda **_: ('TEST_TOKEN', guest),
                     revoke=Mock(), port=18640, failure=lambda _: '')
                 pi = PiEngine(gateway, service.model_settings, start_vm=AsyncMock(return_value='TEST_SANDBOX'),
-                    guest_exec=guest.exec, clock=lambda: f.now, poll_interval=0.01)
+                    guest_exec=guest.exec, clock=lambda: f.now, wait_slice=0.01)
                 with patch.object(pi_engine, 'launch_script', wraps=pi_engine.launch_script) as launch:
                     await pi(row, session, feedback=AsyncMock(return_value=[]), progress=AsyncMock(), trace=trace)
                 self.assertEqual(launch.call_args.args[4], expected)
@@ -219,7 +219,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
             gateway = SimpleNamespace(start=AsyncMock(), open=lambda **kwargs: ('TEST_TOKEN', server),
                 revoke=Mock(), port=18640, failure=lambda token: '')
             service.runner.engine = PiEngine(gateway, service.model_settings, start_vm=service.start_vm,
-                                             guest_exec=failing_steer_exec, clock=lambda: f.now, poll_interval=0.01)
+                                             guest_exec=failing_steer_exec, clock=lambda: f.now, wait_slice=0.01)
         job = f.jobs.claim_due('TEST_BACKGROUND_WORKER', kinds=(service.kind,), now=f.now)[0]
         worker = DurableJobWorker(f.jobs, logger=app.logger, database_calls=calls, worker_id=job.lease_owner)
         worker.register(service.kind, service.execute)

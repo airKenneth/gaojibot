@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -106,7 +107,10 @@ class FakePiGuest:
             if self.wait_for_steer and self.active:
                 self._complete()
             return ''
-        # inspect_script
+        # inspect_script: stand in for the VM-side wait so the engine never spins.
+        wait = re.search(r'^wait_seconds = ([0-9.]+)$', script, re.M)
+        if wait:
+            await asyncio.sleep(float(wait.group(1)))
         self._polls += 1
         if self.active and not self.wait_for_steer and self._polls >= 1:
             self._complete()
@@ -165,7 +169,7 @@ class PiEngineTests(unittest.IsolatedAsyncioTestCase):
             start_vm=AsyncMock(return_value='s123abc'),
             guest_exec=self.exec,
             clock=lambda: now,
-            poll_interval=0.02,
+            wait_slice=0.01,
         )
 
     def _session(self):

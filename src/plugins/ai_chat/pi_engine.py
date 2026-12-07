@@ -20,7 +20,8 @@ DEFAULT_EXTENSIONS = (
     '/etc/gaoji/pi/node_modules/@juicesharp/rpiv-todo/index.ts',
     '/etc/gaoji/pi/node_modules/pi-web-access/index.ts',
 )
-POLL_INTERVAL = 1.5
+# Longest single wait inside the VM; new steering and the deadline warning reach Pi within it.
+WAIT_SLICE = 30
 STOP_TIMEOUT = 35
 
 
@@ -386,13 +387,21 @@ fi
 '''
 
 
-def inspect_script(job_id: int) -> str:
+def inspect_script(job_id: int, wait: float = 0) -> str:
+    """Report the job state, first waiting up to `wait` seconds for a new tool call or the job's exit."""
     conf = f'/run/gaoji/jobs/job-{job_id}'
     out_dir = f'/work/.gaoji/jobs/job-{job_id}'
     unit = f'gaoji-job-{job_id}.service'
-    code = f"""import json, subprocess
+    code = f"""import json, subprocess, time
 from pathlib import Path
 conf, out = Path({conf!r}), Path({out_dir!r})
+def tool_stamp():
+    try: return (conf / 'last_tool').stat().st_mtime_ns
+    except OSError: return None
+wait_seconds = {max(0.0, float(wait))!r}
+seen, until = tool_stamp(), time.monotonic() + wait_seconds
+while time.monotonic() < until and tool_stamp() == seen and not (out / 'exit.json').exists():
+    time.sleep(0.2)
 def read_text(p):
     try: return p.read_text('utf-8', errors='replace').strip()
     except OSError: return ''
@@ -461,7 +470,7 @@ class PiEngine:
         pi_bin: str = 'pi',
         context_window: int = 200000,
         extensions: tuple[str, ...] = DEFAULT_EXTENSIONS,
-        poll_interval: float = POLL_INTERVAL,
+        wait_slice: float = WAIT_SLICE,
     ):
         if not isinstance(context_window, int) or isinstance(context_window, bool) or context_window < 32000:
             raise ValueError('background context window must be at least 32000 tokens')
@@ -469,7 +478,7 @@ class PiEngine:
         self.start_vm, self.guest_exec, self.clock = start_vm, guest_exec, clock
         self.pi_bin, self.context_window = pi_bin, context_window
         self.extensions = tuple(extensions)
-        self.poll_interval = poll_interval
+        self.wait_slice = wait_slice
 
     async def _start_gateway(self, deadline):
         remaining = max(0, deadline - self.clock())
@@ -491,8 +500,8 @@ class PiEngine:
             await drain(asyncio.gather(task, return_exceptions=True))
             raise
 
-    async def _inspect(self, vm: str, job_id: int) -> dict:
-        raw = await self.guest_exec(vm, inspect_script(job_id))
+    async def _inspect(self, vm: str, job_id: int, wait: float = 0) -> dict:
+        raw = await self.guest_exec(vm, inspect_script(job_id, wait))
         if isinstance(raw, bytes):
             raw = raw.decode('utf-8', errors='replace')
         if isinstance(raw, str) and raw.strip():
@@ -625,7 +634,8 @@ class PiEngine:
             ensure_running()
             while True:
                 await sync_steers()
-                state = await self._inspect(vm, job_id)
+                wait = min(self.wait_slice, max(0, row['deadline_at'] - self.clock()))
+                state = await self._inspect(vm, job_id, wait)
                 ensure_running()
                 tool_name = state.get('last_tool') or ''
                 if tool_name and tool_name != seen_tool:
@@ -635,13 +645,11 @@ class PiEngine:
                     final_state = state
                     return False
                 if not state.get('active') and state.get('exit') is None and state.get('result') is None:
-                    # Wait briefly for ExecStopPost to flush exit.json.
-                    await asyncio.sleep(min(0.2, self.poll_interval))
-                    recheck = await self._inspect(vm, job_id)
+                    # Give ExecStopPost a moment to flush exit.json.
+                    recheck = await self._inspect(vm, job_id, min(1, self.wait_slice))
                     if not recheck.get('active'):
                         final_state = recheck
                         return False
-                await asyncio.sleep(min(self.poll_interval, max(0.01, row['deadline_at'] - self.clock())))
 
         work = asyncio.create_task(drive())
         try:

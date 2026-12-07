@@ -2,12 +2,16 @@
 import asyncio
 import base64
 import json
+import subprocess
+import tempfile
+import time
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from src.plugins.ai_chat.agent_loop import AgentTrace
-from src.plugins.ai_chat.pi_engine import DEADLINE_NOTE, PiEngine, launch_script, pi_models_json
+from src.plugins.ai_chat.pi_engine import DEADLINE_NOTE, PiEngine, inspect_script, launch_script, pi_models_json
 from tests.test_pi_engine import FakePiGuest
 
 
@@ -40,6 +44,33 @@ class PiCoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('private prompt', script)
         self.assertNotIn('--no-session', script)
 
+    def test_inspect_waits_in_the_vm_until_a_tool_call_or_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conf, out = Path(tmp, 'job-3'), Path(tmp, 'out-3')
+            conf.mkdir()
+            out.mkdir()
+
+            def run(wait, change=None):
+                script = inspect_script(3, wait).replace('/run/gaoji/jobs/job-', f'{tmp}/job-')
+                script = script.replace('/work/.gaoji/jobs/job-', f'{tmp}/out-')
+                started = time.monotonic()
+                process = subprocess.Popen(['/bin/sh', '-c', script], stdout=subprocess.PIPE, text=True)
+                if change:
+                    time.sleep(0.3)
+                    change()
+                state = json.loads(process.communicate(timeout=10)[0])
+                return state, time.monotonic() - started
+
+            state, elapsed = run(0.5)
+            self.assertGreaterEqual(elapsed, 0.5)
+            self.assertEqual(state['last_tool'], '')
+            state, elapsed = run(8, lambda: (conf / 'last_tool').write_text('shell'))
+            self.assertLess(elapsed, 4)
+            self.assertEqual(state['last_tool'], 'shell')
+            state, elapsed = run(8, lambda: (out / 'exit.json').write_text('{"service_result": "success"}'))
+            self.assertLess(elapsed, 4)
+            self.assertEqual(state['exit'], {'service_result': 'success'})
+
     async def test_inspect_tracks_progress_usage_and_report(self):
         guest = FakePiGuest(final_text='result')
         gateway = SimpleNamespace(
@@ -57,7 +88,7 @@ class PiCoreTests(unittest.IsolatedAsyncioTestCase):
             start_vm=AsyncMock(return_value='vm'),
             guest_exec=AsyncMock(side_effect=guest.exec),
             clock=lambda: 0,
-            poll_interval=0.01,
+            wait_slice=0.01,
         )
         report = await engine(
             {'job_id': 1, 'task': 'test', 'deadline_at': 100},
@@ -86,7 +117,7 @@ class PiCoreTests(unittest.IsolatedAsyncioTestCase):
             start_vm=AsyncMock(return_value='vm'),
             guest_exec=AsyncMock(side_effect=guest.exec),
             clock=lambda: 10 if guest.launched.is_set() else 9,
-            poll_interval=0.01,
+            wait_slice=0.01,
         )
         report = await engine(
             {'job_id': 1, 'task': 'test', 'deadline_at': 10},
@@ -121,7 +152,7 @@ class PiCoreTests(unittest.IsolatedAsyncioTestCase):
             start_vm=AsyncMock(return_value='vm'),
             guest_exec=AsyncMock(side_effect=slow_exec),
             clock=lambda: 10 if guest.launched.is_set() else 9.9,
-            poll_interval=0.01,
+            wait_slice=0.01,
         )
         with patch('src.plugins.ai_chat.pi_engine.STOP_TIMEOUT', 0.03):
             report = await asyncio.wait_for(
