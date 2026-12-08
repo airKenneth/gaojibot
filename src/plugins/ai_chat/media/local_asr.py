@@ -14,6 +14,11 @@ from tempfile import TemporaryDirectory
 
 from .types import MediaDenied, bounded_text
 
+# Bound each local ffmpeg/whisper command while audio processing is in progress.
+_LOCAL_ASR_COMMAND_TIMEOUT_SECONDS = 45
+# Recheck command completion and authorization at this short interval.
+_LOCAL_ASR_COMMAND_POLL_INTERVAL_SECONDS = 0.1
+
 
 @dataclass(frozen=True)
 class LocalASRConfig:
@@ -23,7 +28,7 @@ class LocalASRConfig:
     whisper: str = 'whisper-cli'
     max_bytes: int = 2 * 1024 * 1024
     max_duration: int = 120
-    timeout: int = 45
+    timeout: int = _LOCAL_ASR_COMMAND_TIMEOUT_SECONDS
     threads: int = 2
 
     def __post_init__(self):
@@ -69,7 +74,7 @@ async def _process(argv, current, timeout):
         async with asyncio.timeout(timeout):
             while not task.done():
                 await current()
-                await asyncio.wait({task}, timeout=0.1)
+                await asyncio.wait({task}, timeout=_LOCAL_ASR_COMMAND_POLL_INTERVAL_SECONDS)
             result = task.result()
             await current()
             return result

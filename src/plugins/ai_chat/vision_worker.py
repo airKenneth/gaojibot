@@ -11,6 +11,10 @@ from tempfile import TemporaryDirectory
 from .llm_gateway import LLMGateway
 from .model_catalog import ModelCatalog, ModelProfile
 
+# Give a vision provider call a bounded window for model inference and response transfer.
+_VISION_REQUEST_TIMEOUT_SECONDS = 180
+# Bound local ffmpeg image preparation before returning to the caller.
+_IMAGE_PREPARATION_TIMEOUT_SECONDS = 30
 
 VISION_SYSTEM_PROMPT = """你是 QQ 机器人的一次性图片理解 Worker。
 只输出一个 JSON 对象，不要 Markdown。必须包含：
@@ -58,7 +62,7 @@ class VisionWorker:
         max_vision_bytes: int = 20 * 1024 * 1024,
         prepare_threshold_bytes: int = 1024 * 1024,
         max_edge_pixels: int = 1568,
-        timeout_seconds: int = 180,
+        timeout_seconds: int = _VISION_REQUEST_TIMEOUT_SECONDS,
         ffmpeg_path: str = "ffmpeg",
     ) -> None:
         self.model_catalog = model_catalog
@@ -133,7 +137,7 @@ class VisionWorker:
 
     @staticmethod
     def prepare_image(content, mime_type, *, max_vision_bytes, prepare_threshold_bytes=0,
-                      max_edge_pixels=1568, timeout_seconds=30, ffmpeg_path='ffmpeg', strict=False):
+                      max_edge_pixels=1568, timeout_seconds=_IMAGE_PREPARATION_TIMEOUT_SECONDS, ffmpeg_path='ffmpeg', strict=False):
         if (
             not strict and mime_type not in {"image/gif", "image/webp"}
             and len(content) <= prepare_threshold_bytes

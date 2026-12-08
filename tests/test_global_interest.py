@@ -95,7 +95,7 @@ class InterestTests(unittest.IsolatedAsyncioTestCase):
             async def __aiter__(self):
                 yield b"<rss>"
                 await asyncio.sleep(1)
-        with patch.object(interest, "SOURCE_TIMEOUT", 0.02):
+        with patch.object(interest, "_SOURCE_FETCH_TIMEOUT_SECONDS", 0.02):
             with self.assertRaises(TimeoutError):
                 await interest._fetch(interest.SOURCES[0], NOW, httpx.MockTransport(
                     lambda req: httpx.Response(200, stream=SlowStream())))

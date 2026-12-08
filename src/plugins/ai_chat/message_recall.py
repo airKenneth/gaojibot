@@ -5,6 +5,9 @@ from .message_vectors import REVISION,embedding_identity,valid_history_scope
 from .semantic_recall import _validate_vector,_vector_literal
 from .timeline import is_noise
 
+# Allow a short bounded interval for embedding authorization checks.
+_SEMANTIC_RECALL_EMBEDDING_TIMEOUT_MARGIN_SECONDS = 5
+
 
 def message_hits(cursor,scope,vector,*,model,identity,after_id=0,before_id=None,who='',limit=50):
     _validate_vector(vector,1024)
@@ -69,7 +72,7 @@ async def search_messages(app,source,query,*,terms,who,after_id,before_id,limit)
     identity = embedding_identity(service.embedder)
     await current()
     vector = (await guarded_wait(service.embedder.embed([query]),current,
-        timeout=service.embedder.timeout_seconds+5))[0]
+        timeout=service.embedder.timeout_seconds+_SEMANTIC_RECALL_EMBEDDING_TIMEOUT_MARGIN_SECONDS))[0]
     if identity!=embedding_identity(service.embedder):raise PermissionError('semantic_space_changed')
     def candidates():
         with billing.store.transaction() as cursor:

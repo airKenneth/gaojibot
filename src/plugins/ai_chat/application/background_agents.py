@@ -25,6 +25,8 @@ from ..conversation_keys import account_job_kind
 
 # A guest-exec argument is capped at 128 KiB, and base64 grows it by a third.
 REPORT_BYTES = 90_000
+# Bound writes of completed reports into the conversation guest.
+_BACKGROUND_AGENT_REPORT_WRITE_TIMEOUT_SECONDS = 900
 
 PROMPT = '''你是 gaoji 的后台 agent，在本会话的 NixOS 容器里工作：命令以 root 运行，只有 /work 会一直保留，其他位置的改动重启即丢失。
 聊天记录要用 history（或 bash 里 `gaoji history`）查。任务需要交付文件时，先用 `gaoji send-file` 或 `gaoji send-image` 向原会话发送；必须保留 request_id，用 `gaoji status --request-id ID` 核对真实状态。只有 completed 表示已送达；排队、发送中、失败或不确定都不能声称成功，状态不明不得换 ID 重发。前台不会读取或发送报告中列出的路径。
@@ -316,7 +318,7 @@ class BackgroundAgents:
             return sandbox['sandbox_id']
 
     async def guest_exec(self, sandbox_id, script):
-        code, out, error = await self.app.sandbox_manager._guest_exec(sandbox_id, '/bin/sh', ['-c', script], timeout=900)
+        code, out, error = await self.app.sandbox_manager._guest_exec(sandbox_id, '/bin/sh', ['-c', script], timeout=_BACKGROUND_AGENT_REPORT_WRITE_TIMEOUT_SECONDS)
         if code:
             raise RuntimeError('启动后台 agent 失败：' + error.decode(errors='replace')[-1000:])
         return out.decode('utf-8', errors='replace')

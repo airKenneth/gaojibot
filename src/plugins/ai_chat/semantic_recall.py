@@ -19,6 +19,11 @@ import httpx
 from src.plugins.ai_chat.billing_context import active_billing
 from src.plugins.ai_chat.model_usage import TokenUsage
 
+# Bound embedding provider calls while allowing the configured model to respond.
+_EMBEDDING_REQUEST_TIMEOUT_SECONDS = 30
+# Fail promptly when the PostgreSQL endpoint cannot be reached.
+_POSTGRES_CONNECT_TIMEOUT_SECONDS = 10
+
 
 @dataclass(frozen=True)
 class SemanticDocument:
@@ -75,7 +80,7 @@ class EmbeddingClient:
         api_key: str,
         model: str,
         dimensions: int,
-        timeout_seconds: int = 30,
+        timeout_seconds: int = _EMBEDDING_REQUEST_TIMEOUT_SECONDS,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
@@ -332,7 +337,7 @@ class PgVectorBackend:
                 "PostgreSQL semantic recall requires psycopg; "
                 "run pip install -r requirements.txt"
             ) from exc
-        connection = psycopg.connect(self.dsn, connect_timeout=10)
+        connection = psycopg.connect(self.dsn, connect_timeout=_POSTGRES_CONNECT_TIMEOUT_SECONDS)
         with connection.cursor() as cursor:
             cursor.execute(
                 f'SET search_path TO "{self.schema}", public'

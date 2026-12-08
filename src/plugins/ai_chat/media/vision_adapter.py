@@ -13,6 +13,9 @@ from src.plugins.ai_chat.model_budget import active_model_budget
 from src.plugins.ai_chat.vision_worker import VisionWorker
 from .types import ExternalText, MediaDenied, bounded_text
 
+# Allow a bounded window for image preparation and the guarded model request.
+_VISION_ADAPTER_TIMEOUT_SECONDS = 45
+
 
 class _GuardedGateway:
     def __init__(self, gateway, current):
@@ -24,7 +27,7 @@ class _GuardedGateway:
 
 
 class VisionAdapter:
-    def __init__(self, worker, *, timeout=45):
+    def __init__(self, worker, *, timeout=_VISION_ADAPTER_TIMEOUT_SECONDS):
         if not isinstance(worker, VisionWorker) or type(timeout) is not int or not 1 <= timeout <= 60:
             raise MediaDenied('vision_unavailable')
         self.worker, self.timeout = worker, timeout

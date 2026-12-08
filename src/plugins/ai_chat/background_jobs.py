@@ -9,6 +9,18 @@ import time
 from .agent_loop import AgentTrace
 
 ACTIVE = ('queued', 'running')
+# Background jobs allow the foreground agent two hours to answer a question.
+_BACKGROUND_QUESTION_WAIT_TIMEOUT_SECONDS = 7200
+# Poll for a foreground reply at the existing two-second cadence.
+_BACKGROUND_QUESTION_POLL_INTERVAL_SECONDS = 2
+# Notify the user five minutes before a job's fixed deadline.
+_BACKGROUND_DEADLINE_WARNING_SECONDS = 300
+# Add bounded cleanup time after the fixed job deadline.
+_BACKGROUND_FINALIZATION_GRACE_SECONDS = 180
+# Use an immediate wait when a question response deadline has already passed.
+_MIN_BACKGROUND_QUESTION_WAIT_SECONDS = 0
+# Avoid passing a negative remaining deadline to asyncio.timeout.
+_MIN_BACKGROUND_FINALIZATION_REMAINDER_SECONDS = 0
 
 
 def outcome_of(report: str) -> str:
@@ -244,7 +256,7 @@ class BackgroundRunner:
                 return []
             messages = json.loads(current['steering_json'])
             fresh, steering_offset = messages[steering_offset:], len(messages)
-            if warn and not warned and self.clock() >= row['deadline_at'] - 300:
+            if warn and not warned and self.clock() >= row['deadline_at'] - _BACKGROUND_DEADLINE_WARNING_SECONDS:
                 warned = True
                 fresh.append('还剩五分钟，请停止扩展任务，保存文件并整理结果和未完成事项。')
             return fresh
@@ -254,12 +266,12 @@ class BackgroundRunner:
             asking = True
             try:
                 await self.ask_main(row, text)
-                until = min(self.clock() + 7200, row['deadline_at'])
+                until = min(self.clock() + _BACKGROUND_QUESTION_WAIT_TIMEOUT_SECONDS, row['deadline_at'])
                 while self.clock() < until:
                     messages = await feedback(warn=False)
                     if messages:
                         return '\n'.join(messages)
-                    await asyncio.sleep(min(2, max(0, until - self.clock())))
+                    await asyncio.sleep(min(_BACKGROUND_QUESTION_POLL_INTERVAL_SECONDS, max(_MIN_BACKGROUND_QUESTION_WAIT_SECONDS, until - self.clock())))
             finally:
                 asking = False
             assumption = ('任务已到截止时间，未收到答复；停止扩展任务，保存现有文件并整理报告。'
@@ -274,7 +286,7 @@ class BackgroundRunner:
         state, error, report = 'completed', '', ''
         report_failed = False
         host_interrupted = False
-        deadline = asyncio.timeout(max(0, row['deadline_at'] - self.clock()) + 180)
+        deadline = asyncio.timeout(max(_MIN_BACKGROUND_FINALIZATION_REMAINDER_SECONDS, row['deadline_at'] - self.clock()) + _BACKGROUND_FINALIZATION_GRACE_SECONDS)
         try:
             session = await self.session_factory(row, durable_job, question)
             engine_kwargs = dict(feedback=feedback, progress=progress, trace=trace)

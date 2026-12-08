@@ -8,6 +8,13 @@ from typing import TYPE_CHECKING
 from collections.abc import Mapping
 from functools import partial
 
+# Bound local tool-intent classification requests and validate operator overrides.
+_AI_TOOL_INTENT_TIMEOUT_SECONDS = 3.0
+# Do not allow intent classification requests shorter than this floor.
+_MIN_AI_TOOL_INTENT_TIMEOUT_SECONDS = 0.1
+# Cap intent classification requests at ten seconds.
+_MAX_AI_TOOL_INTENT_TIMEOUT_SECONDS = 10.0
+
 if TYPE_CHECKING:
     from .conversation_scope import ConversationScope
 
@@ -247,8 +254,8 @@ class Settings:
         csv = partial(_get_csv, environ=environment)
         group_models = partial(_get_group_model_profiles, environ=environment)
         sandbox_max_file_mb = integer("AI_SANDBOX_MAX_FILE_MB", 20)
-        intent_timeout = floating("AI_TOOL_INTENT_TIMEOUT_SECONDS", 3.0)
-        intent_timeout = min(max(intent_timeout, 0.1), 10.0) if math.isfinite(intent_timeout) else 3.0
+        intent_timeout = floating("AI_TOOL_INTENT_TIMEOUT_SECONDS", _AI_TOOL_INTENT_TIMEOUT_SECONDS)
+        intent_timeout = min(max(intent_timeout, _MIN_AI_TOOL_INTENT_TIMEOUT_SECONDS), _MAX_AI_TOOL_INTENT_TIMEOUT_SECONDS) if math.isfinite(intent_timeout) else _AI_TOOL_INTENT_TIMEOUT_SECONDS
         raw_background_models = environment.get('AI_BACKGROUND_MODELS', '').strip()
         background_models = (
             tuple(item.strip() for item in raw_background_models.split(','))

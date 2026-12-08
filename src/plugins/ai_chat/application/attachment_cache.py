@@ -15,6 +15,14 @@ from ..message_ir import MediaNode
 from ..platform_types import EndpointKey
 
 
+# Attachment fetches are bounded while the cache is populated.
+ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS = 120
+# Foreground turns wait only briefly for durable attachment preparation.
+ATTACHMENT_PREPARATION_WAIT_TIMEOUT_SECONDS = 15
+# Polling keeps the preparation wait responsive without changing its cadence.
+ATTACHMENT_JOB_POLL_INTERVAL_SECONDS = 0.05
+
+
 def _key(endpoint, canonical_id, segment_index):
     raw = f'{endpoint.key}\0{canonical_id}\0{segment_index}'
     return 'attachment:' + hashlib.sha256(raw.encode()).hexdigest()
@@ -23,7 +31,7 @@ def _key(endpoint, canonical_id, segment_index):
 class AttachmentCache:
     def __init__(self, jobs, root, calls, reader=None):
         self.jobs, self.root, self.calls = jobs, Path(root).resolve(), calls
-        self.reader = reader or PinnedContentReader(max_bytes=100 * 1024 * 1024, timeout=120)
+        self.reader = reader or PinnedContentReader(max_bytes=100 * 1024 * 1024, timeout=ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS)
 
     def enqueue(self, cursor, endpoint, canonical_id, body, now):
         """Call inside the ledger/inbox transaction; returns (job, created) pairs."""
@@ -92,7 +100,9 @@ class AttachmentCache:
         finally:
             temporary.unlink(missing_ok=True)
 
-    async def wait_for_message(self, endpoint, canonical_id, *, timeout=15):
+    async def wait_for_message(
+        self, endpoint, canonical_id, *, timeout=ATTACHMENT_PREPARATION_WAIT_TIMEOUT_SECONDS
+    ):
         """Finite preparation wait; failed/cancelled jobs never fall back to CDN."""
         try:
             async with asyncio.timeout(timeout):
@@ -103,7 +113,7 @@ class AttachmentCache:
                             raise MediaDenied('attachment_cache_' + job.status)
                     if all(job.status == 'succeeded' for job in jobs):
                         return
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(ATTACHMENT_JOB_POLL_INTERVAL_SECONDS)
         except TimeoutError:
             raise MediaDenied('attachment_cache_pending') from None
 

@@ -7,6 +7,10 @@ from ...delivery_types import SendReservation
 from ...platform_delivery.sender import SenderPump, SenderSlots
 
 
+# Preserve immediate expiry when a delivery's deadline has already passed.
+_MIN_DISCORD_SEND_TIMEOUT_SECONDS = 0
+
+
 class DiscordSender(SenderPump):
     def __init__(self, *args, rest, uploader=None, **kwargs):
         super().__init__(*args, slots=SenderSlots(8, BoundedSemaphore(8), BoundedSemaphore(16)), **kwargs)
@@ -31,7 +35,7 @@ class DiscordSender(SenderPump):
                 denied = await self._calls(self.outbox.attempt_denial, self.token, reservation)
                 if denied:
                     return await self._calls(self.outbox.fail, self.token, delivery_id, denied, reservation=reservation)
-            async with asyncio.timeout(max(0, reservation.send_by_at - self.outbox.clock())):
+            async with asyncio.timeout(max(_MIN_DISCORD_SEND_TIMEOUT_SECONDS, reservation.send_by_at - self.outbox.clock())):
                 message = await self.rest.create_message(reservation.endpoint.native_conversation_id.rsplit('/', 1)[-1],
                     wire['content'], nonce=wire['nonce'], allowed_mentions=wire['allowed_mentions'],
                     reply_to=wire['reply_to'], attachments=uploads)

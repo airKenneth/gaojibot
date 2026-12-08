@@ -9,6 +9,15 @@ import httpx
 
 from .model_catalog import ModelProfile
 
+# Poll the local model's health endpoint at this existing cadence.
+_LOCAL_MODEL_PROBE_INTERVAL_SECONDS = 15
+# Bound each local model health request.
+_LOCAL_MODEL_PROBE_TIMEOUT_SECONDS = 2
+# Avoid a rapid health poll if the caller supplies a smaller interval.
+_MIN_LOCAL_MODEL_PROBE_INTERVAL_SECONDS = 1
+# Keep health requests bounded below by a positive timeout.
+_MIN_LOCAL_MODEL_PROBE_TIMEOUT_SECONDS = 0.1
+
 
 class LocalModelRuntime:
     """Background readiness cache; chat requests never perform health I/O."""
@@ -17,13 +26,13 @@ class LocalModelRuntime:
         self,
         profile: ModelProfile,
         *,
-        interval_seconds: float = 15,
-        timeout_seconds: float = 2,
+        interval_seconds: float = _LOCAL_MODEL_PROBE_INTERVAL_SECONDS,
+        timeout_seconds: float = _LOCAL_MODEL_PROBE_TIMEOUT_SECONDS,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self.profile = profile
-        self.interval = max(interval_seconds, 1)
-        self.timeout = max(timeout_seconds, 0.1)
+        self.interval = max(interval_seconds, _MIN_LOCAL_MODEL_PROBE_INTERVAL_SECONDS)
+        self.timeout = max(timeout_seconds, _MIN_LOCAL_MODEL_PROBE_TIMEOUT_SECONDS)
         self._client = client or httpx.AsyncClient(
             timeout=self.timeout, trust_env=False, follow_redirects=False,
         )

@@ -17,6 +17,11 @@ from ..platform_delivery.conversation_control import state
 from ..media.image_formats import artifact_filename as canonical_artifact_filename
 from ..platform_delivery.lease import assert_epoch
 
+# Keep background file-service sessions bounded to one day.
+_BACKGROUND_FILE_SESSION_MAX_LIFETIME_SECONDS = 86400
+# Keep timer-triggered file-service sessions bounded to one hour.
+_WAKE_FILE_SESSION_MAX_LIFETIME_SECONDS = 3600
+
 GENERATION_TOOLS = frozenset({
     "sandbox_read_file",
     "send_file_from_sandbox",
@@ -180,7 +185,7 @@ class FileRuntime:
         service = self.service
         if not service.config.generation_enabled or service.config.manager is None:
             return None
-        deadline = int(service.clock()) + min(service.runtime.outbox.max_wait_seconds, 86400)
+        deadline = int(service.clock()) + min(service.runtime.outbox.max_wait_seconds, _BACKGROUND_FILE_SESSION_MAX_LIFETIME_SECONDS)
 
         async def check():
             await service._fence()
@@ -221,7 +226,7 @@ class FileRuntime:
             actor=inbound.actor,
             source_key=f"wake:{unit or 'container'}:{inbound.occurred_at}",
             source_scope_key=inbound.scope.key,
-            deadline_at=int(service.clock()) + min(service.runtime.outbox.max_wait_seconds, 3600),
+            deadline_at=int(service.clock()) + min(service.runtime.outbox.max_wait_seconds, _WAKE_FILE_SESSION_MAX_LIFETIME_SECONDS),
             source_native_message_id=inbound.native_message_id,
             source_canonical_message_id=None,
             turn_id=None,

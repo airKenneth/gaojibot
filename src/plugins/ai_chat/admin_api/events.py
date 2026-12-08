@@ -14,6 +14,12 @@ from ..admin_security import SESSION_COOKIE
 from .context import AdminRouteContext, authorize
 
 
+# Event clients retry after this server-specified delay.
+SSE_RETRY_DELAY_MILLISECONDS = 2000
+# Periodically resume the stream to emit a heartbeat when events are quiet.
+EVENT_RECEIVE_TIMEOUT_SECONDS = 15.0
+
+
 def create_router(context: AdminRouteContext) -> APIRouter:
     router = context.new_router()
     store = context.services.console_store
@@ -39,7 +45,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
                 "versions": control_store.versions(),
             }
             try:
-                yield "retry: 2000\n"
+                yield f"retry: {SSE_RETRY_DELAY_MILLISECONDS}\n"
                 yield f"data: {json.dumps(ready, separators=(',', ':'))}\n\n"
                 while not await request.is_disconnected():
                     try:
@@ -51,7 +57,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
                     except SecurityError:
                         break
                     try:
-                        payload = await asyncio.wait_for(event_broker.receive(signal), timeout=15.0)
+                        payload = await asyncio.wait_for(event_broker.receive(signal), timeout=EVENT_RECEIVE_TIMEOUT_SECONDS)
                     except TimeoutError:
                         yield ": heartbeat\n\n"
                         continue

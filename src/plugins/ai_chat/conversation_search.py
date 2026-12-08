@@ -6,6 +6,8 @@ from .sandbox import SandboxError
 from .web_search import _ProviderError, _result
 
 _log = logging.getLogger(__name__)
+# Cap each isolated guest search while allowing a result from either provider.
+_BROWSER_SEARCH_TIMEOUT_SECONDS = 9
 
 
 async def search_browser(manager, owner, query, limit):
@@ -18,7 +20,7 @@ async def search_browser(manager, owner, query, limit):
             await manager._metadata(owner, sid)
             for engine in ('bing', 'baidu'):
                 code, stdout, _ = await manager._guest_exec(sid, '/run/current-system/sw/bin/gaoji-python',
-                    ['-m', 'sandbox_search', json.dumps([engine, query])], timeout=9)
+                    ['-m', 'sandbox_search', json.dumps([engine, query])], timeout=_BROWSER_SEARCH_TIMEOUT_SECONDS)
                 if code or len(stdout) > 100_000:
                     raise _ProviderError('guest_error')
                 reply = json.loads(stdout)

@@ -16,6 +16,9 @@ from .tools import neutral_registry_for
 from .tools.background import definition
 from .tools.state import ToolContext, TurnState
 
+# Bound GitHub API relay requests; write timeouts still produce an unknown outcome.
+_GITHUB_API_TIMEOUT_SECONDS = 30
+
 SHARED_TOOL_NAMES = ('history', 'web_search', 'web_fetch', 'use_skill')
 
 
@@ -182,7 +185,7 @@ async def execute_github_api(arguments: dict) -> str:
         'User-Agent': 'gaojibot-host-relay',
     }
     try:
-        async with asyncio.timeout(30), httpx.AsyncClient(timeout=30, trust_env=False, follow_redirects=False) as client:
+        async with asyncio.timeout(_GITHUB_API_TIMEOUT_SECONDS), httpx.AsyncClient(timeout=_GITHUB_API_TIMEOUT_SECONDS, trust_env=False, follow_redirects=False) as client:
             response = await client.request(method, 'https://api.github.com' + path, params=query or None,
                                             json=body if method != 'GET' else None, headers=headers)
     except (TimeoutError, httpx.RequestError):

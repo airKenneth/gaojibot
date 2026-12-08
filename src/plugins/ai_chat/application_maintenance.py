@@ -7,6 +7,8 @@ from datetime import datetime
 from .handler_constants import SHANGHAI_TZ
 
 PRUNE_HOUR = 5
+# Recheck the local day/hour periodically; pruning itself remains a once-daily action.
+_PRUNE_SCHEDULE_CHECK_INTERVAL_SECONDS = 600
 
 
 class ApplicationMaintenance:
@@ -28,4 +30,4 @@ class ApplicationMaintenance:
                 pruned = await self.context.db_call(self.context.conversations.prune_requests)
                 if pruned:
                     self.context.logger.info(f"Pruned {pruned} saved model request(s).")
-            await asyncio.sleep(600)
+            await asyncio.sleep(_PRUNE_SCHEDULE_CHECK_INTERVAL_SECONDS)

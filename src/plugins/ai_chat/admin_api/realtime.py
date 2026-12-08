@@ -9,6 +9,14 @@ from collections.abc import Callable
 from .contracts import AdminServices
 
 
+# The monitor rechecks subscriptions and resource changes once per second.
+REALTIME_MONITOR_POLL_INTERVAL_SECONDS = 1.0
+# Refresh process status every two seconds while publishing console changes.
+_REALTIME_PROCESS_STATUS_REFRESH_INTERVAL_SECONDS = 2.0
+# Refresh external database and sticker state every five seconds.
+_REALTIME_EXTERNAL_STATE_REFRESH_INTERVAL_SECONDS = 5.0
+
+
 class AdminEventBroker:
     def __init__(self, version_provider: Callable[[], dict[str, int]] | None = None) -> None:
         self._sequence = self._timestamp = 0
@@ -188,13 +196,13 @@ class AdminRealtimeMonitor:
                     first = False
                 if now >= next_process:
                     changed.update(("overview", "sandboxes", "local-model"))
-                    next_process = now + 2.0
+                    next_process = now + _REALTIME_PROCESS_STATUS_REFRESH_INTERVAL_SECONDS
                 if now >= next_external:
                     changed.update(("databases", "stickers"))
-                    next_external = now + 5.0
+                    next_external = now + _REALTIME_EXTERNAL_STATE_REFRESH_INTERVAL_SECONDS
                 if changed:
                     self.broker.publish_runtime(*changed)
-                await asyncio.sleep(1.0)
+                await asyncio.sleep(REALTIME_MONITOR_POLL_INTERVAL_SECONDS)
         finally:
             self._task = None
 

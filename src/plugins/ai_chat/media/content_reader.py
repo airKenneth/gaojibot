@@ -16,6 +16,9 @@ from src.plugins.ai_chat.pinned_http import (
 )
 from .types import ExternalText, MediaDenied, bounded_text, text_link
 
+# Bound pinned media downloads while still supporting signed CDN URLs.
+_DEFAULT_MEDIA_DOWNLOAD_TIMEOUT_SECONDS = 15
+
 
 @dataclass(frozen=True)
 class DownloadedContent:
@@ -48,7 +51,8 @@ class PinnedMediaTransport(PinnedHttpTransport):
 
 
 class PinnedContentReader:
-    def __init__(self, *, transport_factory=None, max_bytes=MAX_RESPONSE_BYTES, timeout=15):
+    def __init__(self, *, transport_factory=None, max_bytes=MAX_RESPONSE_BYTES,
+                 timeout=_DEFAULT_MEDIA_DOWNLOAD_TIMEOUT_SECONDS):
         if type(max_bytes) is not int or not 1 <= max_bytes <= 100 * 1024 * 1024:
             raise MediaDenied('invalid_download_limit')
         if type(timeout) is not int or not 1 <= timeout <= 120:

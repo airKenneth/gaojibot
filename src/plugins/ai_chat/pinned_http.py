@@ -13,6 +13,8 @@ import httpx2
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_SESSION_BYTES = 8 * 1024 * 1024
 MAX_REQUEST_BYTES = 256 * 1024
+# Bound DNS resolution before refusing a destination that cannot be pinned promptly.
+_DNS_RESOLUTION_TIMEOUT_SECONDS = 5
 
 
 class McpTransportDenied(ValueError):
@@ -24,7 +26,7 @@ async def resolve_addresses(host: str, port: int) -> tuple[str, ...]:
         return (str(ipaddress.ip_address(host)),)
     except ValueError:
         pass
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(_DNS_RESOLUTION_TIMEOUT_SECONDS):
         rows = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     return tuple(sorted({row[4][0] for row in rows}))
 

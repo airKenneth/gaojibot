@@ -28,6 +28,12 @@ from .model_usage import field as _usage_field
 
 
 _logger = logging.getLogger(__name__)
+# Keep a failing provider out of rotation for two minutes by default.
+_DEFAULT_MODEL_COOLDOWN_SECONDS = 120.0
+# Keep long circuit-breaker cooldowns bounded to one hour by default.
+_DEFAULT_MODEL_LONG_COOLDOWN_SECONDS = 3600.0
+# Prevent configured provider cooldowns from creating a busy retry loop.
+_MIN_MODEL_COOLDOWN_SECONDS = 1.0
 _profile_scope: ContextVar[frozenset[str] | None] = ContextVar("completion_profile_scope", default=None)
 
 
@@ -137,12 +143,12 @@ class ModelHealthRegistry:
         self,
         *,
         failure_threshold: int = 2,
-        cooldown_seconds: float = 120.0,
-        long_cooldown_seconds: float = 3600.0,
+        cooldown_seconds: float = _DEFAULT_MODEL_COOLDOWN_SECONDS,
+        long_cooldown_seconds: float = _DEFAULT_MODEL_LONG_COOLDOWN_SECONDS,
     ) -> None:
         self.failure_threshold = max(int(failure_threshold), 1)
-        self.cooldown_seconds = max(float(cooldown_seconds), 1.0)
-        self.long_cooldown_seconds = max(float(long_cooldown_seconds), 1.0)
+        self.cooldown_seconds = max(float(cooldown_seconds), _MIN_MODEL_COOLDOWN_SECONDS)
+        self.long_cooldown_seconds = max(float(long_cooldown_seconds), _MIN_MODEL_COOLDOWN_SECONDS)
         self._circuits: dict[str, ModelCircuit] = {}
 
     def acquire(
@@ -690,8 +696,8 @@ class LLMGateway:
         *,
         catalog: ModelCatalog | None = None,
         failure_threshold: int = 2,
-        cooldown_seconds: float = 120.0,
-        long_cooldown_seconds: float = 3600.0,
+        cooldown_seconds: float = _DEFAULT_MODEL_COOLDOWN_SECONDS,
+        long_cooldown_seconds: float = _DEFAULT_MODEL_LONG_COOLDOWN_SECONDS,
         local_model: LocalModelRuntime | None = None,
     ) -> None:
         self._providers: dict[str, CompletionProvider] = (

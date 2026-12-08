@@ -14,6 +14,10 @@ import httpx
 
 MAX_PAGE_BYTES = 3 * 1024 * 1024
 MAX_REDIRECTS = 5
+# Bound DNS resolution before abandoning an otherwise valid public URL.
+_DNS_RESOLUTION_TIMEOUT_SECONDS = 5
+# Bound the complete page fetch, including redirects and streamed body reads.
+_PAGE_FETCH_TIMEOUT_SECONDS = 15
 _HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -96,7 +100,7 @@ async def public_address(host: str, port: int) -> str:
         addresses = [str(ipaddress.ip_address(host))]
     except ValueError:
         try:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(_DNS_RESOLUTION_TIMEOUT_SECONDS):
                 rows = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (OSError, TimeoutError) as exc:
             raise FetchError("域名解析失败。") from exc
@@ -139,7 +143,7 @@ def _decode(body: bytes, content_type: str) -> str:
 async def fetch_page(
     url: str,
     *,
-    timeout_seconds: float = 15,
+    timeout_seconds: float = _PAGE_FETCH_TIMEOUT_SECONDS,
     resolver=public_address,
     transport: httpx.AsyncBaseTransport | None = None,
     headers: dict[str, str] | None = None,

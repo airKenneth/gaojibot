@@ -12,6 +12,13 @@ from .context import authorize, mutation_context, mutation_payload
 from .contracts import AdminMutationContext
 
 
+# Bound the complete model-list refresh request.
+MODEL_LIST_REFRESH_TIMEOUT_SECONDS = 5
+# Retain a separate timeout for individual HTTP client operations.
+MODEL_LIST_HTTP_TIMEOUT_SECONDS = 5
+# Reuse the provider model listing for five minutes before refreshing it.
+_MODEL_LIST_CACHE_TTL_SECONDS = 300
+
 class BackgroundModelRequest(BaseModel):
     model: str
     effort: str
@@ -26,11 +33,11 @@ def create_router(context):
 
     async def available_models():
         # What the upstream serves, for the console's picker; a failure only empties the list.
-        if time.monotonic() - listed['at'] < 300:
+        if time.monotonic() - listed['at'] < _MODEL_LIST_CACHE_TTL_SECONDS:
             return listed['models']
         try:
             profile = upstream_profile(services.model_catalog, services.settings)
-            async with asyncio.timeout(5), httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            async with asyncio.timeout(MODEL_LIST_REFRESH_TIMEOUT_SECONDS), httpx.AsyncClient(timeout=MODEL_LIST_HTTP_TIMEOUT_SECONDS, trust_env=False) as client:
                 response = await client.get(profile.base_url.rstrip('/') + '/models',
                                             headers={'Authorization': 'Bearer ' + profile.api_key})
                 response.raise_for_status()

@@ -11,6 +11,14 @@ from collections.abc import Iterator, Mapping
 from src.bot_storage import DatabaseSource, open_store_connection, StoreCursor, StoreRow
 
 
+# Defer a continuation for fifteen seconds when its caller gives no delay.
+_DEFAULT_DURABLE_JOB_DEFER_DELAY_SECONDS = 15
+# Retry failed jobs after the existing ten-second default delay.
+_DEFAULT_DURABLE_JOB_RETRY_DELAY_SECONDS = 10
+# Do not schedule a deferred or retried job in the past.
+_MIN_DURABLE_JOB_DELAY_SECONDS = 0
+
+
 DurableJobStatus = Literal[
     "pending",
     "running",
@@ -253,7 +261,10 @@ class DurableJobStore:
             )
             return cursor.rowcount == 1
 
-    def defer(self, job: DurableJob, *, delay_seconds: int = 15, reason: str = "", now: int | None = None) -> bool:
+    def defer(
+        self, job: DurableJob, *, delay_seconds: int = _DEFAULT_DURABLE_JOB_DEFER_DELAY_SECONDS,
+        reason: str = "", now: int | None = None,
+    ) -> bool:
         """Release a continuation lease without charging a failure attempt."""
         timestamp = int(time.time() if now is None else now)
         with self._transaction() as cursor:
@@ -261,7 +272,7 @@ class DurableJobStore:
                 next_attempt_at=%s, lease_owner='', lease_until=NULL, last_error=%s, updated_at=%s
                 WHERE job_id=%s AND status='running' AND lease_owner=%s AND attempts=%s AND lease_until>%s
                 AND lease_generation=%s""",
-                (timestamp + max(delay_seconds, 0), reason[:2000], timestamp,
+                (timestamp + max(delay_seconds, _MIN_DURABLE_JOB_DELAY_SECONDS), reason[:2000], timestamp,
                  job.job_id, job.lease_owner, job.attempts, timestamp, job.lease_generation))
             return cursor.rowcount == 1
 
@@ -301,7 +312,7 @@ class DurableJobStore:
         error: str,
         *,
         retryable: bool = True,
-        retry_delay_seconds: int = 10,
+        retry_delay_seconds: int = _DEFAULT_DURABLE_JOB_RETRY_DELAY_SECONDS,
         now: int | None = None,
         lease_generation: int | None = None,
     ) -> bool:
@@ -320,7 +331,7 @@ class DurableJobStore:
                 return False
             can_retry = retryable and int(row["attempts"]) < int(row["max_attempts"])
             status = "pending" if can_retry else "failed"
-            next_attempt_at = timestamp + max(int(retry_delay_seconds), 0)
+            next_attempt_at = timestamp + max(int(retry_delay_seconds), _MIN_DURABLE_JOB_DELAY_SECONDS)
             finished_at = None if can_retry else timestamp
             cursor.execute(
                 """

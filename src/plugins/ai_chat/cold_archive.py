@@ -13,6 +13,8 @@ from src.bot_storage import DatabaseError, PostgresDatabase
 
 
 EMPTY_MESSAGE_BODY_JSON = '{"v":1,"nodes":[]}'
+# Run archive maintenance periodically while allowing the explicit wake event to interrupt.
+_ARCHIVE_CYCLE_INTERVAL_SECONDS = 60
 
 
 class ColdArchiveError(RuntimeError):
@@ -31,7 +33,7 @@ class ColdArchiveService:
         media_retention_days: int = 30,
         delivery_retention_days: int = 7,
         delivery_min_bytes: int = 1024 * 1024,
-        interval_seconds: int = 60,
+        interval_seconds: int = _ARCHIVE_CYCLE_INTERVAL_SECONDS,
         batch_size: int = 20,
         warning: Callable[[str], object] | None = None,
     ) -> None:

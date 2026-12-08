@@ -12,7 +12,10 @@ from ..media.types import MediaRef, MediaDenied, text_link
 from .media_budget import OCRUsage
 from ..media.vision_adapter import VisionAdapter
 
-
+# Bounded file reads may fetch larger workspace artifacts than message media.
+_MEDIA_FILE_FETCH_TIMEOUT_SECONDS = 120
+# Cap image and ordinary media downloads at the existing thirty-second limit.
+_MEDIA_DOWNLOAD_TIMEOUT_CAP_SECONDS = 30
 
 
 class MediaService:
@@ -21,10 +24,10 @@ class MediaService:
         self.runtime, self.token, self.app, self.config = runtime, token, app, config
         self.closed = False
         self.fetcher = PinnedContentReader(max_bytes=config.max_download_bytes,
-                                          timeout=min(config.timeout_seconds, 30))
-        self.file_fetcher = PinnedContentReader(max_bytes=100*1024*1024, timeout=120)
+                                          timeout=min(config.timeout_seconds, _MEDIA_DOWNLOAD_TIMEOUT_CAP_SECONDS))
+        self.file_fetcher = PinnedContentReader(max_bytes=100*1024*1024, timeout=_MEDIA_FILE_FETCH_TIMEOUT_SECONDS)
         self.image_fetcher = PinnedContentReader(max_bytes=min(app.settings.media_max_vision_bytes, 100*1024*1024),
-                                                timeout=min(config.timeout_seconds, 30))
+                                                timeout=min(config.timeout_seconds, _MEDIA_DOWNLOAD_TIMEOUT_CAP_SECONDS))
         worker = getattr(app, 'vision_worker', None)
         self.vision = VisionAdapter(worker, timeout=config.timeout_seconds) if config.ocr and worker is not None and getattr(app,'usage_store',None) is not None else None
         self.asr = None

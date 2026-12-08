@@ -26,6 +26,12 @@ _STRIP_QUERY_PARAMS = frozenset({"spm", "from", "fbclid", "gclid", "vd_source"})
 _CODE_FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\r\n]*)$")
 _INLINE_MARKER = re.compile(r"(?<!`)(`{3,})(?!`)")
 _CITATION_RE = re.compile(r"\[(\d+)\]")
+# Bound a provider search request while leaving time for its HTTP response.
+_SEARCH_REQUEST_TIMEOUT_SECONDS = 10
+# Reserve only three seconds for Exa fallback after a browser provider timeout.
+_EXA_FALLBACK_TIMEOUT_CAP_SECONDS = 3
+# Bound browser-assisted search by the existing ten-second provider window.
+_BROWSER_SEARCH_TIMEOUT_CAP_SECONDS = 10
 
 
 @dataclass(frozen=True)
@@ -62,7 +68,7 @@ def clean_search_query(query: str) -> str:
 
 
 async def search_web(
-    queries: list[str], *, max_results: int = 10, timeout_seconds: int = 10,
+    queries: list[str], *, max_results: int = 10, timeout_seconds: int = _SEARCH_REQUEST_TIMEOUT_SECONDS,
     api_key: str = "", transport: httpx.AsyncBaseTransport | None = None,
     all_results: list[SearchResult] | None = None, browser=None,
 ) -> list[SearchResult]:
@@ -93,11 +99,11 @@ async def _search_query(client: httpx.AsyncClient, query: str, limit: int,
             deadline = timeout
             if provider == "browser":
                 if previous == "timeout":
-                    provider, deadline = "exa", min(3, timeout / 2)
+                    provider, deadline = "exa", min(_EXA_FALLBACK_TIMEOUT_CAP_SECONDS, timeout / 2)
                 elif browser is None:
                     continue
                 else:
-                    deadline = min(10, timeout)
+                    deadline = min(_BROWSER_SEARCH_TIMEOUT_CAP_SECONDS, timeout)
             if provider == "bocha" and (not api_key or _bocha_exhausted):
                 break
             results = []

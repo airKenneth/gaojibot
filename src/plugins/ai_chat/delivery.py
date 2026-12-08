@@ -15,6 +15,12 @@ from .message_ir import MessageBody, body_from_json, body_to_json, render_fallba
 from .platform_types import EndpointKey
 
 
+# Retry an unsent delivery after a short default backoff.
+_DEFAULT_UNSENT_DELIVERY_DELAY_SECONDS = 30
+# Retry a failed delivery after the existing thirty-second default delay.
+_DEFAULT_DELIVERY_RETRY_DELAY_SECONDS = 30
+
+
 DeliveryStatus = Literal[
     "pending",
     "sending",
@@ -313,7 +319,7 @@ class DeliveryStore:
                     claimed.append(stored)
         return [self._row(row) for row in claimed]
 
-    def defer_unsent(self, delivery: Delivery, reason: str, *, delay_seconds: int = 30) -> bool:
+    def defer_unsent(self, delivery: Delivery, reason: str, *, delay_seconds: int = _DEFAULT_UNSENT_DELIVERY_DELAY_SECONDS) -> bool:
         """Only before calling the transport: disconnection is not a send attempt."""
         now = int(time.time())
         with self._transaction() as cursor:
@@ -370,7 +376,7 @@ class DeliveryStore:
         error: str,
         *,
         retryable: bool = False,
-        retry_seconds: int = 30,
+        retry_seconds: int = _DEFAULT_DELIVERY_RETRY_DELAY_SECONDS,
         now: int | None = None,
     ) -> bool:
         timestamp = int(time.time() if now is None else now)

@@ -20,6 +20,10 @@ from ..model_billing import scoped
 from .job_actions import receipt_details, receipt_summary
 
 
+# Background-agent tool calls need the existing extended completion window.
+BACKGROUND_TOOL_TIMEOUT_SECONDS = 310
+
+
 async def present(service, row, *, question=None):
     tasks = getattr(service.runtime,'conversation_tasks',None)
     with tasks.track(row['endpoint_key'],row['conversation_generation'],
@@ -180,7 +184,7 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
                         tools,
                         ignore_unknown_fields=True,
                         policies={
-                            name: replace(policy_for_tool(name), timeout_seconds=310)
+                            name: replace(policy_for_tool(name), timeout_seconds=BACKGROUND_TOOL_TIMEOUT_SECONDS)
                             for name in ('send_file', 'send_file_from_sandbox', 'send_image', 'shell', 'run_code')
                         },
                     ),

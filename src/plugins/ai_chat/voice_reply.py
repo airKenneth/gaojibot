@@ -7,8 +7,12 @@ import miniaudio
 import pysilk
 
 
+# Bound the provider stream so a stalled synthesis does not hold the request forever.
+_SPEECH_SYNTHESIS_TIMEOUT_SECONDS = 60
+
+
 async def synthesize(text):
-    async with asyncio.timeout(60):
+    async with asyncio.timeout(_SPEECH_SYNTHESIS_TIMEOUT_SECONDS):
         audio = bytearray()
         async for chunk in edge_tts.Communicate(text, 'zh-CN-liaoning-XiaobeiNeural').stream():
             if chunk['type'] == 'audio':

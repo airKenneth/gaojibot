@@ -28,7 +28,8 @@ SOURCES = (
 MAX_BYTES = 256 * 1024
 MAX_ITEMS_PER_SOURCE = 5
 MAX_INSPECTED = 50
-SOURCE_TIMEOUT = 8
+# Bound public RSS requests before abandoning an unavailable publisher feed.
+_SOURCE_FETCH_TIMEOUT_SECONDS = 8
 MAX_AGE = 14 * 86400
 CANDIDATE_TTL = 3 * 86400
 TOPICS = {"music": "音乐", "book": "书籍", "film": "电影", "map": "地图",
@@ -136,7 +137,7 @@ def _parse_feed(data: bytes, source: tuple, now: int) -> list[dict]:
 
 
 async def _fetch(source: tuple, now: int, transport=None) -> list[dict]:
-    async with asyncio.timeout(SOURCE_TIMEOUT):
+    async with asyncio.timeout(_SOURCE_FETCH_TIMEOUT_SECONDS):
         async with httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False,
                                      headers={"User-Agent": "gaoji-interest/1.0", "Accept": "application/rss+xml, application/xml",
                                               "Accept-Encoding": "identity"}) as client:
