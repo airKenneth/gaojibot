@@ -1,5 +1,6 @@
 """Inspect and stop background jobs, and choose their model, in the authenticated console."""
 import asyncio
+import logging
 import time
 
 from fastapi import Depends, Header, HTTPException
@@ -34,7 +35,8 @@ def create_router(context):
                                             headers={'Authorization': 'Bearer ' + profile.api_key})
                 response.raise_for_status()
                 listed['models'] = sorted(str(item['id']) for item in response.json().get('data', []))
-        except Exception:
+        except Exception as error:  # noqa: BLE001  # return an empty picker list but report the failed upstream refresh
+            logging.getLogger(__name__).warning('Background model list refresh failed error=%s', type(error).__name__)
             listed['models'] = []
         listed['at'] = time.monotonic()
         return listed['models']
