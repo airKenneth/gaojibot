@@ -40,7 +40,7 @@ class ProgressEmitter:
             return {'ok':False, 'reason':'progress_text_empty'}
         try:
             result = await self.database_calls(self._queue, text.strip()[:self.max_chars], active_tool_step.get())
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report a safe progress enqueue failure to the tool caller
             self._enqueue_failed(error)
             return {'ok':False, 'reason':'progress_unavailable'}
         if self.wake is not None:
