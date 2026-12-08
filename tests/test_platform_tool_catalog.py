@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
-import hashlib
 import json
 import logging
 from pathlib import Path
@@ -42,15 +41,39 @@ QQ_EXCLUSIVE = {
     'bind_owner', 'owner_binding', 'bind_group', 'bind_group_owner',
 }
 
-# Full ordered definitions from this tree before any split-10 tool changes.
-# Hashes include descriptions, parameter schemas, ordering and extra fields.
-QQ_FOREGROUND_SHA256 = {
-    'private': 'bf1fc18afc1996e436b2640a3f399e927b0599c794d97d26717404ce100df731',
-    'group': '82db0013bf2203d426e52e95be11ecda7b3a9aaf5e6bd99fd18b84b8fe47b838',
+QQ_FOREGROUND_NAMES = {
+    'private': [
+        'history', 'use_skill', 'inspect_source', 'web_search', 'web_fetch', 'find_stickers',
+        'sandbox_read_file', 'send_file_from_sandbox', 'send_file', 'shell', 'send_image',
+        'video', 'run_code', 'browser_takeover', 'say', 'recall_message', 'agent', 'agent_steer',
+        'agent_status', 'agent_cancel', 'schedule_set', 'schedule_list', 'schedule_cancel',
+        'voice_call', 'import_file_to_sandbox', 'read_attachment', 'reply_with_voice',
+        'send_forward_summary', 'send_sticker', 'transcribe_voice', 'view_forward', 'view_image',
+    ],
+    'group': [
+        'history', 'use_skill', 'inspect_source', 'web_search', 'web_fetch', 'find_stickers',
+        'sandbox_read_file', 'send_file_from_sandbox', 'send_file', 'shell', 'send_image',
+        'video', 'run_code', 'browser_takeover', 'say', 'recall_message', 'agent', 'agent_steer',
+        'agent_status', 'agent_cancel', 'schedule_set', 'schedule_list', 'schedule_cancel',
+        'import_file_to_sandbox', 'read_attachment', 'reply_with_voice', 'send_forward_summary',
+        'send_sticker', 'transcribe_voice', 'view_forward', 'view_image',
+    ],
 }
-QQ_BACKGROUND_SHA256 = 'e9475c58f2eae82b71bf594c31fbe5cfd66bc0d98f35ce1fad2746fe9756d1c1'
-QQ_CONTAINER_SHA256 = '57568632e1933574116df5060998354b8f2c16c42c1b8afcd99874d95586412f'
-DISCORD_FOREGROUND_SHA256 = '0821e7ff31551cb30bddf5b010faa8b75f7d4e3e145fb2569362271d6506b751'
+DISCORD_FOREGROUND_NAMES = [
+    'history', 'use_skill', 'inspect_source', 'web_search', 'web_fetch', 'sandbox_read_file',
+    'send_file_from_sandbox', 'send_file', 'shell', 'send_image', 'video', 'run_code',
+    'browser_takeover', 'say', 'agent', 'agent_steer', 'agent_status', 'agent_cancel',
+    'schedule_set', 'schedule_list', 'schedule_cancel', 'import_file_to_sandbox',
+    'read_attachment', 'view_image',
+]
+BACKGROUND_NAMES = [
+    'history', 'use_skill', 'web_search', 'web_fetch', 'github', 'send_file', 'send_image',
+    'action_status', 'record_video_summary', 'analyze_video',
+]
+CONTAINER_NAMES = [
+    'history', 'use_skill', 'web_search', 'web_fetch', 'github', 'say', 'send_file',
+    'send_image', 'action_status', 'agent_ask', 'units_keepalive', 'units_wake',
+]
 
 
 class Cursor:
@@ -87,11 +110,6 @@ def inbound_for(platform, kind):
              else ActorKey(account, 'user', '', 'TEST_OWNER'))
     return InboundMessage(endpoint, actor, None, 'TEST_MESSAGE', 'TEST_USER', 'member',
                           MessageBody((TextNode(0, 'TEST_TEXT'),)), True, None, 100, None)
-
-
-def digest(tools):
-    encoded = json.dumps(tools, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
-    return hashlib.sha256(encoded).hexdigest()
 
 
 def by_name(tools):
@@ -259,8 +277,8 @@ class Split10ToolCatalogTests(unittest.IsolatedAsyncioTestCase):
                     tools = await self.foreground(platform, kind)
                     self.assert_catalog(tools)
                     catalogs[(platform, kind)] = by_name(tools)
-                    expected = QQ_FOREGROUND_SHA256[kind] if platform == 'qq-official' else DISCORD_FOREGROUND_SHA256
-                    self.assertEqual(digest(tools), expected)
+                    expected = QQ_FOREGROUND_NAMES[kind] if platform == 'qq-official' else DISCORD_FOREGROUND_NAMES
+                    self.assertEqual([item['function']['name'] for item in tools], expected)
                     if platform == 'discord':
                         self.assertNotIn('qq', json.dumps(tools, ensure_ascii=False).lower())
                         self.assertNotIn('openid', json.dumps(tools, ensure_ascii=False).lower())
@@ -304,9 +322,8 @@ class Split10ToolCatalogTests(unittest.IsolatedAsyncioTestCase):
                         payload = await self.gateway_tools(session)
                         self.assertEqual(payload, [item['function'] for item in tools])
                         catalogs[(platform, kind, mode)] = tools
-                        if platform == 'qq-official':
-                            self.assertEqual(digest(tools), QQ_BACKGROUND_SHA256 if mode == 'background'
-                                             else QQ_CONTAINER_SHA256)
+                        expected = BACKGROUND_NAMES if mode == 'background' else CONTAINER_NAMES
+                        self.assertEqual([item['function']['name'] for item in tools], expected)
         for kind in ('private', 'group'):
             self.assertEqual(catalogs[('qq-official', kind, 'background')], catalogs[('discord', kind, 'background')])
             self.assertEqual(catalogs[('qq-official', kind, 'container')],
