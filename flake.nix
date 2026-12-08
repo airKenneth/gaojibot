@@ -208,7 +208,7 @@
           '';
       imports = pkgs.runCommand "gaoji-import-check" {} ''
         cd ${package}/share/gaoji
-        ${virtualenv}/bin/python -c 'import alembic, edge_tts, httpx, miniaudio, fastapi, uvicorn, aiohttp, openai, opentelemetry.sdk, prometheus_client, psycopg, psycopg_pool, pygments, pysilk, sqlalchemy'
+        ${virtualenv}/bin/python -c 'import alembic, edge_tts, httpx, miniaudio, fastapi, uvicorn, aiohttp, openai, opentelemetry.sdk, prometheus_client, psycopg, psycopg_pool, pysilk, sqlalchemy'
         ${virtualenv}/bin/python -c 'import ast, pathlib; [ast.parse(path.read_text(encoding="utf-8"), filename=str(path)) for path in pathlib.Path("src").rglob("*.py")]'
         touch "$out"
       '';
