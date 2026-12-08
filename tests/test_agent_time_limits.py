@@ -19,8 +19,8 @@ class AgentTimeLimitTests(unittest.IsolatedAsyncioTestCase):
         endpoint = EndpointKey(account,'group','TEST_GROUP')
         other = EndpointKey(account,'group','TEST_OTHER')
         with self.store.transaction() as cursor:
-            cursor.execute('INSERT INTO conversation_settings(scope_key,agent_timeout_hours) VALUES (?,1)',(self.source['scope_key'],))
-            cursor.execute('INSERT INTO conversation_settings(scope_key,agent_timeout_hours) VALUES (?,4)',(endpoint.scope.key,))
+            cursor.execute('INSERT INTO conversation_settings(scope_key,agent_timeout_hours) VALUES (%s,1)',(self.source['scope_key'],))
+            cursor.execute('INSERT INTO conversation_settings(scope_key,agent_timeout_hours) VALUES (%s,4)',(endpoint.scope.key,))
             self.assertEqual(self.store.hours(cursor,other),6)
             hours = self.store.hours(cursor,endpoint)
             self.assertEqual(hours,4)

@@ -8,7 +8,7 @@ def metadata(cursor, source):
     if actor is not None:
         row = cursor.execute(
             '''SELECT principal_id,display_name FROM principal_identities
-            WHERE platform=? AND account_key=? AND identity_kind=? AND identity_namespace=? AND native_user_id=?''',
+            WHERE platform=%s AND account_key=%s AND identity_kind=%s AND identity_namespace=%s AND native_user_id=%s''',
             (actor.account.platform, actor.account.key, actor.identity_kind, actor.identity_namespace, actor.native_user_id),
         ).fetchone()
         if row is not None:

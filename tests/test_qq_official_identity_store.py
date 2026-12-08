@@ -50,7 +50,7 @@ class IdentityStoreTests(unittest.TestCase):
         with self.tx() as cursor:
             cursor.execute("""INSERT INTO platform_accounts
                 (account_key,platform,enabled,gateway_state,created_at,updated_at)
-                VALUES (?,?,TRUE,'idle',?,?)""", (account.key, account.platform, NOW - 10, NOW - 10))
+                VALUES (%s,%s,TRUE,'idle',%s,%s)""", (account.key, account.platform, NOW - 10, NOW - 10))
 
     def make_lease(self, account):
         lease = DedicatedAccountLease(self.database.dsn, account, schema=self.database.schema, clock=lambda: NOW - 5)
@@ -59,7 +59,7 @@ class IdentityStoreTests(unittest.TestCase):
 
     def row(self, account=None):
         with self.tx() as cursor:
-            return dict(cursor.execute("SELECT * FROM platform_accounts WHERE account_key=?",
+            return dict(cursor.execute("SELECT * FROM platform_accounts WHERE account_key=%s",
                                        ((account or self.account).key,)).fetchone())
 
     def observe_ready(self, payload=None, *, now=NOW, token=None):

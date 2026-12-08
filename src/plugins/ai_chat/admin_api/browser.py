@@ -26,7 +26,7 @@ def parse_endpoint(value):
 
 
 def existing(cursor, endpoint):
-    row = cursor.execute('SELECT endpoint_key FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
+    row = cursor.execute('SELECT endpoint_key FROM platform_endpoints WHERE endpoint_key=%s', (endpoint.key,)).fetchone()
     if row is None:
         raise HTTPException(404, '找不到该 QQ 会话')
 
@@ -89,7 +89,7 @@ def create_router(context):
                         SELECT after_json FROM admin_audit_log WHERE resource_key='browser'
                             AND resource_version=a.resource_version AND action='browser.clear.result'
                         ORDER BY audit_id DESC LIMIT 1) r ON TRUE
-                    WHERE a.resource_key='browser' AND a.action='browser.clear.requested' AND a.target=?
+                    WHERE a.resource_key='browser' AND a.action='browser.clear.requested' AND a.target=%s
                     ORDER BY a.audit_id DESC LIMIT 5''',(target(endpoint),)).fetchall()
                 for row in rows:
                     value = json.loads(row['after_json'])
@@ -168,7 +168,7 @@ def create_router(context):
         def finish():
             with transaction() as cursor:
                 cursor.execute('''INSERT INTO admin_audit_log(resource_key,resource_version,actor,action,target,status,
-                    before_json,after_json,error,created_at) VALUES ('browser',?,?,'browser.clear.result',?,?,'{}',?,'',?)''',
+                    before_json,after_json,error,created_at) VALUES ('browser',%s,%s,'browser.clear.result',%s,%s,'{}',%s,'',%s)''',
                     (receipt.resource_version,info.actor,target(endpoint),'succeeded' if state=='cleared' else 'failed',
                         json.dumps(outcome,separators=(',',':')),int(time.time())))
         try:

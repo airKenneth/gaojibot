@@ -48,7 +48,7 @@ def vm_plan_idem(account_key: str, endpoint_key: str, request_id: str) -> str:
 
 
 def vm_delivery_denial(cursor, *, token, delivery, admission) -> str | None:
-    plan = cursor.execute("SELECT * FROM delivery_plans WHERE plan_id=?", (delivery["plan_id"],)).fetchone()
+    plan = cursor.execute("SELECT * FROM delivery_plans WHERE plan_id=%s", (delivery["plan_id"],)).fetchone()
     if plan is None or digest(plan["manifest_json"]) != plan["manifest_digest"]:
         return "vm_source_unavailable"
     manifest = json.loads(plan["manifest_json"])
@@ -61,7 +61,7 @@ def vm_delivery_denial(cursor, *, token, delivery, admission) -> str | None:
         return "vm_source_unavailable"
     session = cursor.execute(
         """SELECT 1 FROM platform_vm_sessions
-        WHERE endpoint_key=? AND sandbox_id=? AND token_generation=? AND revoked_at IS NULL""",
+        WHERE endpoint_key=%s AND sandbox_id=%s AND token_generation=%s AND revoked_at IS NULL""",
         (endpoint.key, meta.get("sandbox_id"), meta.get("token_generation")),
     ).fetchone()
     if session is None:
@@ -160,8 +160,8 @@ class VMHTTP(SharedVMHTTP):
                               raw_data={"sha256": sha, "size": len(content)}),
                 )))
                 cursor.execute(
-                    "UPDATE delivery_plans SET manifest_json=?, manifest_digest=? WHERE plan_id=?",
+                    "UPDATE delivery_plans SET manifest_json=%s, manifest_digest=%s WHERE plan_id=%s",
                     (manifest, digest(manifest), ref.plan_id),
                 )
-                cursor.execute("UPDATE deliveries SET body_json=? WHERE plan_id=?", (body, ref.plan_id))
+                cursor.execute("UPDATE deliveries SET body_json=%s WHERE plan_id=%s", (body, ref.plan_id))
             return ref.plan_id, ref.delivery_ids[0]

@@ -67,7 +67,7 @@ def usage_for_actor(cursor, inbound):
         COALESCE(SUM(t.total_tokens),0) AS total_tokens
         FROM platform_turn_executions x JOIN agent_turns t ON t.turn_id=x.journal_turn_id
         JOIN turn_visibility v ON v.scope_key=t.scope_key
-        WHERE x.account_key=? AND x.endpoint_key=? AND x.requester_actor_key=?
+        WHERE x.account_key=%s AND x.endpoint_key=%s AND x.requester_actor_key=%s
           AND t.turn_ordinal>=v.min_turn_ordinal AND t.status<>'running'""",
         (endpoint.account.key, endpoint.key, actor.key)).fetchone()
     return {key: int(row[key] if row else 0) for key in ("turns", "input_tokens", "output_tokens", "total_tokens")}

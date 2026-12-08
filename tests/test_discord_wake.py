@@ -108,7 +108,7 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_stopped_wake_never_calls_model_or_enqueues(self):
         with self.store.transaction() as cursor:
-            cursor.execute('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,1)',
+            cursor.execute('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)',
                            (self.endpoint.scope.key,))
         with patch('src.plugins.ai_chat.agent_loop._create_completion') as completion:
             with self.assertRaisesRegex(PermissionError, '会话已停止'):
@@ -141,7 +141,7 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         runtime.jobs, runtime._calls = self.jobs, self.calls
         self.app.sandbox_manager = SimpleNamespace(backend='vm')
         service = background_agents(runtime, self.token, self.app)
-        route = self.rows('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=?', (self.endpoint.key,))[0]
+        route = self.rows('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=%s', (self.endpoint.key,))[0]
         source = {'account_key': self.account.key, 'endpoint_key': self.endpoint.key,
                   'actor_key': self.accepted.ingested.sender_actor_key, 'scope_key': self.endpoint.scope.key,
                   'source_execution_id': None, 'canonical_message_id': self.accepted.ingested.canonical_message_id,
@@ -176,7 +176,7 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
                   'source_execution_id': 'TEST_EXECUTION', 'profile': 'test',
                   'canonical_message_id': self.accepted.ingested.canonical_message_id,
                   'native_message_id': 'TEST_MESSAGE', 'endpoint_generation': 1, 'route_epoch': 1}
-        route = self.rows('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=?', (self.endpoint.key,))[0]
+        route = self.rows('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=%s', (self.endpoint.key,))[0]
         source.update(endpoint_generation=route['generation'], route_epoch=route['route_epoch'])
         with self.store.transaction() as cursor:
             schedule = service.schedules.store.create(cursor, source, kind='turn', text='TEST_SCHEDULE', cron='0 * * * *')
@@ -191,7 +191,7 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(requests), 1, self.app.logger.warning.call_args_list)
         self.assertIn('TEST_SCHEDULE', str(requests[0]['messages']))
         self.assertIn(NOTES, requests[0]['messages'][0]['content'])
-        row = self.rows('SELECT next_at,last_error FROM schedules WHERE id=?', (schedule['id'],))[0]
+        row = self.rows('SELECT next_at,last_error FROM schedules WHERE id=%s', (schedule['id'],))[0]
         self.assertGreater(row['next_at'], due)
         self.assertEqual(row['last_error'], '')
         self.assertEqual(self.rows('SELECT endpoint_key FROM delivery_plans'), [{'endpoint_key': self.endpoint.key}])
@@ -200,13 +200,13 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
     async def test_background_question_uses_real_source_and_discord_notes(self):
         from src.discord_api.events import parse_dispatch
         import json
-        event = self.rows('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (self.accepted.inbox_id,))[0]
+        event = self.rows('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (self.accepted.inbox_id,))[0]
         from src.plugins.ai_chat.application.background_agents import BackgroundAgents
         decoded = self.identity.decode(parse_dispatch(json.loads(event['payload_json'])), int(self.store.clock()))
         owner = BackgroundAgents.__new__(BackgroundAgents)
         owner.runtime, owner.clock, owner.token = self.service.runtime, self.service.clock, self.token
         owner.source_role = self.store.source_role
-        route = self.rows('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=?',
+        route = self.rows('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=%s',
                           (decoded.endpoint.key,))[0]
         row = {'job_id': 7, 'profile': 'test', 'account_key': self.account.key,
                'endpoint_key': decoded.endpoint.key, 'actor_key': decoded.actor.key,

@@ -120,7 +120,7 @@ class BindingReducer:
         if context.endpoint.kind != "private" or self.authority.configured_owner(context.actor) is None:
             return BindingDecision("denied", "只有已配置的 owner 可以申请群绑定码。")
         endpoint = cursor.execute("""SELECT membership_state,binding_state FROM platform_endpoints
-            WHERE endpoint_key=? AND account_key=? FOR UPDATE""",
+            WHERE endpoint_key=%s AND account_key=%s FOR UPDATE""",
             (context.endpoint.key, context.endpoint.account.key)).fetchone()
         if endpoint is None or endpoint['membership_state'] != 'present' or endpoint['binding_state'] == 'revoked':
             return BindingDecision("denied", "当前私聊不可用。")
@@ -129,8 +129,8 @@ class BindingReducer:
         code = f"{secrets.randbelow(1_000_000):06d}"
         code_hmac = self._owner_code_hash(context.endpoint.account, context.actor.key,
                                           lease_token.epoch, expires_at, code)
-        cursor.execute("""UPDATE platform_accounts SET owner_link_actor_key=?,owner_link_code_hmac=?,
-            owner_link_expires_at=?,owner_link_epoch=?,updated_at=? WHERE account_key=?""",
+        cursor.execute("""UPDATE platform_accounts SET owner_link_actor_key=%s,owner_link_code_hmac=%s,
+            owner_link_expires_at=%s,owner_link_epoch=%s,updated_at=%s WHERE account_key=%s""",
             (context.actor.key, code_hmac, expires_at, lease_token.epoch, now, context.endpoint.account.key))
         audit(cursor, account=context.endpoint.account, action="owner-code.issued",
               actor=context.actor.key, target="owner-link-code", outcome="issued", now=now)
@@ -147,13 +147,13 @@ class BindingReducer:
         account = context.endpoint.account
         row = cursor.execute("""SELECT owner_link_actor_key,owner_link_code_hmac,
             owner_link_expires_at,owner_link_epoch FROM platform_accounts
-            WHERE account_key=? FOR UPDATE""", (account.key,)).fetchone()
+            WHERE account_key=%s FOR UPDATE""", (account.key,)).fetchone()
         if row["owner_link_code_hmac"] is None:
             return BindingDecision("invalid", "群绑定码无效或已失效。")
         now = int(self.clock())
         cursor.execute("""UPDATE platform_accounts SET owner_link_actor_key=NULL,
-            owner_link_code_hmac=NULL,owner_link_expires_at=NULL,owner_link_epoch=NULL,updated_at=?
-            WHERE account_key=? AND owner_link_code_hmac=? AND owner_link_epoch=?""",
+            owner_link_code_hmac=NULL,owner_link_expires_at=NULL,owner_link_epoch=NULL,updated_at=%s
+            WHERE account_key=%s AND owner_link_code_hmac=%s AND owner_link_epoch=%s""",
             (now, account.key, row["owner_link_code_hmac"], row["owner_link_epoch"]))
         owner = ActorKey.parse(row["owner_link_actor_key"])
         expected = self._owner_code_hash(account, owner.key, row["owner_link_epoch"],
@@ -163,14 +163,14 @@ class BindingReducer:
                 or not hmac.compare_digest(row["owner_link_code_hmac"], expected)):
             return BindingDecision("invalid", "群绑定码无效或已失效。")
         endpoint = cursor.execute("""SELECT * FROM platform_endpoints
-            WHERE endpoint_key=? AND account_key=? FOR UPDATE""",
+            WHERE endpoint_key=%s AND account_key=%s FOR UPDATE""",
             (context.endpoint.key, account.key)).fetchone()
         if (endpoint is None or endpoint["membership_state"] != "present"
                 or endpoint['binding_state'] == 'revoked'):
             return BindingDecision("invalid", "群绑定码无效或已失效。")
         links = cursor.execute("""SELECT actor_key,configured_owner_actor_key AS owner_key
-            FROM qq_official_owner_actor_links WHERE endpoint_key=? AND endpoint_generation=?
-              AND state='active' AND configured_owner_actor_key=ANY(?)""",
+            FROM qq_official_owner_actor_links WHERE endpoint_key=%s AND endpoint_generation=%s
+              AND state='active' AND configured_owner_actor_key=ANY(%s)""",
             (context.endpoint.key, endpoint['generation'], list(self.authority.owner_actor_keys))).fetchall()
         if (endpoint['binding_state'] == 'active' and not links) or any(
                 (link['actor_key'], link['owner_key']) != (context.actor.key, owner.key) for link in links):
@@ -178,7 +178,7 @@ class BindingReducer:
         activate_route(cursor, context.endpoint, now)
         cursor.execute("""INSERT INTO qq_official_owner_actor_links
             (endpoint_key,account_key,actor_key,configured_owner_actor_key,endpoint_generation,
-             revision,state,created_at,updated_at) VALUES (?,?,?,?,?,1,'active',?,?)
+             revision,state,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,1,'active',%s,%s)
             ON CONFLICT(endpoint_key,actor_key) DO UPDATE SET configured_owner_actor_key=excluded.configured_owner_actor_key,
             endpoint_generation=excluded.endpoint_generation,revision=qq_official_owner_actor_links.revision+1,
             state='active',updated_at=excluded.updated_at""",
@@ -210,16 +210,16 @@ class BindingReducer:
         self._guard(cursor, lease_token, account)
         cursor.execute("""UPDATE platform_accounts SET owner_link_actor_key=NULL,
             owner_link_code_hmac=NULL,owner_link_expires_at=NULL,owner_link_epoch=NULL
-            WHERE account_key=? AND owner_link_code_hmac=?""", (account.key, code_hmac))
+            WHERE account_key=%s AND owner_link_code_hmac=%s""", (account.key, code_hmac))
 
 
 def control_authorized(cursor, inbox_id, endpoint, actor):
-    row = cursor.execute("SELECT 1 FROM platform_inbound_events WHERE inbox_id=? AND endpoint_key=? AND control_actor_key=? AND reason_code='binding_control' AND status='processed'",
+    row = cursor.execute("SELECT 1 FROM platform_inbound_events WHERE inbox_id=%s AND endpoint_key=%s AND control_actor_key=%s AND reason_code='binding_control' AND status='processed'",
         (inbox_id, endpoint.key, actor.key)).fetchone()
     return row is not None
 
 
 def control_for_delivery(cursor, delivery):
-    row = cursor.execute('SELECT manifest_json FROM delivery_plans WHERE plan_id=?', (delivery['plan_id'],)).fetchone()
+    row = cursor.execute('SELECT manifest_json FROM delivery_plans WHERE plan_id=%s', (delivery['plan_id'],)).fetchone()
     control = json.loads(row['manifest_json']).get('control') if row else None
     return control.get('control_id') if isinstance(control, dict) else None

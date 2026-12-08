@@ -72,7 +72,7 @@ class BillingViewsTests(unittest.TestCase):
         self.profile = replace(self.profile,pricing=None)
         with self.store.transaction() as cursor:
             cursor.execute('''INSERT INTO usage_events(scope_key,source,provider,model,input_tokens,output_tokens,occurred_at)
-                VALUES (?,'program_wake_bound','TEST','TEST',999999,888888,?)''',(self.endpoint.scope.key,self.now))
+                VALUES (%s,'program_wake_bound','TEST','TEST',999999,888888,%s)''',(self.endpoint.scope.key,self.now))
         self.assertEqual(self.totals()[86400]['cost_usd'],Decimal('0.00132'))
         self.assertEqual(self.totals()[86400]['input_tokens'],1000)
 

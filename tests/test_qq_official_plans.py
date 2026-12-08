@@ -50,7 +50,7 @@ class PlanTests(OutboxFixture):
                 replay = self.enqueue(logical_key=purpose, purpose=purpose, expires_at=deadline)
                 self.assertEqual(first.delivery_ids, replay.delivery_ids)
                 self.assertFalse(replay.created)
-                stored = self.query("SELECT expires_at FROM delivery_plans WHERE plan_id=?", (first.plan_id,))[0]
+                stored = self.query("SELECT expires_at FROM delivery_plans WHERE plan_id=%s", (first.plan_id,))[0]
                 self.assertEqual(stored["expires_at"], deadline)
 
     def test_direct_plan_validates_configured_wait_limit_without_bool_coercion(self):

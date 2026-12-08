@@ -96,7 +96,7 @@ class ColdArchiveService:
                   AND local_deleted_at IS NULL
                   AND status = 'ready'
                 ORDER BY media_id
-                LIMIT ?
+                LIMIT %s
                 """,
                 (self.batch_size,),
             ).fetchall()
@@ -130,9 +130,9 @@ class ColdArchiveService:
                 cursor.execute(
                     """
                     UPDATE media_blobs
-                    SET archive_path = ?, archived_at = ?,
+                    SET archive_path = %s, archived_at = %s,
                         last_accessed_at = COALESCE(last_accessed_at, last_seen_at)
-                    WHERE media_id = ?
+                    WHERE media_id = %s
                       AND (archived_at IS NULL OR archive_path = '')
                     """,
                     (archive_path, archived_at, media_id),
@@ -141,7 +141,7 @@ class ColdArchiveService:
                 cursor.execute(
                     """
                     UPDATE media_blobs SET status = 'missing'
-                    WHERE media_id = ? AND status = 'ready'
+                    WHERE media_id = %s AND status = 'ready'
                       AND (archived_at IS NULL OR archive_path = '')
                     """,
                     (media_id,),
@@ -164,10 +164,10 @@ class ColdArchiveService:
                 FROM deliveries
                 WHERE body_archived_at IS NULL
                   AND status IN ('committed', 'cancelled')
-                  AND updated_at <= ?
-                  AND octet_length(body_json) >= ?
+                  AND updated_at <= %s
+                  AND octet_length(body_json) >= %s
                 ORDER BY delivery_id
-                LIMIT ?
+                LIMIT %s
                 """,
                 (cutoff, self.delivery_min_bytes, self.batch_size),
             ).fetchall()
@@ -195,9 +195,9 @@ class ColdArchiveService:
                 cursor.execute(
                     """
                     UPDATE deliveries
-                    SET body_archive_path = ?, body_archive_sha256 = ?,
-                        body_size_bytes = ?, body_archived_at = ?, body_json = ?
-                    WHERE delivery_id = ? AND body_archived_at IS NULL
+                    SET body_archive_path = %s, body_archive_sha256 = %s,
+                        body_size_bytes = %s, body_archived_at = %s, body_json = %s
+                    WHERE delivery_id = %s AND body_archived_at IS NULL
                       AND status IN ('committed', 'cancelled')
                     """,
                     (
@@ -232,14 +232,14 @@ class ColdArchiveService:
                   AND GREATEST(
                       blob.last_seen_at,
                       COALESCE(blob.last_accessed_at, blob.last_seen_at)
-                  ) <= ?
+                  ) <= %s
                   AND NOT EXISTS (
                       SELECT 1 FROM sticker_library AS sticker
                       WHERE sticker.media_id = blob.media_id
                         AND sticker.enabled = 1 AND sticker.banned = 0
                   )
                 ORDER BY blob.media_id
-                LIMIT ?
+                LIMIT %s
                 """,
                 (cutoff, self.batch_size),
             ).fetchall()
@@ -270,8 +270,8 @@ class ColdArchiveService:
             for deleted_at, media_id in evicted:
                 cursor.execute(
                     """
-                    UPDATE media_blobs SET local_deleted_at = ?
-                    WHERE media_id = ? AND local_deleted_at IS NULL
+                    UPDATE media_blobs SET local_deleted_at = %s
+                    WHERE media_id = %s AND local_deleted_at IS NULL
                     """,
                     (deleted_at, media_id),
                 )

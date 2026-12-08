@@ -75,15 +75,15 @@ class PlatformStorageIsolationTests(unittest.TestCase):
         account, token = self.accounts[1], self.tokens[1]
         with self.store.transaction() as cursor:
             assert_epoch(cursor, token, for_update=True)
-            cursor.execute('UPDATE platform_accounts SET session_id=?,durable_seq=?,gateway_resume_url=? WHERE account_key=?',
+            cursor.execute('UPDATE platform_accounts SET session_id=%s,durable_seq=%s,gateway_resume_url=%s WHERE account_key=%s',
                            ('TEST_SESSION', 42, 'https://TEST_RESUME.invalid', account.key))
         with self.assertRaisesRegex(RuntimeError, 'TEST_ROLLBACK'), self.store.transaction() as cursor:
             assert_epoch(cursor, token, for_update=True)
-            cursor.execute('UPDATE platform_accounts SET session_id=?,durable_seq=?,gateway_resume_url=? WHERE account_key=?',
+            cursor.execute('UPDATE platform_accounts SET session_id=%s,durable_seq=%s,gateway_resume_url=%s WHERE account_key=%s',
                            ('TEST_NEW_SESSION', 43, 'https://TEST_NEW_RESUME.invalid', account.key))
             raise RuntimeError('TEST_ROLLBACK')
         with self.store.transaction() as cursor:
-            row = cursor.execute('SELECT session_id,durable_seq,gateway_resume_url FROM platform_accounts WHERE account_key=?', (account.key,)).fetchone()
+            row = cursor.execute('SELECT session_id,durable_seq,gateway_resume_url FROM platform_accounts WHERE account_key=%s', (account.key,)).fetchone()
             self.assertEqual((row['session_id'], row['durable_seq'], row['gateway_resume_url']),
                              ('TEST_SESSION', 42, 'https://TEST_RESUME.invalid'))
 
@@ -96,7 +96,7 @@ class PlatformStorageIsolationTests(unittest.TestCase):
                 inbox = 'TEST_INBOX_' + str(i)
                 cursor.execute('''INSERT INTO platform_inbound_events
                     (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,native_message_id,
-                     received_at,created_at,updated_at) VALUES (?,?,?,1,1,'MESSAGE_CREATE',?,100,100,100)''',
+                     received_at,created_at,updated_at) VALUES (%s,%s,%s,1,1,'MESSAGE_CREATE',%s,100,100,100)''',
                     (inbox, endpoint.account.key, endpoint.key, 'TEST_SAME_MESSAGE'))
                 InboxStore._save_aliases(cursor, endpoint.account, aliases[i], inbox, 100)
             self.assertEqual(cursor.execute('SELECT count(*) FROM platform_inbound_dedup').fetchone()[0], 4)
@@ -120,15 +120,15 @@ class PlatformStorageIsolationTests(unittest.TestCase):
         with self.assertRaises(DatabaseError) as error, self.store.transaction() as cursor:
             cursor.execute('''INSERT INTO delivery_receipts
                 (receipt_id,attempt_id,account_key,endpoint_key,kind,native_message_id,receipt_digest,observed_at)
-                VALUES ('TEST_FORGED',?,?,?,'response','TEST_FORGED',?,120)''',
+                VALUES ('TEST_FORGED',%s,%s,%s,'response','TEST_FORGED',%s,120)''',
                 (attempt_id, self.accounts[2].key, self.endpoints[2].key, 'b'*64))
         self.assertIsInstance(error.exception.__cause__, psycopg.errors.ForeignKeyViolation)
         with self.deliveries.transaction() as cursor:
-            row = cursor.execute('SELECT * FROM delivery_receipts WHERE receipt_id=?', (receipt,)).fetchone()
+            row = cursor.execute('SELECT * FROM delivery_receipts WHERE receipt_id=%s', (receipt,)).fetchone()
             self.assertEqual((row['attempt_id'], row['account_key'], row['endpoint_key']),
                              (attempt_id, endpoint.account.key, endpoint.key))
             self.assertIsNone(row['applied_at'])
-            attempt = cursor.execute('SELECT send_mode,window_id,msg_seq,window_charge_state FROM delivery_attempts WHERE attempt_id=?', (attempt_id,)).fetchone()
+            attempt = cursor.execute('SELECT send_mode,window_id,msg_seq,window_charge_state FROM delivery_attempts WHERE attempt_id=%s', (attempt_id,)).fetchone()
             self.assertEqual((attempt['send_mode'], attempt['window_id'], attempt['msg_seq'], attempt['window_charge_state']),
                              ('native', None, None, 'none'))
 

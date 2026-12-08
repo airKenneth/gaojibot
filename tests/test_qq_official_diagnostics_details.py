@@ -52,7 +52,7 @@ class DetailTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
   with self.tx() as c:record_pending_inbox(c,inbox_id=receipt.inbox_id,lease_token=self.token,ledger=ledger,epoch_guard=assert_epoch,admission=lambda *args:True,now=self.now)
   with self.tx() as c:
    result=claim_execution(c,token=self.token,inbox_id=receipt.inbox_id,now=self.now,deadline_at=self.now+600,admission=lambda *args:True)
-   c.execute("UPDATE platform_turn_executions SET reason_code='private_sentinel' WHERE execution_id=?",(result.handle.execution_id,))
+   c.execute("UPDATE platform_turn_executions SET reason_code='private_sentinel' WHERE execution_id=%s",(result.handle.execution_id,))
   value=self.reader.read(section='executions');item=value['items'][0]
   self.assertEqual(item['state'],'prepared');self.assertEqual(item['deadline_at'],self.now+600);self.assertEqual(item['reason'],'other')
   for private in ('SECRET_MODEL_BODY','https://private','private_sentinel',result.handle.execution_id,self.owner):self.assertNotIn(private,json.dumps(value))

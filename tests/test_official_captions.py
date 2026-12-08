@@ -88,9 +88,9 @@ class CaptionWorkerTests(unittest.IsolatedAsyncioTestCase):
     def sticker_event(self):
         inbox = self.image()
         with self.tx() as cursor:
-            raw = json.loads(cursor.execute('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=?', (inbox,)).fetchone()['payload_json'])
+            raw = json.loads(cursor.execute('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=%s', (inbox,)).fetchone()['payload_json'])
             raw['d']['content'] = '<faceType=6,faceId="0",ext="">'
-            cursor.execute('UPDATE platform_inbound_events SET payload_json=? WHERE inbox_id=?', (json.dumps(raw),inbox))
+            cursor.execute('UPDATE platform_inbound_events SET payload_json=%s WHERE inbox_id=%s', (json.dumps(raw),inbox))
         return inbox
 
     async def test_a_qq_sticker_is_tagged_into_the_library_with_captions_off(self):
@@ -103,7 +103,7 @@ class CaptionWorkerTests(unittest.IsolatedAsyncioTestCase):
         links = self.query('SELECT * FROM message_media')
         self.assertEqual([(l['media_kind'], l['fetch_status']) for l in links], [('sticker','pending')])
         await self.run_job()
-        job = self.query('SELECT status,last_error FROM media_jobs WHERE job_type=?',('official_caption',))[0]
+        job = self.query('SELECT status,last_error FROM media_jobs WHERE job_type=%s',('official_caption',))[0]
         self.assertEqual(job['status'],'succeeded',job['last_error'])
         library = self.query('SELECT * FROM sticker_library')
         self.assertEqual([(r['enabled'], r['banned']) for r in library], [(1, 0)])
@@ -164,13 +164,13 @@ class CaptionWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_caption_reaches_history_without_changing_ir_or_creating_stickers(self):
         canonical = self.enqueue()
-        original = self.query('SELECT body_json FROM messages WHERE canonical_message_id=?',(canonical,))[0]['body_json']
+        original = self.query('SELECT body_json FROM messages WHERE canonical_message_id=%s',(canonical,))[0]['body_json']
         await self.run_job()
         self.assertEqual(self.query('SELECT status,last_error FROM media_jobs')[0]['status'],'succeeded',self.query('SELECT last_error FROM media_jobs'))
         message = self.ledger.get_in_scope(self.endpoint.scope,canonical)
         self.assertIn('猫坐在窗边',message.prompt_text)
         self.assertIn('<untrusted',message.prompt_text)
-        self.assertEqual(self.query('SELECT body_json FROM messages WHERE canonical_message_id=?',(canonical,))[0]['body_json'],original)
+        self.assertEqual(self.query('SELECT body_json FROM messages WHERE canonical_message_id=%s',(canonical,))[0]['body_json'],original)
         self.assertEqual(len(self.ledger.history(self.endpoint.scope,terms=('猫',))),1)
         for messages in (self.ledger.history(self.endpoint.scope,terms=('猫',)),
                          self.ledger.visible_messages_by_ids(self.endpoint.scope,[canonical])):
@@ -200,7 +200,7 @@ class CaptionWorkerTests(unittest.IsolatedAsyncioTestCase):
         from src.plugins.ai_chat.platform_types import EndpointKey
         other = EndpointKey(self.account,'group','TEST_OTHER_HISTORY')
         self.provision(other,binding='revoked')
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=2 WHERE endpoint_key=?',
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s,route_epoch=2 WHERE endpoint_key=%s',
             (other.scope.key,self.endpoint.key))
         canonical = self.process(self.image(route=2)).canonical_message_id
         await self.run_job()

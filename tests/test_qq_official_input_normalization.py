@@ -130,7 +130,7 @@ class IngressNormalizationTests(OfficialInboxTests):
         content = '<@!TEST_BOT> /绑定群 ' + secret
         result = self.accept(content=content, mentions=[{'id': 'TEST_BOT', 'is_you': True}])
         self.assertEqual((result.disposition, result.binding.status), ('control', 'confirmed'))
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertIsNone(row['payload_json'])
         self.assertIsNone(row['turn_text'])
         self.assertEqual((row['control_action'], row['control_decision_code']), ('owner_entry', 'confirmed'))
@@ -144,7 +144,7 @@ class IngressNormalizationTests(OfficialInboxTests):
         with patch.object(self.binding, 'apply', side_effect=AssertionError('must not authorize forged prefix')):
             result = self.accept(content='<@!TEST_BOT> /bind submit BC-' + 'a' * 32 + ' 723891')
         self.assertEqual(result.disposition, 'quarantined')
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertEqual(row['reason_code'], 'input_sensitive_control')
         self.assertIsNone(row['payload_json'])
         self.assertIsNone(row['turn_text'])
@@ -160,10 +160,10 @@ class IngressNormalizationTests(OfficialInboxTests):
             ingested = self.inbox_module.record_pending_inbox(cursor, inbox_id=result.inbox_id, lease_token=self.token,
                 ledger=self.ledger, epoch_guard=assert_epoch, admission=self.store.admitted, now=self.now)
         self.assertEqual(ingested.status, 'processed')
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertEqual((row['turn_text'], row['turn_text_version']), ('/help', 1))
         with self.tx() as cursor:
-            cursor.execute('UPDATE platform_inbound_events SET payload_json=NULL WHERE inbox_id=?', (result.inbox_id,))
+            cursor.execute('UPDATE platform_inbound_events SET payload_json=NULL WHERE inbox_id=%s', (result.inbox_id,))
         async def route():
             fixture = _router_fixture()
             await fixture.asyncSetUp()
@@ -183,16 +183,16 @@ class IngressNormalizationTests(OfficialInboxTests):
     def test_old_misclassified_secret_is_erased_before_ledger_and_turn_text(self):
         self.activate_group()
         result = self.accept(content='ordinary input')
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         frame = json.loads(row['payload_json'])
         frame['d']['content'] = '<@!FORGED> /bind submit BC-' + 'a' * 32 + ' 723891'
         with self.tx() as cursor:
-            cursor.execute('UPDATE platform_inbound_events SET payload_json=? WHERE inbox_id=?',
+            cursor.execute('UPDATE platform_inbound_events SET payload_json=%s WHERE inbox_id=%s',
                 (json.dumps(frame), result.inbox_id))
             outcome = self.inbox_module.record_pending_inbox(cursor, inbox_id=result.inbox_id, lease_token=self.token,
                 ledger=self.ledger, epoch_guard=assert_epoch, admission=self.store.admitted, now=self.now)
         self.assertEqual(outcome.status, 'quarantined')
-        after = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        after = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertIsNone(after['payload_json'])
         self.assertIsNone(after['turn_text'])
         self.assertEqual(self.count('messages'), 0)
@@ -207,7 +207,7 @@ class IngressNormalizationTests(OfficialInboxTests):
                 self.inbox_module.record_pending_inbox(cursor, inbox_id=result.inbox_id, lease_token=self.token,
                     ledger=self.ledger, epoch_guard=assert_epoch, admission=self.store.admitted, now=self.now)
                 raise RuntimeError('TEST_ROLLBACK')
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertIsNone(row['turn_text'])
         self.assertEqual(row['status'], 'pending')
         self.assertEqual(self.count('messages'), 0)

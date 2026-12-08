@@ -117,7 +117,7 @@ class SharingTests(unittest.TestCase):
         row = self.query('SELECT * FROM delivery_plans')[0]
         self.assertEqual(row['endpoint_key'], self.group.key)
         self.assertEqual(row['source_canonical_message_id'], self.query(
-            'SELECT canonical_message_id FROM platform_inbound_events WHERE inbox_id=?', (source.inbox_id,))[0]['canonical_message_id'])
+            'SELECT canonical_message_id FROM platform_inbound_events WHERE inbox_id=%s', (source.inbox_id,))[0]['canonical_message_id'])
         self.assertNotIn('今天聊聊', row['manifest_json'])
         reservation = self.outbox.prepare(self.token, self.delivery(), send_mode='proactive')
         self.assertIn('A new robot on Mars', reservation.wire_json)

@@ -65,12 +65,12 @@ class ConversationConfigTests(unittest.TestCase):
 
     def test_defaults_limits_and_generation_do_not_clear_stop_or_follow_history(self):
         other = EndpointKey(self.account,'group','TEST_HISTORY')
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=?',(other.scope.key,))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s',(other.scope.key,))
         with self.tx() as cursor:
             values = config.snapshot(cursor,self.endpoint)
             self.assertEqual(values,{name:item.default for name,item in config.SETTINGS.items()})
             self.assertIn('只影响新任务',config.display(values))
-            cursor.execute('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,7)',(self.endpoint.scope.key,))
+            cursor.execute('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,7)',(self.endpoint.scope.key,))
         self.change('proactive_enabled',True)
         self.change('proactive_enabled',False)
         self.change('proactive_enabled',False)
@@ -104,10 +104,10 @@ class ConversationConfigTests(unittest.TestCase):
         with self.tx() as cursor:
             self.assertEqual(config.proactive_attention(cursor,self.endpoint),(0,None))
             self.assertEqual(config.proactive_state(cursor,self.endpoint),(True,3))
-        self.assertEqual(self.query('SELECT version FROM admin_resource_versions WHERE resource_key=?',('conversations',))[0]['version'],4)
+        self.assertEqual(self.query('SELECT version FROM admin_resource_versions WHERE resource_key=%s',('conversations',))[0]['version'],4)
 
     def test_budget_change_uses_exact_audit_and_generations_without_clearing_stop(self):
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,7)',(self.endpoint.scope.key,))
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,7)',(self.endpoint.scope.key,))
         self.assertEqual(self.change('daily_budget_usd','0.001000')['daily_budget_usd'],'0.001')
         self.change('daily_budget_usd','0.001')
         row = self.query('SELECT budget_generation,proactive_generation,stop_generation,stopped FROM conversation_settings')[0]
@@ -115,8 +115,8 @@ class ConversationConfigTests(unittest.TestCase):
         self.assertEqual(self.change('daily_budget_usd','off')['daily_budget_usd'],'off')
         row = self.query('SELECT daily_budget_usd,budget_generation FROM conversation_settings')[0]
         self.assertEqual((row['daily_budget_usd'],row['budget_generation']),(None,2))
-        self.assertEqual(self.query('SELECT version FROM admin_resource_versions WHERE resource_key=?',('budgets',))[0]['version'],3)
-        audit = self.query('SELECT after_json FROM admin_audit_log WHERE resource_key=? ORDER BY audit_id',('budgets',))
+        self.assertEqual(self.query('SELECT version FROM admin_resource_versions WHERE resource_key=%s',('budgets',))[0]['version'],3)
+        audit = self.query('SELECT after_json FROM admin_audit_log WHERE resource_key=%s ORDER BY audit_id',('budgets',))
         self.assertIn('"0.001"',audit[0]['after_json']); self.assertIn('"off"',audit[-1]['after_json'])
 
     def test_invalid_write_and_transaction_rollback_leave_no_settings_or_audit(self):

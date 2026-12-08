@@ -17,7 +17,7 @@ class SenderMetricsTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
   self.endpoint=EndpointKey(self.account,'group','TEST_GROUP');self.actor=ActorKey(self.account,'group_member','TEST_GROUP','TEST_MEMBER')
   with self.tx() as c:
    self.store._endpoint(c,self.endpoint,self.now)
-   c.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(self.endpoint.key,))
+   c.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s",(self.endpoint.key,))
   await original.OfficialSenderTests.asyncSetUp(self)
   self.registry=CollectorRegistry();self.metrics=official_metrics(self.registry);self.sender.observer=self.metrics
  async def asyncTearDown(self):await original.OfficialSenderTests.asyncTearDown(self)

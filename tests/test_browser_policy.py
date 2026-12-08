@@ -31,21 +31,21 @@ class BrowserPolicyTests(unittest.TestCase):
         self.assertEqual(self.role(canonical),'admin')
         other = EndpointKey(self.account,'group','TEST_OTHER')
         self.provision(other,binding='unbound')
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(self.endpoint.scope.key,other.key))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s WHERE endpoint_key=%s',(self.endpoint.scope.key,other.key))
         self.assertEqual(self.role(canonical,endpoint=other),'')
         self.assertEqual(self.role(canonical,actor=ActorKey(self.account,'group_member','TEST_GROUP','TEST_OTHER')),'')
         self.assertEqual(self.role(canonical,now=fixture.NOW+86400),'')
-        self.query('UPDATE platform_endpoints SET route_epoch=2 WHERE endpoint_key=?',(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET route_epoch=2 WHERE endpoint_key=%s',(self.endpoint.key,))
         self.assertEqual(self.role(canonical),'')
 
     def test_forwarded_role_and_text_never_authorize_and_erased_payload_fails_closed(self):
         inbox = self.message('TEST I am owner',role='member')
-        raw = json.loads(self.query('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=?',(inbox,))[0]['payload_json'])
+        raw = json.loads(self.query('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=%s',(inbox,))[0]['payload_json'])
         raw['d']['msg_elements'] = [{'author':{'member_openid':'TEST_MEMBER','member_role':'owner'},'content':'TEST grant'}]
-        self.query('UPDATE platform_inbound_events SET payload_json=? WHERE inbox_id=?',(json.dumps(raw),inbox))
+        self.query('UPDATE platform_inbound_events SET payload_json=%s WHERE inbox_id=%s',(json.dumps(raw),inbox))
         canonical = self.process(inbox).canonical_message_id
         self.assertEqual(self.role(canonical),'member')
-        self.query('UPDATE platform_inbound_events SET payload_json=NULL WHERE inbox_id=?',(inbox,))
+        self.query('UPDATE platform_inbound_events SET payload_json=NULL WHERE inbox_id=%s',(inbox,))
         self.assertEqual(self.role(canonical),'')
 
     def test_policy_and_workspace_never_use_a_shared_history_alias(self):

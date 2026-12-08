@@ -63,7 +63,7 @@ def parse(argument):
 
 
 def snapshot(cursor, endpoint):
-    row = cursor.execute('SELECT * FROM conversation_settings WHERE scope_key=?',(endpoint.scope.key,)).fetchone()
+    row = cursor.execute('SELECT * FROM conversation_settings WHERE scope_key=%s',(endpoint.scope.key,)).fetchone()
     values = {name:row[name] if row else item.default for name,item in SETTINGS.items()}
     if row:
         values['daily_budget_usd'] = usd(row['daily_budget_usd']) if row['daily_budget_usd'] is not None else 'off'
@@ -90,37 +90,37 @@ def change(cursor, endpoint, name, value, *, actor, now, expected_version=None):
     item = SETTINGS[name]; value = item.validate(value)
     if expected_version is not None and (type(expected_version) is not int or expected_version<0):
         raise ValueError('invalid_conversation_setting_version')
-    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
-    if not cursor.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=?',(endpoint.key,)).fetchone():
+    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=%s FOR UPDATE',(endpoint.account.key,))
+    if not cursor.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=%s',(endpoint.key,)).fetchone():
         raise ValueError('conversation_endpoint_unavailable')
     before = snapshot(cursor,endpoint)[name]
-    cursor.execute('''INSERT INTO admin_resource_versions(resource_key,version,updated_at) VALUES (?,0,?)
+    cursor.execute('''INSERT INTO admin_resource_versions(resource_key,version,updated_at) VALUES (%s,0,%s)
         ON CONFLICT(resource_key) DO NOTHING''',(item.resource,now))
-    version = cursor.execute('SELECT version FROM admin_resource_versions WHERE resource_key=? FOR UPDATE',(item.resource,)).fetchone()[0]
+    version = cursor.execute('SELECT version FROM admin_resource_versions WHERE resource_key=%s FOR UPDATE',(item.resource,)).fetchone()[0]
     if expected_version is not None and expected_version!=version:
         raise AdminVersionConflict(item.resource,expected_version,version)
     version += 1
-    cursor.execute('UPDATE admin_resource_versions SET version=?,updated_at=? WHERE resource_key=?',(version,now,item.resource))
-    cursor.execute('INSERT INTO conversation_settings(scope_key) VALUES (?) ON CONFLICT DO NOTHING',(endpoint.scope.key,))
+    cursor.execute('UPDATE admin_resource_versions SET version=%s,updated_at=%s WHERE resource_key=%s',(version,now,item.resource))
+    cursor.execute('INSERT INTO conversation_settings(scope_key) VALUES (%s) ON CONFLICT DO NOTHING',(endpoint.scope.key,))
     proactive_setting = name in ('proactive_enabled','proactive_hourly_limit','proactive_quiet_utc','interest_sharing_enabled')
-    extra = ',proactive_generation=proactive_generation+?' if proactive_setting else ''
+    extra = ',proactive_generation=proactive_generation+%s' if proactive_setting else ''
     stored = None if name=='proactive_quiet_utc' and value=='off' else value
     args = (stored,int(before!=value),endpoint.scope.key) if proactive_setting else (stored,endpoint.scope.key)
     if name=='daily_budget_usd':
-        extra = ',budget_generation=budget_generation+?,proactive_generation=proactive_generation+?'
+        extra = ',budget_generation=budget_generation+%s,proactive_generation=proactive_generation+%s'
         changed = int(before!=value)
         args = (None if value=='off' else value,changed,changed,endpoint.scope.key)
-    cursor.execute('UPDATE conversation_settings SET '+name+'=?'+extra+' WHERE scope_key=?',args)
+    cursor.execute('UPDATE conversation_settings SET '+name+'=%s'+extra+' WHERE scope_key=%s',args)
     if name=='daily_budget_usd':daily_budgets.refresh(cursor,endpoint,now=now)
     cursor.execute('''INSERT INTO admin_audit_log(resource_key,resource_version,actor,action,target,status,before_json,after_json,error,created_at)
-        VALUES (?,?,?,?,?,'succeeded',?,?,'',?)''',(item.resource,version,actor,'conversation.config',endpoint.key,
+        VALUES (%s,%s,%s,%s,%s,'succeeded',%s,%s,'',%s)''',(item.resource,version,actor,'conversation.config',endpoint.key,
             json.dumps({name:before}),json.dumps({name:value}),now))
     return snapshot(cursor,endpoint)
 
 
 def proactive_attention(cursor, endpoint):
     """Per-physical-group policy; absence of a row means defaults."""
-    row = cursor.execute('SELECT proactive_hourly_limit,proactive_quiet_utc FROM conversation_settings WHERE scope_key=?',
+    row = cursor.execute('SELECT proactive_hourly_limit,proactive_quiet_utc FROM conversation_settings WHERE scope_key=%s',
         (endpoint.scope.key,)).fetchone()
     return (row['proactive_hourly_limit'],row['proactive_quiet_utc']) if row else (8,None)
 
@@ -136,6 +136,6 @@ def in_quiet_utc(interval, now):
 
 
 def proactive_state(cursor, endpoint):
-    row = cursor.execute('SELECT proactive_enabled,proactive_generation FROM conversation_settings WHERE scope_key=?',
+    row = cursor.execute('SELECT proactive_enabled,proactive_generation FROM conversation_settings WHERE scope_key=%s',
         (endpoint.scope.key,)).fetchone()
     return (row['proactive_enabled'],row['proactive_generation']) if row else (True,0)

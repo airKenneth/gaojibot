@@ -171,7 +171,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_GROUP_SETUP'")
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s", (endpoint.key,))
                 await turn_fixture.OfficialTurnFixture.emit(self, fake, native='TEST_GROUP_CONTRACT',
                     content='TEST group question', group=True)
                 await self.complete('TEST_GROUP_CONTRACT')
@@ -312,12 +312,12 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
         data=png();digest=hashlib.sha256(data).hexdigest();(root/'blobs'/'test.png').write_bytes(data)
         with self.app.delivery_store.transaction() as cursor:
             media=cursor.execute('''INSERT INTO media_blobs(sha256,mime_type,byte_size,storage_path,first_seen_at,last_seen_at)
-                VALUES (?,'image/png',?,'blobs/test.png',?,?) RETURNING media_id''',(digest,len(data),int(time.time()),int(time.time()))).fetchone()['media_id']
+                VALUES (%s,'image/png',%s,'blobs/test.png',%s,%s) RETURNING media_id''',(digest,len(data),int(time.time()),int(time.time()))).fetchone()['media_id']
             cursor.execute('''INSERT INTO media_analysis(media_id,vision_profile,vision_model,summary,description,
                 is_sticker,raw_response_json,content_hash,analyzed_at,subjects_json)
-                VALUES (?,'testvision','TEST_VISION','TEST sticker','TEST sticker',1,'{}',?,?,'["TEST"]')''',
+                VALUES (%s,'testvision','TEST_VISION','TEST sticker','TEST sticker',1,'{}',%s,%s,'["TEST"]')''',
                 (media,digest,int(time.time())))
-            cursor.execute('INSERT INTO sticker_library(media_id,created_at,updated_at) VALUES (?,?,?)',
+            cursor.execute('INSERT INTO sticker_library(media_id,created_at,updated_at) VALUES (%s,%s,%s)',
                            (media,int(time.time()),int(time.time())))
         return media
 
@@ -335,9 +335,9 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                         'author': {'member_openid': 'TEST_MEMBER'}})
                 await emit('TEST_INIT', 'hi')
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')
-                await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=?', ('TEST_INIT',))
+                await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s', ('TEST_INIT',))
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s", (endpoint.key,))
                 fake.proactive_allowed[('group', 'TEST_GROUP')] = True
                 await runtime.sender.refresh_bound_groups()
                 await emit('TEST_MISSING', 'TEST 有个好消息！')
@@ -393,7 +393,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                 self.assertEqual(synthesize.call_count,1)
                 self.assertEqual([v[3]['file_type'] for v in fake.media_calls],[3])
                 self.assertEqual(sum(v['payload']['msg_type']==7 for v in fake.received),1)
-                self.assertIn('audio',self.query("SELECT body_json FROM deliveries WHERE body_json LIKE ?",('%audio/silk%',))[0]['body_json'])
+                self.assertIn('audio',self.query("SELECT body_json FROM deliveries WHERE body_json LIKE %s",('%audio/silk%',))[0]['body_json'])
                 await runtime.stop()
 
     async def test_real_curated_sticker_shared_tool_to_m6_type_one_type_seven_receipt(self):

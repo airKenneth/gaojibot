@@ -92,8 +92,8 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
                  endpoint_generation,route_epoch,capability_revision,purpose,payload_mode,manifest_json,
                  manifest_digest,digest_scheme,digest_key_id,part_count,expires_at,priority,
                  challenge_id,challenge_expires_at,created_at)
-                VALUES (?,?,?,?,?,?,1,1,1,'binding_otp','ephemeral','{"v":1,"ephemeral":true}',
-                        ?,'hmac_sha256_v1','TEST_KEY_V1',1,?,0,?,?,?)""",
+                VALUES (%s,%s,%s,%s,%s,%s,1,1,1,'binding_otp','ephemeral','{"v":1,"ephemeral":true}',
+                        %s,'hmac_sha256_v1','TEST_KEY_V1',1,%s,0,%s,%s,%s)""",
                 (plan_id, 'qqp1:' + digest(plan_id), self.account.key, endpoint.key, actor.key,
                  endpoint.scope.key, 'd' * 64, self.now + 200, challenge_id, self.now + 300, self.now))
             row = cursor.execute("""INSERT INTO deliveries
@@ -102,9 +102,9 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
                  plan_id,part_index,account_key,endpoint_key,requester_actor_key,endpoint_generation,route_epoch,
                  capability_revision,purpose,payload_mode,variant,payload_digest,digest_scheme,digest_key_id,
                  priority,expires_at)
-                VALUES (?,?,'qq-official','private','TEST_LEGACY_OWNER','TEST_LEGACY_SOURCE',
-                        '{"v":1,"nodes":[]}','','pending',?,?,?,?,0,?,?,?,1,1,1,'binding_otp','ephemeral',
-                        'primary',?,'hmac_sha256_v1','TEST_KEY_V1',0,?) RETURNING delivery_id""",
+                VALUES (%s,%s,'qq-official','private','TEST_LEGACY_OWNER','TEST_LEGACY_SOURCE',
+                        '{"v":1,"nodes":[]}','','pending',%s,%s,%s,%s,0,%s,%s,%s,1,1,1,'binding_otp','ephemeral',
+                        'primary',%s,'hmac_sha256_v1','TEST_KEY_V1',0,%s) RETURNING delivery_id""",
                 ('qqd1:' + digest(plan_id), endpoint.scope.key, self.now, self.now, self.now, plan_id,
                  self.account.key, endpoint.key, actor.key, 'e' * 64, self.now + 200)).fetchone()
         return endpoint, actor, row['delivery_id']
@@ -127,7 +127,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.query("""INSERT INTO platform_inbound_events
             (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,native_message_id,
              status,echo_state,received_at,created_at,updated_at)
-            VALUES (?,?,?,1,1,?,?,'processed','not_echo',?,?,?)""",
+            VALUES (%s,%s,%s,1,1,%s,%s,'processed','not_echo',%s,%s,%s)""",
             (secrets.token_hex(16), self.account.key, endpoint.key,
              'GROUP_AT_MESSAGE_CREATE' if endpoint.kind=='group' else 'C2C_MESSAGE_CREATE', message,
              self.now,self.now,self.now))
@@ -135,11 +135,11 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
     def test_retired_binding_rows_fail_closed_without_sending_preview(self):
         _, _, ephemeral = self.legacy_ephemeral()
         preview = self.enqueue('TEST_LEGACY_PREVIEW')
-        plan = self.query("SELECT plan_id,manifest_json FROM delivery_plans WHERE plan_id=(SELECT plan_id FROM deliveries WHERE delivery_id=?)", (preview,))[0]
+        plan = self.query("SELECT plan_id,manifest_json FROM delivery_plans WHERE plan_id=(SELECT plan_id FROM deliveries WHERE delivery_id=%s)", (preview,))[0]
         manifest = json.loads(plan['manifest_json'])
         manifest['control'] = {'kind': 'binding_preview', 'candidate_id': 'BN-' + 'f' * 32, 'version': 1}
         encoded = stable_json(manifest)
-        self.query("UPDATE delivery_plans SET manifest_json=?,manifest_digest=? WHERE plan_id=?",
+        self.query("UPDATE delivery_plans SET manifest_json=%s,manifest_digest=%s WHERE plan_id=%s",
                    (encoded, digest(encoded), plan['plan_id']))
 
         outcomes = [self.outbox.prepare(self.token, delivery, send_mode='proactive')
@@ -161,17 +161,17 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
                  endpoint_generation,route_epoch,capability_revision,bot_actor_key,bot_identity_source,
                  bot_identity_revision,send_mode,window_charge_state,payload_mode,payload_digest,digest_scheme,
                  digest_key_id,wire_payload_json,send_by_at,acceptance)
-                VALUES (?,1,'dispatched','',?,?,?,?,?,1,1,1,?,'ready',1,'proactive','none','ephemeral',
-                        ?,'hmac_sha256_v1','TEST_KEY_V1',NULL,?,'unknown') RETURNING attempt_id""",
+                VALUES (%s,1,'dispatched','',%s,%s,%s,%s,%s,1,1,1,%s,'ready',1,'proactive','none','ephemeral',
+                        %s,'hmac_sha256_v1','TEST_KEY_V1',NULL,%s,'unknown') RETURNING attempt_id""",
                 (delivery, self.now, self.now, self.account.key, endpoint.key, self.token.epoch,
                  bot.key, 'f' * 64, self.now + 30)).fetchone()
-            cursor.execute("""UPDATE deliveries SET status='sending',attempts=1,lease_until=?,claim_epoch=?,
-                current_attempt_id=? WHERE delivery_id=?""",
+            cursor.execute("""UPDATE deliveries SET status='sending',attempts=1,lease_until=%s,claim_epoch=%s,
+                current_attempt_id=%s WHERE delivery_id=%s""",
                 (self.now + 30, self.token.epoch, attempt['attempt_id'], delivery))
             receipt_id = 'TEST_LEGACY_RECEIPT'
             cursor.execute("""INSERT INTO delivery_receipts
                 (receipt_id,attempt_id,account_key,endpoint_key,kind,native_message_id,receipt_digest,observed_at)
-                VALUES (?,?,?,?,'response','TEST_LEGACY_ACK',?,?)""",
+                VALUES (%s,%s,%s,%s,'response','TEST_LEGACY_ACK',%s,%s)""",
                 (receipt_id, attempt['attempt_id'], self.account.key, endpoint.key, 'a' * 64, self.now))
 
         outcome = self.outbox.finalize(self.token, receipt_id, ledger=self.ledger)
@@ -247,7 +247,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         ref = self.outbox.enqueue(self.token, rendered=rendered, requester=self.actor,
             logical_key='TEST_OLD_PLAN', source_scope_key=self.endpoint.scope.key,
             expires_at=self.now + 200, source_native_message_id='TEST_SOURCE')
-        plan = self.query('SELECT * FROM delivery_plans WHERE plan_id=?', (ref.plan_id,))[0]
+        plan = self.query('SELECT * FROM delivery_plans WHERE plan_id=%s', (ref.plan_id,))[0]
         manifest = json.loads(plan['manifest_json'])
         manifest['rendered'] = json.loads(manifest['rendered'])
         expected = json.loads((Path(__file__).parent / 'fixtures/qq_official/plan_v1.json').read_text('utf-8'))
@@ -260,7 +260,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         identity = ['qq-plan-v1', self.account.key, self.endpoint.key, 'TEST_OLD_PLAN']
         encoded = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
         self.assertEqual(plan['idempotency_key'], 'qqp1:' + hashlib.sha256(encoded.encode()).hexdigest())
-        parts = self.query('SELECT * FROM deliveries WHERE plan_id=? ORDER BY part_index', (ref.plan_id,))
+        parts = self.query('SELECT * FROM deliveries WHERE plan_id=%s ORDER BY part_index', (ref.plan_id,))
         self.assertEqual(tuple(row['delivery_id'] for row in parts), ref.delivery_ids)
         for index, part in enumerate(parts):
             encoded = json.dumps([*identity, index], ensure_ascii=False, sort_keys=True, separators=(',', ':'))
@@ -291,9 +291,9 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row['msg_seq'] for row in self.attempts()], [1, 2])
         self.assertEqual(self.attempts()[0]['attempt_id'], attempt['attempt_id'])
         self.assertEqual(self.attempts()[0]['wire_payload_json'], attempt['wire_payload_json'])
-        self.assertEqual(self.query('SELECT manifest_json FROM delivery_plans WHERE plan_id=?', (ref.plan_id,))[0]['manifest_json'],
+        self.assertEqual(self.query('SELECT manifest_json FROM delivery_plans WHERE plan_id=%s', (ref.plan_id,))[0]['manifest_json'],
                          plan['manifest_json'])
-        self.assertIsNotNone(self.query('SELECT applied_at FROM delivery_receipts WHERE receipt_id=?', (receipt,))[0]['applied_at'])
+        self.assertIsNotNone(self.query('SELECT applied_at FROM delivery_receipts WHERE receipt_id=%s', (receipt,))[0]['applied_at'])
 
     async def test_default_proactive_delivers_after_five_minutes_and_records_reference(self):
         self.now += 400
@@ -302,7 +302,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, 'committed')
         self.assertNotIn('msg_id', self.fake.received[0]['payload'])
         self.assertEqual(self.attempts()[0]['send_mode'], 'proactive')
-        self.assertEqual(self.query('SELECT proactive_state FROM platform_endpoints WHERE endpoint_key=?',
+        self.assertEqual(self.query('SELECT proactive_state FROM platform_endpoints WHERE endpoint_key=%s',
             (self.endpoint.key,))[0]['proactive_state'], 'allowed')
         self.assertEqual(len(self.query("SELECT * FROM messages WHERE direction='outbound'")), 1)
         self.assertEqual(len(self.query('SELECT * FROM qq_official_message_indexes')), 1)
@@ -459,7 +459,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
             await self.eventually(lambda: deliver.await_count and not peer._tasks)
             self.assertFalse(late.done())
             self.assertEqual([row['delivery_id'] for row in self.attempts()], [active])
-            self.query('UPDATE deliveries SET next_attempt_at=? WHERE delivery_id=?', (self.now + 1, earlier))
+            self.query('UPDATE deliveries SET next_attempt_at=%s WHERE delivery_id=%s', (self.now + 1, earlier))
             self.assertEqual(self.outbox.list_due(self.token), ())
             self.now += 1
             runner = asyncio.create_task(peer.run())

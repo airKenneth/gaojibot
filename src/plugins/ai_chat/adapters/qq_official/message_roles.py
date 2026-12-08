@@ -7,8 +7,8 @@ def source_role(cursor, endpoint, actor, canonical, *, now):
     row = cursor.execute('''SELECT i.payload_json,i.received_at,i.native_message_id FROM platform_inbound_events i
         JOIN platform_endpoints e ON e.endpoint_key=i.endpoint_key
         JOIN messages m ON m.canonical_message_id=i.canonical_message_id
-        WHERE i.account_key=? AND i.endpoint_key=? AND i.canonical_message_id=? AND m.sender_actor_key=?
-          AND i.status='processed' AND i.payload_expires_at>? AND i.payload_json IS NOT NULL
+        WHERE i.account_key=%s AND i.endpoint_key=%s AND i.canonical_message_id=%s AND m.sender_actor_key=%s
+          AND i.status='processed' AND i.payload_expires_at>%s AND i.payload_json IS NOT NULL
           AND i.endpoint_generation=e.generation AND i.route_epoch=e.route_epoch''',
         (endpoint.account.key,endpoint.key,canonical,actor.key,now)).fetchone()
     if row is None:

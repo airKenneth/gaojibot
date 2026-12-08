@@ -26,7 +26,7 @@ class VMActionAuthTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         original = self.manager._guest_exec.side_effect
         async def guest(*args,**kwargs):
             if json.loads(kwargs['input_bytes'])['op']=='inspect':
-                self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,FALSE,1) ON CONFLICT DO NOTHING',
+                self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,FALSE,1) ON CONFLICT DO NOTHING',
                     (self.endpoint.scope.key,))
             return await original(*args,**kwargs)
         self.manager._guest_exec.side_effect = guest
@@ -49,7 +49,7 @@ class VMActionAuthTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
                 scope.requests.discard(asyncio.current_task())
         reading,writing = asyncio.create_task(work(read)),asyncio.create_task(work(write))
         read.requests.add(reading); write.requests.add(writing)
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,1)',(self.endpoint.scope.key,))
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)',(self.endpoint.scope.key,))
         result = await asyncio.wait_for(asyncio.gather(writing,return_exceptions=True),3)
         self.assertIsInstance(result[0],asyncio.CancelledError)
         self.assertFalse(reading.done())

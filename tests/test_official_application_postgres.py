@@ -176,7 +176,7 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                             while True:
                                 with context.delivery_store.transaction() as cursor:
                                     controls=cursor.execute('''SELECT status,reason_code,payload_json,canonical_message_id,turn_text
-                                        FROM platform_inbound_events WHERE native_message_id IN (?,?) ORDER BY native_message_id''',
+                                        FROM platform_inbound_events WHERE native_message_id IN (%s,%s) ORDER BY native_message_id''',
                                         ('TEST_RETIRED_OTP','TEST_RETIRED_APPROVAL')).fetchall()
                                 if len(controls)==2:break
                                 await asyncio.sleep(.02)

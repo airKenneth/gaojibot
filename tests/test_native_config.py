@@ -23,7 +23,7 @@ class NativeConfigTests(unittest.IsolatedAsyncioTestCase):
                 'user_openid' if private else 'member_openid':self.f.actor.native_user_id,'member_role':role},
             'msg_elements':[{'author':{'member_role':'owner'},'content':'TEST forwarded owner'}]}}
         if not private:raw['d']['group_openid'] = self.f.endpoint.native_conversation_id
-        self.f.query('UPDATE platform_inbound_events SET payload_json=?,payload_expires_at=?,turn_text=?,turn_text_version=1 WHERE inbox_id=?',
+        self.f.query('UPDATE platform_inbound_events SET payload_json=%s,payload_expires_at=%s,turn_text=%s,turn_text_version=1 WHERE inbox_id=%s',
             (json.dumps(raw),self.f.now-1 if expired else self.f.now+86400,text,self.f.inbox))
         app = SimpleNamespace(settings=SimpleNamespace(sandbox_operations_owners=()), running_tasks=self.tasks,model_preferences=object(),reasoning_preferences=object(),usage_store=None,
             vision_worker=object() if available else None,media_library=object() if available else None)
@@ -57,7 +57,7 @@ class NativeConfigTests(unittest.IsolatedAsyncioTestCase):
             deadline = asyncio.get_running_loop().time() + 1
             blocked = []
             while asyncio.get_running_loop().time() < deadline:
-                blocked = self.f.query('SELECT query FROM pg_stat_activity WHERE ?=ANY(pg_blocking_pids(pid))', (pid,))
+                blocked = self.f.query('SELECT query FROM pg_stat_activity WHERE %s=ANY(pg_blocking_pids(pid))', (pid,))
                 if blocked:
                     break
                 await asyncio.sleep(0.005)
@@ -87,7 +87,7 @@ class NativeConfigTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_change_while_stopped_never_clears_stop_or_command_generations(self):
         self.f.query('''INSERT INTO conversation_settings(scope_key,stopped,stop_generation,command_generation,image_daily_limit)
-            VALUES (?,TRUE,4,9,2)''',(self.f.endpoint.scope.key,))
+            VALUES (%s,TRUE,4,9,2)''',(self.f.endpoint.scope.key,))
         text,audits = await self.exercise('/config image_daily_limit default',role='admin')
         self.assertIn('已保存',text); self.assertEqual(len(audits),1)
         row = self.f.query('SELECT stopped,stop_generation,command_generation,image_daily_limit FROM conversation_settings')[0]
@@ -111,7 +111,7 @@ class NativeConfigTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(str(row['daily_budget_usd']),'0.001000'); self.assertEqual(row['budget_generation'],1)
 
     async def test_budget_off_does_not_get_misinterpreted_as_a_read(self):
-        self.f.query('INSERT INTO conversation_settings(scope_key,daily_budget_usd,budget_generation) VALUES (?,1,1)',(self.f.endpoint.scope.key,))
+        self.f.query('INSERT INTO conversation_settings(scope_key,daily_budget_usd,budget_generation) VALUES (%s,1,1)',(self.f.endpoint.scope.key,))
         text,audits = await self.exercise('/config daily_budget_usd default',role='admin')
         self.assertIn('已保存',text); self.assertIn('- `daily_budget_usd` = `off`',text); self.assertEqual(len(audits),1)
         row = self.f.query('SELECT daily_budget_usd,budget_generation FROM conversation_settings')[0]

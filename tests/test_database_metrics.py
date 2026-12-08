@@ -113,7 +113,7 @@ class DatabaseHealthTests(unittest.IsolatedAsyncioTestCase):
                 AND NOT pg_has_role(current_user, 'pg_read_all_stats', 'usage')
                 FROM pg_roles WHERE rolname=current_user""").fetchone()[0])
             self.assertTrue(cursor.execute('''SELECT state IS NULL AND xact_start IS NULL
-                FROM pg_stat_activity WHERE pid=?''', (admin.info.backend_pid,)).fetchone()[0])
+                FROM pg_stat_activity WHERE pid=%s''', (admin.info.backend_pid,)).fetchone()[0])
             cursor.execute('SELECT pg_sleep(0.02)')
             metrics = DatabaseHealthMetrics(database)
             metrics.refresh()

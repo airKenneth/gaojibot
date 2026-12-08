@@ -64,7 +64,7 @@ class AdminBudgetTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_actual_unknown_receipts_lower_bound_stop_and_notification_are_projected_atomically(self):
         self.bill(); self.bill(priced=False); self.bill(usage=None)
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,7)',(self.endpoint.scope.key,))
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,7)',(self.endpoint.scope.key,))
         await self.view()
         response = await self.set_budget('0.001000')
         self.assertEqual(response.status_code,200,response.text)
@@ -84,8 +84,8 @@ class AdminBudgetTests(unittest.IsolatedAsyncioTestCase):
     async def test_history_alias_does_not_borrow_limit_or_receipts_in_admin_batch(self):
         self.bill()
         other = EndpointKey(self.account,'group','TEST_OTHER_BUDGET'); self.provision(other)
-        self.query("UPDATE platform_endpoints SET binding_state='revoked',membership_state='absent' WHERE endpoint_key=?",(other.key,))
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(other.scope.key,self.endpoint.key))
+        self.query("UPDATE platform_endpoints SET binding_state='revoked',membership_state='absent' WHERE endpoint_key=%s",(other.key,))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s WHERE endpoint_key=%s',(other.scope.key,self.endpoint.key))
         with self.tx() as cursor:change(cursor,other,'daily_budget_usd','999.000001',actor='TEST_NATIVE',now=self.now)
         rows = {item['endpoint_key']:item for item in (await self.view())['items']}
         self.assertIsNone(rows[self.endpoint.key]['daily_budget_usd']); self.assertEqual(rows[self.endpoint.key]['spent_usd'],'0.00132')

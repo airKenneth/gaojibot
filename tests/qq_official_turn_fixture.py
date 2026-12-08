@@ -48,7 +48,7 @@ class ExecutionFixture(OutboxFixture):
             cursor.execute("""INSERT INTO platform_inbound_events
                 (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,native_message_id,
                  status,echo_state,trigger_requested,canonical_message_id,received_at,created_at,updated_at,turn_text,turn_text_version)
-                VALUES (?,?,?,1,1,'GROUP_AT_MESSAGE_CREATE','TEST_INPUT','processed','not_echo',TRUE,?,?,?,?,'TEST question',1)""",
+                VALUES (%s,%s,%s,1,1,'GROUP_AT_MESSAGE_CREATE','TEST_INPUT','processed','not_echo',TRUE,%s,%s,%s,%s,'TEST question',1)""",
                 (self.inbox, self.account.key, self.endpoint.key, self.message.canonical_message_id,
                  self.now - 3, self.now - 3, self.now - 3))
         self.deadline = self.now + 3600

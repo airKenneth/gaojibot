@@ -9,15 +9,15 @@ from .timeline import is_noise
 def message_hits(cursor,scope,vector,*,model,identity,after_id=0,before_id=None,who='',limit=50):
     _validate_vector(vector,1024)
     if not any(vector):raise ValueError('semantic_query_vector_zero')
-    clauses = ["c.scope_key=?","d.source_type='message'","d.embedding_model=?",
-        "d.metadata_json->>'embedding_identity'=?",f"d.metadata_json->>'source_revision'={REVISION}",
-        "m.canonical_message_id>=c.min_canonical_message_id","m.canonical_message_id>?",
+    clauses = ["c.scope_key=%s","d.source_type='message'","d.embedding_model=%s",
+        "d.metadata_json->>'embedding_identity'=%s",f"d.metadata_json->>'source_revision'={REVISION}",
+        "m.canonical_message_id>=c.min_canonical_message_id","m.canonical_message_id>%s",
         "m.message_kind='chat'","m.direction IN ('inbound','outbound')"]
     args = [scope.key,model,identity,max(int(after_id),0)]
     if before_id is not None:
-        clauses.append('m.canonical_message_id<?'); args.append(int(before_id))
+        clauses.append('m.canonical_message_id<%s'); args.append(int(before_id))
     if who:
-        clauses.append("lower(m.sender_display) LIKE ? ESCAPE '\\'")
+        clauses.append("lower(m.sender_display) LIKE %s ESCAPE '\\'")
         args.append('%'+who.lower().replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
     args.extend((_vector_literal(vector),min(max(int(limit),1),90)))
     rows = cursor.execute(f'''SELECT m.*,c.scope_key FROM semantic_documents d
@@ -25,7 +25,7 @@ def message_hits(cursor,scope,vector,*,model,identity,after_id=0,before_id=None,
         JOIN messages_with_captions m ON m.conversation_id=c.conversation_id
           AND d.source_handle='msg#' || m.canonical_message_id::text
         WHERE {' AND '.join(clauses)}
-        ORDER BY d.embedding <=> ?::vector,m.canonical_message_id DESC LIMIT ?''',args).fetchall()
+        ORDER BY d.embedding <=> %s::vector,m.canonical_message_id DESC LIMIT %s''',args).fetchall()
     return [message for row in rows if not is_noise(message:=MessageLedger._row_to_message(row))]
 
 
@@ -59,8 +59,8 @@ async def search_messages(app,source,query,*,terms,who,after_id,before_id,limit)
         raise RuntimeError('semantic_provider_unavailable')
     def check_alias():
         with billing.store.transaction() as cursor:
-            row = cursor.execute('''SELECT 1 FROM platform_endpoints WHERE account_key=? AND endpoint_key=?
-                AND binding_state='active' AND membership_state='present' AND canonical_scope_key=? AND route_epoch=?''',
+            row = cursor.execute('''SELECT 1 FROM platform_endpoints WHERE account_key=%s AND endpoint_key=%s
+                AND binding_state='active' AND membership_state='present' AND canonical_scope_key=%s AND route_epoch=%s''',
                 (source.endpoint.account.key,source.endpoint.key,source.scope.key,source.route_epoch)).fetchone()
             if not row or not valid_history_scope(source.scope,source.endpoint):raise PermissionError('semantic_route_changed')
     async def current():

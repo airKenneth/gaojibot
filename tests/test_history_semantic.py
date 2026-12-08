@@ -72,12 +72,12 @@ class HistorySemanticTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
     async def test_bound_group_indexes_and_searches_its_legacy_history_until_rebound(self):
         scope = ConversationScope('onebot-v11','group','TEST_OLD_GROUP')
         self.inbound = replace(self.inbound,canonical_scope=scope,route_epoch=2)
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=2 WHERE endpoint_key=?',(scope.key,self.endpoint.key))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s,route_epoch=2 WHERE endpoint_key=%s',(scope.key,self.endpoint.key))
         target = self.index('TEST SlidesForge builds presentations',[1]+[0]*1023,scope=scope)
         result = await self.call(query='怎么排版幻灯片')
         self.assertIn('#'+str(target.canonical_message_id),result['results'][0])
         async def rebind():
-            self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=3 WHERE endpoint_key=?',(self.endpoint.scope.key,self.endpoint.key))
+            self.query('UPDATE platform_endpoints SET canonical_scope_key=%s,route_epoch=3 WHERE endpoint_key=%s',(self.endpoint.scope.key,self.endpoint.key))
         self.action = rebind
         for _ in range(2):
             result = await self.call(query='怎么排版幻灯片')
@@ -172,7 +172,7 @@ class HistorySemanticTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         target = self.index('TEST SlidesForge builds presentations',[1]+[0]*1023)
         async def calls(function,*args,**kwargs):
             if function==self.ledger.visible_messages_by_ids:
-                self.query('UPDATE conversations SET min_canonical_message_id=?',(target.canonical_message_id+1,))
+                self.query('UPDATE conversations SET min_canonical_message_id=%s',(target.canonical_message_id+1,))
             return await self.calls(function,*args,**kwargs)
         self.app.db_call = calls
         result = await self.call(query='怎么排版幻灯片')

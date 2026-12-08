@@ -53,7 +53,7 @@ class MessageVectorJobs:
         assert_epoch(cursor,self.token)
         if not isinstance(endpoint,EndpointKey) or endpoint.account.key!=self.token.account_key:
             raise PermissionError('semantic_endpoint_unavailable')
-        row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=? FOR SHARE',
+        row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s FOR SHARE',
             (endpoint.key,)).fetchone()
         if (row is None or row['binding_state']=='revoked' or row['membership_state']!='present'
             or endpoint.kind=='group' and row['binding_state']!='active' or not permitted(cursor,endpoint)):
@@ -68,7 +68,7 @@ class MessageVectorJobs:
         with self.transaction() as cursor:
             assert_epoch(cursor,self.token)
             return [EndpointKey.parse(row['endpoint_key']) for row in cursor.execute(
-                'SELECT endpoint_key FROM platform_endpoints WHERE account_key=? AND endpoint_key>? ORDER BY endpoint_key LIMIT ?',
+                'SELECT endpoint_key FROM platform_endpoints WHERE account_key=%s AND endpoint_key>%s ORDER BY endpoint_key LIMIT %s',
                 (self.token.account_key,after,min(max(int(limit),1),64))).fetchall()]
 
     def purge_finished(self):
@@ -76,8 +76,8 @@ class MessageVectorJobs:
         with self.transaction() as cursor:
             assert_epoch(cursor,self.token)
             cursor.execute('''DELETE FROM durable_jobs WHERE job_id IN (
-                SELECT job_id FROM durable_jobs WHERE kind=? AND (
-                    (status='succeeded' AND finished_at<?) OR (status='failed' AND finished_at<?))
+                SELECT job_id FROM durable_jobs WHERE kind=%s AND (
+                    (status='succeeded' AND finished_at<%s) OR (status='failed' AND finished_at<%s))
                 ORDER BY job_id LIMIT 256 FOR UPDATE SKIP LOCKED)''',
                 (self.kind,now-86400,now-7*86400))
             return cursor.rowcount
@@ -87,14 +87,14 @@ class MessageVectorJobs:
             route = self._route(cursor,endpoint)
             self.page_before.pop(endpoint.key,None)
             pending = cursor.execute("""SELECT count(*) AS n, bool_or(starts_with(idempotency_key,'semantic.message.v1:')) AS legacy
-                FROM durable_jobs WHERE kind=? AND status IN ('pending','running')""", (self.kind,)).fetchone()
+                FROM durable_jobs WHERE kind=%s AND status IN ('pending','running')""", (self.kind,)).fetchone()
             # Drain epoch-keyed jobs before backfilling under the new key; don't embed twice on upgrade.
             if pending['legacy']:return []
             bounded = min(max(int(limit),1),32,128-pending['n'])
             if bounded<=0:return []
             page = cursor.execute('''SELECT m.canonical_message_id FROM messages m JOIN conversations c USING(conversation_id)
-                WHERE c.scope_key=? AND m.canonical_message_id>=c.min_canonical_message_id AND m.message_kind='chat'
-                  AND m.direction IN ('inbound','outbound') AND (CAST(? AS bigint) IS NULL OR m.canonical_message_id<?)
+                WHERE c.scope_key=%s AND m.canonical_message_id>=c.min_canonical_message_id AND m.message_kind='chat'
+                  AND m.direction IN ('inbound','outbound') AND (CAST(%s AS bigint) IS NULL OR m.canonical_message_id<%s)
                 ORDER BY m.canonical_message_id DESC LIMIT 128''',(route['canonical_scope_key'],before,before)).fetchall()
             ids = [row['canonical_message_id'] for row in page]
             self.page_before[endpoint.key] = min(ids) if ids else None
@@ -104,15 +104,15 @@ class MessageVectorJobs:
             prefix = self.prefix+':'+admission
             rows = cursor.execute(f'''SELECT m.canonical_message_id,{REVISION} AS revision
                 FROM messages_with_captions m JOIN conversations c USING(conversation_id)
-                WHERE c.scope_key=? AND m.canonical_message_id>=c.min_canonical_message_id
-                  AND m.canonical_message_id=ANY(?) AND m.message_kind='chat' AND m.direction IN ('inbound','outbound')
+                WHERE c.scope_key=%s AND m.canonical_message_id>=c.min_canonical_message_id
+                  AND m.canonical_message_id=ANY(%s) AND m.message_kind='chat' AND m.direction IN ('inbound','outbound')
                   AND NOT EXISTS (SELECT 1 FROM semantic_documents d WHERE d.scope_key=c.scope_key
                     AND d.source_type='message' AND d.source_handle='msg#' || m.canonical_message_id::text
-                    AND d.embedding_model=? AND d.metadata_json->>'embedding_identity'=?
+                    AND d.embedding_model=%s AND d.metadata_json->>'embedding_identity'=%s
                     AND d.metadata_json->>'source_revision'={REVISION})
                   AND NOT EXISTS (SELECT 1 FROM durable_jobs j WHERE
-                    j.idempotency_key=? || ':' || m.canonical_message_id::text || ':' || {REVISION})
-                ORDER BY m.canonical_message_id DESC LIMIT ?''',
+                    j.idempotency_key=%s || ':' || m.canonical_message_id::text || ':' || {REVISION})
+                ORDER BY m.canonical_message_id DESC LIMIT %s''',
                 (route['canonical_scope_key'],ids,self.embedder.model,self.identity,prefix,bounded)).fetchall()
             if len(rows)==bounded:self.page_before[endpoint.key] = before
             created = []
@@ -130,7 +130,7 @@ class MessageVectorJobs:
         source = job.payload
         endpoint = EndpointKey.parse(source['endpoint'])
         route = self._route(cursor,endpoint)
-        active = cursor.execute('SELECT * FROM durable_jobs WHERE job_id=? FOR UPDATE',(job.job_id,)).fetchone()
+        active = cursor.execute('SELECT * FROM durable_jobs WHERE job_id=%s FOR UPDATE',(job.job_id,)).fetchone()
         if (job.kind!=self.kind or active is None or active['kind']!=job.kind or json.loads(active['payload_json'])!=source
             or active['scope_key']!=job.scope_key or active['status']!='running' or active['lease_until']<=int(self.clock())
             or (active['lease_owner'],active['lease_generation'],active['attempts'])!=(job.lease_owner,job.lease_generation,job.attempts)
@@ -141,7 +141,7 @@ class MessageVectorJobs:
             raise PermissionError('semantic_job_source_changed')
         row = cursor.execute(f'''SELECT m.*,c.scope_key,{REVISION} AS source_revision
             FROM messages_with_captions m JOIN conversations c USING(conversation_id)
-            WHERE m.canonical_message_id=? AND c.scope_key=? AND m.canonical_message_id>=c.min_canonical_message_id
+            WHERE m.canonical_message_id=%s AND c.scope_key=%s AND m.canonical_message_id>=c.min_canonical_message_id
               AND m.message_kind='chat' AND m.direction IN ('inbound','outbound') FOR SHARE OF m,c''',
             (source['message_id'],source['scope'])).fetchone()
         if row is None or row['source_revision']!=source['revision']:raise PermissionError('semantic_message_changed_or_hidden')
@@ -163,5 +163,5 @@ class MessageVectorJobs:
             if document.content:
                 self.backend.upsert(document,vector,model=self.embedder.model,transaction_cursor=cursor)
             else:
-                cursor.execute("DELETE FROM semantic_documents WHERE scope_key=? AND source_type='message' AND source_handle=?",
+                cursor.execute("DELETE FROM semantic_documents WHERE scope_key=%s AND source_type='message' AND source_handle=%s",
                     (document.scope_key,document.source_handle))

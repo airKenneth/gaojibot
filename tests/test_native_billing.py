@@ -52,7 +52,7 @@ class NativeBillingTests(unittest.IsolatedAsyncioTestCase):
                 endpoint = EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 history = EndpointKey(runtime.loaded.account,'group','TEST_HISTORY')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active',canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?",
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active',canonical_scope_key=%s,route_epoch=route_epoch+1 WHERE endpoint_key=%s",
                         (history.scope.key,endpoint.key))
                 await self.emit(fake,native='TEST_BILL_GROUP',content='TEST question',group=True)
                 second = (await self.complete('TEST_BILL_GROUP'))[0]
@@ -78,7 +78,7 @@ class NativeBillingTests(unittest.IsolatedAsyncioTestCase):
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_PROACTIVE_BILL_SETUP'")
                 endpoint = EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s",(endpoint.key,))
                 from datetime import datetime,timezone
                 await fake.emit('GROUP_MESSAGE_CREATE',{'id':'TEST_PROACTIVE_COST','content':'TEST conversation topic worth considering',
                     'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_GROUP','author':{'member_openid':'TEST_MEMBER'}})

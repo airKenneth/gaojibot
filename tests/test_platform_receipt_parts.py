@@ -28,7 +28,7 @@ class DiscordReceiptIsolationTests(InboxFixture, unittest.TestCase):
         self.assertGreaterEqual(len(ref.delivery_ids), 2)
         first, second = [outbox.prepare(self.token, delivery) for delivery in ref.delivery_ids[:2]]
         with self.assertRaises(DatabaseError) as error, deliveries.transaction() as cursor:
-            cursor.execute('UPDATE deliveries SET current_attempt_id=? WHERE delivery_id=?',
+            cursor.execute('UPDATE deliveries SET current_attempt_id=%s WHERE delivery_id=%s',
                            (second.attempt_id, first.delivery_id))
         self.assertIsInstance(error.exception.__cause__, psycopg.errors.ForeignKeyViolation)
         receipt = outbox.record_receipt(first, 'TEST_NATIVE_FIRST')

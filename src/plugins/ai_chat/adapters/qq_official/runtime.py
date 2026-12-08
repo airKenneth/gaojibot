@@ -381,7 +381,7 @@ class OfficialRuntime:
                 from .renderer import render_plan
                 def reply_binding():
                     with self.store.transaction() as cursor:
-                        source = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (accepted.inbox_id,)).fetchone()
+                        source = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (accepted.inbox_id,)).fetchone()
                         endpoint = EndpointKey.parse(source['endpoint_key'])
                         self.outbox.enqueue(token, rendered=render_plan(MessageBody((TextNode(0, accepted.binding.message),)), endpoint, markdown=True),
                             requester=ActorKey.parse(source['control_actor_key']), logical_key='binding-reply:'+accepted.inbox_id,
@@ -527,7 +527,7 @@ class OfficialRuntime:
                 with self.store.transaction() as cursor:
                     generations = {key:state(cursor,EndpointKey.parse(key))['stop_generation'] for key in endpoints}
                     cancelled = cursor.execute('SELECT job_id FROM background_jobs WHERE state=\'cancelled\' AND job_id IN ('+
-                        ','.join('?' for _ in jobs)+')',jobs).fetchall() if jobs else ()
+                        ','.join('%s' for _ in jobs)+')',jobs).fetchall() if jobs else ()
                     return generations,{row['job_id'] for row in cancelled}
             generations,cancelled = await self._calls(read)
             work.cancel_jobs(cancelled)
@@ -705,14 +705,14 @@ class OfficialRuntime:
         notice = '刚才重启了，这条没处理完，麻烦再说一次'
         with self.store.transaction() as cursor:
             self.store.epoch_guard(cursor, token)
-            cursor.execute("UPDATE platform_inbound_events SET status='skipped',reason_code='restart_interrupted',processed_at=?,updated_at=? WHERE account_key=? AND status='pending'",
+            cursor.execute("UPDATE platform_inbound_events SET status='skipped',reason_code='restart_interrupted',processed_at=%s,updated_at=%s WHERE account_key=%s AND status='pending'",
                 (now, now, token.account_key))
             rows = cursor.execute('''SELECT x.*, i.conversation_generation, e.generation AS current_generation,
                 e.route_epoch AS current_route FROM platform_turn_executions x
                 JOIN platform_inbound_events i USING (inbox_id)
                 JOIN platform_endpoints e ON e.endpoint_key=x.endpoint_key
                 LEFT JOIN agent_turns t ON t.turn_id=x.journal_turn_id
-                WHERE x.account_key=? AND x.account_fencing_epoch<?
+                WHERE x.account_key=%s AND x.account_fencing_epoch<%s
                 AND (t.status='running' OR x.state IN ('prepared','executing','needs_attention','result_ready'))
                 ORDER BY x.created_at, x.execution_id FOR UPDATE OF x''', (token.account_key, token.epoch)).fetchall()
             notified = set()
@@ -725,7 +725,7 @@ class OfficialRuntime:
                             trace_payload={'failure': {'code': 'conversation_stopped_or_replaced'}, 'usage_incomplete': True},
                             transaction_cursor=cursor)
                     cursor.execute('''UPDATE platform_turn_executions SET checkpoint_json=NULL,state='cancelled',
-                        reason_code='conversation_stopped_or_replaced',updated_at=? WHERE execution_id=?''', (now, row['execution_id']))
+                        reason_code='conversation_stopped_or_replaced',updated_at=%s WHERE execution_id=%s''', (now, row['execution_id']))
                     continue
                 admitted = self.store.admitted(cursor, endpoint, actor)
                 if (admitted and self.turn_consumer is not None and row['checkpoint_json'] is not None
@@ -742,7 +742,7 @@ class OfficialRuntime:
                     self.journal.finish_turn(row['journal_turn_id'], status='crashed',
                         final_text=notice, finished_at=now, transaction_cursor=cursor)
                 cursor.execute('''UPDATE platform_turn_executions SET checkpoint_json=NULL,state=CASE WHEN plan_id IS NULL THEN 'cancelled' ELSE 'handed_off' END,
-                    reason_code='restart_notified',updated_at=? WHERE execution_id=?''', (now, row['execution_id']))
+                    reason_code='restart_notified',updated_at=%s WHERE execution_id=%s''', (now, row['execution_id']))
             if rows:
                 self.logger.info('QQ restart recovery: resumable=%d closed=%d', len(resumable), len(rows)-len(resumable))
         return resumable

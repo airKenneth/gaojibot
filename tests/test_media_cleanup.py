@@ -44,7 +44,7 @@ class LegacyMediaCleanupTests(unittest.TestCase):
             connection.execute(
                 "INSERT INTO semantic_documents (scope_key, source_type, source_handle, content, content_hash, "
                 "embedding_model, embedding, created_at, updated_at) "
-                "VALUES ('group:1', 'media', 'media#1', 'ordinary', 'hash', 'test', ?::vector, 1, 1)",
+                "VALUES ('group:1', 'media', 'media#1', 'ordinary', 'hash', 'test', %s::vector, 1, 1)",
                 ("[" + ",".join(["0.1"] * 1024) + "]",),
             )
             connection.close()

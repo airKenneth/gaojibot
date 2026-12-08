@@ -93,7 +93,7 @@ class OfficialTurnFixture:
         return await self.wait_db("""SELECT x.execution_id,x.state,x.journal_turn_id,x.plan_id,d.status
             FROM platform_inbound_events i JOIN platform_turn_executions x ON x.inbox_id=i.inbox_id
             JOIN deliveries d ON d.plan_id=x.plan_id
-            WHERE i.native_message_id=? AND d.status='committed'""", (native,), timeout=timeout)
+            WHERE i.native_message_id=%s AND d.status='committed'""", (native,), timeout=timeout)
 
 
 class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTestCase):
@@ -205,7 +205,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 blockers = asyncio.gather(*(runtime._calls(slow_call) for _ in range(4)))
                 try:
                     await asyncio.to_thread(ready.wait, 5)
-                    query = 'SELECT expires_at FROM scope_leases WHERE scope_key=?'
+                    query = 'SELECT expires_at FROM scope_leases WHERE scope_key=%s'
                     scope = EndpointKey(runtime.loaded.account, 'private', 'TEST_RUNTIME_OWNER').scope.key
                     expiry = self.query(query, (scope,))[0]['expires_at']
                     await self.wait_db(query, (scope,), lambda rows: rows[0]['expires_at'] > expiry, timeout=8)
@@ -243,7 +243,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_BATCH_UNBOUND'")
                 endpoint=EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s",(endpoint.key,))
                 await self.emit(fake,native='TEST_BATCH_0',content='那个',group=True)
                 await asyncio.wait_for(first_entered.wait(), 5)
                 await self.emit(fake,native='TEST_BATCH_1',content='明天的会',group=True)
@@ -284,7 +284,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_PROACTIVE_SETUP'")
                 endpoint=EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s",(endpoint.key,))
                 fake.proactive_allowed[('group','TEST_GROUP')]=True
                 await runtime.sender.refresh_bound_groups()
                 async def emit(index):
@@ -339,10 +339,10 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                         'timestamp':datetime.now(timezone.utc).isoformat(),
                         'group_openid':group,'author':{'member_openid':'TEST_MEMBER'},
                         'mentions':[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]})
-                    await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=?',('TEST_SETUP_'+group,))
+                    await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s',('TEST_SETUP_'+group,))
                     ep=EndpointKey(runtime.loaded.account,'group',group)
                     with runtime.store.transaction() as cursor:
-                        cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(ep.key,))
+                        cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s",(ep.key,))
                         change(cursor,ep,'proactive_hourly_limit',1,actor='TEST_ADMIN',now=int(runtime.store.clock()))
                     fake.proactive_allowed[('group',group)]=True
                 await runtime.sender.refresh_bound_groups()
@@ -352,11 +352,11 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                         'id':native,'content':'TEST conversation topic',
                         'timestamp':datetime.now(timezone.utc).isoformat(),
                         'group_openid':group,'author':{'member_openid':'TEST_MEMBER'}})
-                    return (await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status=\'processed\'',(native,),timeout=20))[0]['inbox_id']
+                    return (await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s AND status=\'processed\'',(native,),timeout=20))[0]['inbox_id']
                 first=await topic(groups[0],0)
                 second=await topic(groups[1],0)
                 for inbox in (first,second):
-                    await self.wait_db("SELECT inbox_id FROM qq_official_proactive_observations WHERE inbox_id=? AND state='queued'",(inbox,),timeout=20)
+                    await self.wait_db("SELECT inbox_id FROM qq_official_proactive_observations WHERE inbox_id=%s AND state='queued'",(inbox,),timeout=20)
                 with runtime.store.transaction() as cursor:
                     change(cursor,EndpointKey(runtime.loaded.account,'group',groups[0]),
                            'proactive_hourly_limit',0,actor='TEST_ADMIN',now=int(runtime.store.clock()))
@@ -395,7 +395,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 def bind_fixture():
                     with runtime.store.transaction() as cursor:
                         runtime.store.epoch_guard(cursor, runtime._token)
-                        cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",
+                        cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s",
                                        (endpoint.key,))
                 await runtime._calls(bind_fixture)
                 from src.plugins.ai_chat.conversation_config import change

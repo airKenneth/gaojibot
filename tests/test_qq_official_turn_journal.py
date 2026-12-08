@@ -19,7 +19,7 @@ class DurableJournalTests(OutboxFixture):
     def test_caller_transaction_contains_start_and_finish(self):
         with self.tx() as cursor:
             turn = self.begin(cursor)
-            self.assertEqual(cursor.execute("SELECT status FROM agent_turns WHERE turn_id=?",
+            self.assertEqual(cursor.execute("SELECT status FROM agent_turns WHERE turn_id=%s",
                                             (turn.turn_id,)).fetchone()["status"], "running")
             self.assertEqual(self.query("SELECT turn_id FROM agent_turns"), [])
             self.journal.finish_turn(turn.turn_id, status="succeeded", final_text="TEST_RESULT",

@@ -75,7 +75,7 @@ class DiscordOutbox(OutboxStore):
                             **({'job_request': job_request} if job_request is not None else {})}), body_to_json(body)
 
     def _freeze_media_manifest(self, cursor, plan_id, manifest):
-        initial = cursor.execute('SELECT manifest_json FROM delivery_plans WHERE plan_id=?', (plan_id,)).fetchone()
+        initial = cursor.execute('SELECT manifest_json FROM delivery_plans WHERE plan_id=%s', (plan_id,)).fetchone()
         original, media = json.loads(initial['manifest_json']), json.loads(manifest)
         if 'vm_source' in original:
             media['vm_source'] = original['vm_source']
@@ -84,13 +84,13 @@ class DiscordOutbox(OutboxStore):
     def _prepare_target(self, cursor, token, row, now):
         endpoint = EndpointKey.parse(row['endpoint_key'])
         actor = ActorKey.parse(row['requester_actor_key'])
-        route = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
+        route = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (endpoint.key,)).fetchone()
         return endpoint, actor, route
 
     def _prepare_authorized(self, cursor, token, row, endpoint, actor, route):
         admitted = self.admission(cursor, endpoint, actor)
         if actor.identity_kind == 'bot':
-            plan = cursor.execute('SELECT manifest_json,manifest_digest FROM delivery_plans WHERE plan_id=?', (row['plan_id'],)).fetchone()
+            plan = cursor.execute('SELECT manifest_json,manifest_digest FROM delivery_plans WHERE plan_id=%s', (row['plan_id'],)).fetchone()
             try:
                 if digest(plan['manifest_json']) != plan['manifest_digest']:
                     raise OutboxInvariantError('delivery_manifest_corrupt')
@@ -104,8 +104,8 @@ class DiscordOutbox(OutboxStore):
         return allowed, 'delivery_not_authorized'
 
     def _conversation_permitted(self, cursor, row, token):
-        plan = cursor.execute('SELECT conversation_generation FROM delivery_plans WHERE plan_id=?', (row['plan_id'],)).fetchone()
-        command = cursor.execute("SELECT 1 FROM platform_turn_executions WHERE plan_id=? AND execution_kind='command'",
+        plan = cursor.execute('SELECT conversation_generation FROM delivery_plans WHERE plan_id=%s', (row['plan_id'],)).fetchone()
+        command = cursor.execute("SELECT 1 FROM platform_turn_executions WHERE plan_id=%s AND execution_kind='command'",
                                  (row['plan_id'],)).fetchone()
         return permitted(cursor, EndpointKey.parse(row['endpoint_key']), canonical=row['source_canonical_message_id'],
             generation=plan['conversation_generation'], commands=bool(command))
@@ -116,7 +116,7 @@ class DiscordOutbox(OutboxStore):
         return None if allowed else reason
 
     def _prepare_payload(self, cursor, token, row, endpoint, now):
-        plan = cursor.execute('SELECT manifest_json,manifest_digest FROM delivery_plans WHERE plan_id=?', (row['plan_id'],)).fetchone()
+        plan = cursor.execute('SELECT manifest_json,manifest_digest FROM delivery_plans WHERE plan_id=%s', (row['plan_id'],)).fetchone()
         if digest(plan['manifest_json']) != plan['manifest_digest']:
             raise OutboxInvariantError('delivery_manifest_corrupt')
         data = json.loads(plan['manifest_json'])
@@ -146,7 +146,7 @@ class DiscordOutbox(OutboxStore):
 
     def _author(self, reservation):
         with self.deliveries.transaction() as cursor:
-            row = cursor.execute('SELECT bot_actor_key FROM delivery_attempts WHERE attempt_id=?', (reservation.attempt_id,)).fetchone()
+            row = cursor.execute('SELECT bot_actor_key FROM delivery_attempts WHERE attempt_id=%s', (reservation.attempt_id,)).fetchone()
             return ActorKey.parse(row['bot_actor_key']).native_user_id
 
     def _projection(self, cursor, delivery):

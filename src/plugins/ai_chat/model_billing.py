@@ -79,19 +79,19 @@ class ModelBilling:
         if source.purpose=='proactive':
             daily_budgets.require(cursor,source.endpoint,now=int(self.clock()))
         if source.background_job_id is not None:
-            job = cursor.execute('SELECT endpoint_key,actor_key FROM background_jobs WHERE job_id=?',
+            job = cursor.execute('SELECT endpoint_key,actor_key FROM background_jobs WHERE job_id=%s',
                 (source.background_job_id,)).fetchone()
             if job is None or (job['endpoint_key'],job['actor_key'])!=(source.endpoint.key,source.actor.key if source.actor else None):
                 raise ValueError('billing_job_source_mismatch')
         if source.turn_id is not None:
-            turn = cursor.execute('SELECT endpoint_key,requester_actor_key FROM platform_turn_executions WHERE journal_turn_id=?',
+            turn = cursor.execute('SELECT endpoint_key,requester_actor_key FROM platform_turn_executions WHERE journal_turn_id=%s',
                 (source.turn_id,)).fetchone()
             if turn is None or (turn['endpoint_key'],turn['requester_actor_key'])!=(source.endpoint.key,source.actor.key if source.actor else None):
                 raise ValueError('billing_turn_source_mismatch')
         call_id = secrets.token_hex(16)
         cursor.execute('''INSERT INTO model_usage_calls(call_id,endpoint_key,scope_key,actor_key,purpose,turn_id,
             background_job_id,program_wake_id,provider,model,profile,pricing_json,started_at,source_metadata_json)
-            VALUES (?,?,?,?,?,?,?,NULL,?,?,?,?,?,?)''',
+            VALUES (%s,%s,%s,%s,%s,%s,%s,NULL,%s,%s,%s,%s,%s,%s)''',
             (call_id,source.endpoint.key,source.endpoint.scope.key,source.actor.key if source.actor else None,source.purpose,
              source.turn_id,source.background_job_id,profile.provider,profile.model,profile.name,
              json.dumps(profile.pricing.to_mapping(),sort_keys=True) if profile.pricing else None,int(self.clock()),metadata(cursor,source)))
@@ -100,21 +100,21 @@ class ModelBilling:
     def finish(self,call_id,usage):
         if not isinstance(usage,TokenUsage):raise ValueError('billing_requires_provider_receipt')
         with self.transaction() as cursor:
-            origin = cursor.execute('SELECT endpoint_key FROM model_usage_calls WHERE call_id=?',(call_id,)).fetchone()
+            origin = cursor.execute('SELECT endpoint_key FROM model_usage_calls WHERE call_id=%s',(call_id,)).fetchone()
             if origin is None:return False
             endpoint = EndpointKey.parse(origin['endpoint_key'])
             # Account precedes receipt/day locks, matching native config/admission.
             # Even a previously-disabled budget may be enabled during this receipt.
-            cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
-            row = cursor.execute('SELECT * FROM model_usage_calls WHERE call_id=? FOR UPDATE',(call_id,)).fetchone()
+            cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=%s FOR UPDATE',(endpoint.account.key,))
+            row = cursor.execute('SELECT * FROM model_usage_calls WHERE call_id=%s FOR UPDATE',(call_id,)).fetchone()
             if row['finished_at'] is not None:return False
             pricing = ModelPricing.from_mapping(json.loads(row['pricing_json'])) if row['pricing_json'] else None
             quote = usage.quote(pricing)
-            cursor.execute('''UPDATE model_usage_calls SET input_tokens=?,output_tokens=?,cached_tokens=?,cache_write_tokens=?,
-                cost_usd=?,cost_complete=?,finished_at=? WHERE call_id=?''',
+            cursor.execute('''UPDATE model_usage_calls SET input_tokens=%s,output_tokens=%s,cached_tokens=%s,cache_write_tokens=%s,
+                cost_usd=%s,cost_complete=%s,finished_at=%s WHERE call_id=%s''',
                 (usage.input_tokens,usage.output_tokens,usage.cached_tokens,usage.cache_write_tokens,
                  quote.usd,quote.complete,max(int(self.clock()),row['started_at']),call_id))
-            enabled = cursor.execute('SELECT daily_budget_usd FROM conversation_settings WHERE scope_key=?',
+            enabled = cursor.execute('SELECT daily_budget_usd FROM conversation_settings WHERE scope_key=%s',
                 (endpoint.scope.key,)).fetchone()
             if enabled is not None and enabled['daily_budget_usd'] is not None:
                 daily_budgets.refresh(cursor,endpoint,now=int(self.clock()))

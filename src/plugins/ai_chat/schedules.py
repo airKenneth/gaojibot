@@ -37,13 +37,13 @@ class Schedules:
             raise ValueError('请提供 reminder、turn 或 routine，以及具体内容。')
         now = int(self.clock())
         due = next_time(at=at, cron=cron, now=now)
-        cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', ('schedule:' + source['actor_key'],))
-        count = cursor.execute('SELECT count(*) AS n FROM schedules WHERE actor_key=? AND cancelled_at IS NULL AND next_at IS NOT NULL',
+        cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('schedule:' + source['actor_key'],))
+        count = cursor.execute('SELECT count(*) AS n FROM schedules WHERE actor_key=%s AND cancelled_at IS NULL AND next_at IS NOT NULL',
                                (source['actor_key'],)).fetchone()['n']
         if count >= 20:
             raise ValueError('每人最多保留二十个提醒和例行任务，请先取消不需要的。')
         row = cursor.execute('''INSERT INTO schedules(scope_key,endpoint_key,actor_key,kind,text,next_at,cron,created_at,source_json)
-            VALUES(?,?,?,?,?,?,?,?,?) RETURNING *''', (source['scope_key'], source['endpoint_key'], source['actor_key'],
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *''', (source['scope_key'], source['endpoint_key'], source['actor_key'],
             kind, text.strip(), due, cron, now, json.dumps(source))).fetchone()
         return self.view(row)
 
@@ -53,11 +53,11 @@ class Schedules:
             'next_time': datetime.fromtimestamp(row['next_at'], ZONE).isoformat() if row['next_at'] else None}
 
     def list(self, cursor, endpoint, actor):
-        rows = cursor.execute('''SELECT * FROM schedules WHERE endpoint_key=? AND actor_key=?
+        rows = cursor.execute('''SELECT * FROM schedules WHERE endpoint_key=%s AND actor_key=%s
             AND cancelled_at IS NULL AND next_at IS NOT NULL ORDER BY next_at''', (endpoint, actor)).fetchall()
         return [self.view(row) for row in rows]
 
     def cancel(self, cursor, endpoint, actor, schedule_id):
-        row = cursor.execute('''UPDATE schedules SET cancelled_at=? WHERE id=? AND endpoint_key=? AND actor_key=?
+        row = cursor.execute('''UPDATE schedules SET cancelled_at=%s WHERE id=%s AND endpoint_key=%s AND actor_key=%s
             AND cancelled_at IS NULL RETURNING id''', (int(self.clock()), schedule_id, endpoint, actor)).fetchone()
         return row is not None

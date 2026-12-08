@@ -51,7 +51,7 @@ class JobSearchBudgetTests(unittest.IsolatedAsyncioTestCase):
         old = await self.service.session(self.row, self.job, AsyncMock())
         with patch.object(sources, 'search_web', side_effect=provider) as search:
             self.assertIn('新链接 1 条', (await call(old))['progress'])
-            self.fixture.query('UPDATE durable_jobs SET lease_generation=lease_generation+1 WHERE job_id=?', (self.job.job_id,))
+            self.fixture.query('UPDATE durable_jobs SET lease_generation=lease_generation+1 WHERE job_id=%s', (self.job.job_id,))
             with self.assertRaises(asyncio.CancelledError):
                 await call(old)
             resumed = await self.service.session(self.row, replace(self.job, lease_generation=self.job.lease_generation+1), AsyncMock())
@@ -59,7 +59,7 @@ class JobSearchBudgetTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('新链接 0 条', (await call(resumed))['progress'])
             self.assertEqual((await call(resumed))['note'], sources.STOP_SEARCH)
             self.assertEqual(search.await_count, 4)
-        data = self.fixture.query('SELECT payload_json FROM durable_jobs WHERE job_id=?', (self.job.job_id,))[0]['payload_json']
+        data = self.fixture.query('SELECT payload_json FROM durable_jobs WHERE job_id=%s', (self.job.job_id,))[0]['payload_json']
         payload = json.loads(data)
         self.assertEqual(payload['workdir'], '/work/TEST')
         self.assertEqual(payload['search_budget']['count'], 4)

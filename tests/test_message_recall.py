@@ -27,7 +27,7 @@ class MessageRecallTests(OutboxFixture):
     def index(self,text,vector,*,endpoint=None,who='TEST_PERSON',scope=None):
         self.count += 1; endpoint = endpoint or self.endpoint
         message = self.message(endpoint=endpoint,scope=scope,label='TEST_RECALL_'+str(self.count),body=MessageBody((TextNode(0,text),)))
-        self.query('UPDATE messages SET sender_display=? WHERE canonical_message_id=?',(who,message.canonical_message_id))
+        self.query('UPDATE messages SET sender_display=%s WHERE canonical_message_id=%s',(who,message.canonical_message_id))
         self.catalog.enqueue(endpoint)
         jobs = self.jobs.claim_due('TEST_RECALL_WORKER',kinds=(self.catalog.kind,),now=self.now)
         self.assertEqual(len(jobs),1); job = jobs[0]
@@ -70,22 +70,22 @@ class MessageRecallTests(OutboxFixture):
 
     def test_stale_ir_model_identity_hidden_and_command_rows_never_return_cached_text(self):
         target = self.index('TEST old evidence',[1]+[0]*1023)
-        self.query('UPDATE messages SET body_json=? WHERE canonical_message_id=?',
+        self.query('UPDATE messages SET body_json=%s WHERE canonical_message_id=%s',
             (body_to_json(MessageBody((TextNode(0,'TEST edited canonical evidence'),))),target.canonical_message_id))
         self.assertEqual(self.search(),[])
         self.assertIn('TEST old evidence',self.query('SELECT content FROM semantic_documents')[0]['content'])
-        self.query('UPDATE messages SET body_json=? WHERE canonical_message_id=?',
+        self.query('UPDATE messages SET body_json=%s WHERE canonical_message_id=%s',
             (body_to_json(MessageBody((TextNode(0,'TEST old evidence'),))),target.canonical_message_id))
         self.assertEqual(len(self.search()),1)
         self.query("UPDATE semantic_documents SET metadata_json=jsonb_set(metadata_json,'{embedding_identity}','\"TEST_CHANGED_SPACE\"')")
         self.assertEqual(self.search(),[])
-        self.query("UPDATE semantic_documents SET metadata_json=jsonb_set(metadata_json,'{embedding_identity}',?::jsonb)",
+        self.query("UPDATE semantic_documents SET metadata_json=jsonb_set(metadata_json,'{embedding_identity}',%s::jsonb)",
             ('"'+self.catalog.identity+'"',))
         self.query("UPDATE messages SET message_kind='command'")
         self.assertEqual(self.search(),[])
         self.query("UPDATE messages SET message_kind='chat'")
         for floor in (target.canonical_message_id + 1, None):
-            self.query('UPDATE conversations SET min_canonical_message_id=?', (floor,))
+            self.query('UPDATE conversations SET min_canonical_message_id=%s', (floor,))
             self.assertEqual(self.search(),[])
 
     def test_wrong_model_and_zero_vector_are_explicit_failures_or_no_candidates(self):

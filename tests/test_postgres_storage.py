@@ -16,7 +16,6 @@ from psycopg.conninfo import conninfo_to_dict
 from src.bot_storage.database import (
     PostgresDatabase,
     StoreRow,
-    _convert_qmark_placeholders,
     _translate_sql,
 )
 from tests.legacy_import_history import HistoricalImport
@@ -118,22 +117,21 @@ class PostgresCompatibilityTests(unittest.TestCase):
         self.assertEqual(row["message_id"], 7)
         self.assertEqual(dict(row), {"message_id": 7, "body": "hello"})
 
-    def test_qmark_translation_ignores_quoted_question_marks(self) -> None:
-        query = "SELECT '?', \"?\" FROM messages WHERE id = ? AND body = ?"
-        self.assertEqual(
-            _convert_qmark_placeholders(query),
-            "SELECT '?', \"?\" FROM messages WHERE id = %s AND body = %s",
-        )
+    def test_psycopg_placeholders_pass_through(self) -> None:
+        query = "SELECT '?', \"?\" FROM messages WHERE id = %s AND body = %s"
+        translated, identity = _translate_sql(query)
+        self.assertEqual(translated, query)
+        self.assertIsNone(identity)
 
     def test_insert_translation_returns_identity_and_preserves_conflict_clause(
         self,
     ) -> None:
-        query, identity = _translate_sql("INSERT INTO messages(body_json) VALUES (?)")
+        query, identity = _translate_sql("INSERT INTO messages(body_json) VALUES (%s)")
         self.assertEqual(identity, "canonical_message_id")
         self.assertTrue(query.endswith('RETURNING "canonical_message_id"'))
 
         ignored, identity = _translate_sql(
-            "INSERT INTO context_state(scope_key) VALUES (?) ON CONFLICT DO NOTHING"
+            "INSERT INTO context_state(scope_key) VALUES (%s) ON CONFLICT DO NOTHING"
         )
         self.assertIsNone(identity)
         self.assertIn("ON CONFLICT DO NOTHING", ignored)

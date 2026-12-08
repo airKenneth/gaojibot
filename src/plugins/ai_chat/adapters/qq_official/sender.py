@@ -46,8 +46,8 @@ class OfficialSender(SenderPump):
             def save():
                 with self.outbox.deliveries.transaction() as cursor:
                     assert_epoch(cursor, self.token)
-                    cursor.execute('''UPDATE platform_endpoints SET proactive_state=?,
-                        proactive_probe_attempt_id=NULL,proactive_probe_at=NULL,updated_at=? WHERE endpoint_key=? AND account_key=?''',
+                    cursor.execute('''UPDATE platform_endpoints SET proactive_state=%s,
+                        proactive_probe_attempt_id=NULL,proactive_probe_at=NULL,updated_at=%s WHERE endpoint_key=%s AND account_key=%s''',
                         ('allowed' if allowed else 'denied', int(self.wall_clock()), endpoint.key, self.account.key))
             await self._calls(save)
             self.wake()
@@ -63,7 +63,7 @@ class OfficialSender(SenderPump):
         def groups():
             with self.outbox.deliveries.transaction() as cursor:
                 return cursor.execute('''SELECT endpoint_key FROM platform_endpoints
-                    WHERE account_key=? AND kind='group' AND binding_state='active'
+                    WHERE account_key=%s AND kind='group' AND binding_state='active'
                     AND membership_state='present' ''', (self.account.key,)).fetchall()
         for row in await self._calls(groups):
             await self.refresh_group_state(EndpointKey.parse(row['endpoint_key']))

@@ -155,7 +155,7 @@ class MessageLedgerTests(unittest.TestCase):
         historical = self.record_text(self.group_a, "1", "imported history")
         with self.ledger._transaction() as cursor:
             cursor.execute(
-                "UPDATE conversations SET min_canonical_message_id=NULL WHERE scope_key=?",
+                "UPDATE conversations SET min_canonical_message_id=NULL WHERE scope_key=%s",
                 (self.group_a.key,),
             )
 
@@ -170,7 +170,7 @@ class MessageLedgerTests(unittest.TestCase):
         self.record_text(self.group_a, "1", "new conversation")
         with self.ledger._transaction() as cursor:
             row = cursor.execute(
-                "SELECT min_canonical_message_id FROM conversations WHERE scope_key=?",
+                "SELECT min_canonical_message_id FROM conversations WHERE scope_key=%s",
                 (self.group_a.key,),
             ).fetchone()
         self.assertEqual(row[0], 1)

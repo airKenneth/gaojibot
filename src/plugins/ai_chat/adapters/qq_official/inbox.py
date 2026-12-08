@@ -46,7 +46,7 @@ def _reply_target(cursor: StoreCursor, decoded: DecodedMessage, scope_key: str) 
             AND m.account_key=i.account_key
         LEFT JOIN messages c ON c.canonical_message_id=i.canonical_message_id
         LEFT JOIN conversations v ON v.conversation_id=c.conversation_id
-        WHERE i.account_key=? AND i.endpoint_key=? AND i.index_value=?
+        WHERE i.account_key=%s AND i.endpoint_key=%s AND i.index_value=%s
           AND i.index_kind IN ('msg_idx','ref_idx')""",
         (decoded.endpoint.account.key, decoded.endpoint.key, reference.referenced_index)).fetchall()
     targets = set()
@@ -73,7 +73,7 @@ def _record_index(cursor: StoreCursor, decoded: DecodedMessage, canonical: int, 
     cursor.execute("""INSERT INTO qq_official_message_indexes
         (endpoint_key,account_key,index_kind,index_value,native_message_id,
          canonical_message_id,ambiguous,created_at,updated_at)
-        VALUES (?,?,'msg_idx',?,?,?,FALSE,?,?)
+        VALUES (%s,%s,'msg_idx',%s,%s,%s,FALSE,%s,%s)
         ON CONFLICT(endpoint_key,index_kind,index_value) DO UPDATE SET
             ambiguous=qq_official_message_indexes.ambiguous
                 OR qq_official_message_indexes.native_message_id<>EXCLUDED.native_message_id
@@ -185,7 +185,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
     def admitted(self, cursor, endpoint: EndpointKey, actor: ActorKey) -> bool:
         if not actor.matches_endpoint(endpoint) or actor.identity_kind == "bot":
             return False
-        row = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=? AND account_key=?",
+        row = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=%s AND account_key=%s",
                              (endpoint.key, endpoint.account.key)).fetchone()
         if row is None or row["binding_state"] == "revoked" or row["membership_state"] == "absent":
             return False
@@ -200,7 +200,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
     def checkpoint(self, token) -> GatewayCheckpoint | None:
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token)
-            row = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=?",
+            row = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=%s",
                                  (token.account_key,)).fetchone()
             return GatewayCheckpoint(row["session_id"], int(row["durable_seq"])) if row["session_id"] else None
 
@@ -208,28 +208,28 @@ class OfficialInboxStore(shared_inbox.InboxStore):
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token, for_update=True)
             if checkpoint is None:
-                previous = cursor.execute("SELECT session_id FROM platform_accounts WHERE account_key=?",
+                previous = cursor.execute("SELECT session_id FROM platform_accounts WHERE account_key=%s",
                                           (token.account_key,)).fetchone()
                 if previous["session_id"] is None:
                     return
                 cursor.execute("""UPDATE platform_accounts SET session_id=NULL,durable_seq=NULL,
-                    gateway_state='connecting',updated_at=? WHERE account_key=?""",
+                    gateway_state='connecting',updated_at=%s WHERE account_key=%s""",
                     (int(self.clock()), token.account_key))
                 return
-            row = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=?",
+            row = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=%s",
                                  (token.account_key,)).fetchone()
             if row["session_id"] != checkpoint.session_id:
                 raise IngressError("Official checkpoint session changed")
-            cursor.execute("""UPDATE platform_accounts SET durable_seq=GREATEST(durable_seq,?),updated_at=?
-                WHERE account_key=?""", (checkpoint.seq, int(self.clock()), token.account_key))
+            cursor.execute("""UPDATE platform_accounts SET durable_seq=GREATEST(durable_seq,%s),updated_at=%s
+                WHERE account_key=%s""", (checkpoint.seq, int(self.clock()), token.account_key))
 
     def pause(self, token, reason: str):
         if not re.fullmatch(r"[a-z0-9_]{1,80}", reason):
             raise ValueError("Invalid official pause reason")
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token, for_update=True)
-            cursor.execute("""UPDATE platform_accounts SET gateway_state='paused',pause_reason=?,updated_at=?
-                WHERE account_key=?""", (reason, int(self.clock()), token.account_key))
+            cursor.execute("""UPDATE platform_accounts SET gateway_state='paused',pause_reason=%s,updated_at=%s
+                WHERE account_key=%s""", (reason, int(self.clock()), token.account_key))
 
     def accept(self, frame: dict, *, token, session_id: str, received_at: int | None = None,
                ledger: MessageLedger | None = None) -> shared_inbox.Acceptance:
@@ -249,7 +249,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
             dispatch = None
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token, for_update=True)
-            state = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=?",
+            state = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=%s",
                                    (account.key,)).fetchone()
             if event_type == "READY":
                 if state["session_id"] not in {None, session_id} or dispatch is None or dispatch.data.get("session_id") != session_id:
@@ -257,7 +257,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
             elif state["session_id"] != session_id:
                 raise IngressError("Official dispatch does not match checkpoint session")
             existing = cursor.execute("""SELECT * FROM platform_gateway_receipts
-                WHERE account_key=? AND session_id=? AND seq=?""", (account.key, session_id, seq)).fetchone()
+                WHERE account_key=%s AND session_id=%s AND seq=%s""", (account.key, session_id, seq)).fetchone()
             if existing is not None:
                 if existing["event_type"] != event_type:
                     raise IngressError("Official sequence identity conflict")
@@ -276,7 +276,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
             else:
                 result = shared_inbox.Acceptance("control" if event_type in {"READY", "RESUMED"} else "skipped", reason="control_event")
             cursor.execute("""INSERT INTO platform_gateway_receipts
-                (account_key,session_id,seq,event_type,disposition,inbox_id,received_at) VALUES (?,?,?,?,?,?,?)""",
+                (account_key,session_id,seq,event_type,disposition,inbox_id,received_at) VALUES (%s,%s,%s,%s,%s,%s,%s)""",
                 (account.key, session_id, seq, event_type, result.disposition, result.inbox_id, now))
             if result._native_admission is not None:
                 self.source_authority.record(cursor, token=token, proof=result._native_admission,
@@ -302,8 +302,8 @@ class OfficialInboxStore(shared_inbox.InboxStore):
                             owner_authority=self.authority),
                     )
                 result = replace(result, ingested=ingested)
-            cursor.execute("""UPDATE platform_accounts SET session_id=?,durable_seq=?,gateway_state='active',updated_at=?
-                WHERE account_key=?""", (session_id, seq, now, account.key))
+            cursor.execute("""UPDATE platform_accounts SET session_id=%s,durable_seq=%s,gateway_state='active',updated_at=%s
+                WHERE account_key=%s""", (session_id, seq, now, account.key))
             return result
 
     def _require_source(self, cursor, inbox_id, endpoint, actor):
@@ -352,13 +352,13 @@ class OfficialInboxStore(shared_inbox.InboxStore):
                 status, reason = "quarantined", decoded.reason
         else:
             sent = cursor.execute("""SELECT 1 FROM platform_messages
-                WHERE account_key=? AND endpoint_key=? AND native_message_id=? AND direction='outbound'""",
+                WHERE account_key=%s AND endpoint_key=%s AND native_message_id=%s AND direction='outbound'""",
                 (account.key, endpoint.key, native_id)).fetchone()
             prepared_input = normalize_input(dispatch)
             command = prepared_input.command
             if (command is None and endpoint.kind == 'group' and prepared_input.kind == 'message'
                     and re.fullmatch(r'[0-9]{6}', prepared_input.input_text.strip())
-                    and cursor.execute('SELECT 1 FROM platform_accounts WHERE account_key=? AND owner_link_code_hmac IS NOT NULL',
+                    and cursor.execute('SELECT 1 FROM platform_accounts WHERE account_key=%s AND owner_link_code_hmac IS NOT NULL',
                                        (account.key,)).fetchone() is not None):
                 command = BindingCommand('owner_entry', code=prepared_input.input_text.strip())
             if sent is not None:
@@ -376,7 +376,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
                     command=command, lease_token=token,
                 )
                 status, reason = "processed", "binding_control"
-                endpoint_row = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=?",
+                endpoint_row = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=%s",
                                               (endpoint.key,)).fetchone()
             elif admin_input := retired_approval_input(prepared_input, dispatch.message.content,
                                                        private=endpoint.kind == 'private'):
@@ -398,7 +398,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
         )
         if decision is not None:
             cursor.execute("""UPDATE platform_inbound_events
-                SET control_actor_key=?,control_action=?,control_decision_code=? WHERE inbox_id=?""",
+                SET control_actor_key=%s,control_action=%s,control_decision_code=%s WHERE inbox_id=%s""",
                 (decoded.actor.key, command.action, decision.status, inbox_id))
         self._save_aliases(cursor, account, aliases, inbox_id, now)
         disposition = ("inbox" if status == "pending" else "quarantined" if status == "quarantined"
@@ -435,10 +435,10 @@ class OfficialInboxStore(shared_inbox.InboxStore):
                 return shared_inbox.Acceptance("control", inbox_id, "lifecycle_no_change")
         elif dispatch.event_type.endswith("_MSG_REJECT"):
             cursor.execute("""UPDATE platform_endpoints SET proactive_state='denied',proactive_probe_attempt_id=NULL,proactive_probe_at=NULL,
-                updated_at=? WHERE endpoint_key=?""", (now, endpoint.key))
+                updated_at=%s WHERE endpoint_key=%s""", (now, endpoint.key))
         elif dispatch.event_type.endswith("_MSG_RECEIVE"):
             cursor.execute("""UPDATE platform_endpoints SET proactive_state='allowed',proactive_probe_attempt_id=NULL,proactive_probe_at=NULL,
-                updated_at=? WHERE endpoint_key=?""", (now, endpoint.key))
+                updated_at=%s WHERE endpoint_key=%s""", (now, endpoint.key))
         inbox_id = self._insert(cursor, account, dispatch.event_type, now, endpoint=endpoint, endpoint_row=row,
                                 event_id=dispatch.event_id if shared_inbox.valid_identifier(dispatch.event_id) else None,
                                 status="processed", reason="lifecycle_control")
@@ -447,19 +447,19 @@ class OfficialInboxStore(shared_inbox.InboxStore):
 
     def _rejoin_endpoint(self, cursor, endpoint, now):
         cursor.execute("""UPDATE platform_endpoints SET generation=generation+1,route_epoch=route_epoch+1,
-                    capability_revision=capability_revision+1,proactive_state='unknown',updated_at=? WHERE endpoint_key=?""",
+                    capability_revision=capability_revision+1,proactive_state='unknown',updated_at=%s WHERE endpoint_key=%s""",
                     (now, endpoint.key))
         self._retire_evidence(cursor, endpoint.account.key, now, endpoint_key=endpoint.key)
 
     def _transition_endpoint(self, cursor, endpoint, binding_state, membership_state, now):
         cursor.execute("""UPDATE platform_endpoints SET generation=generation+1,route_epoch=route_epoch+1,
-                capability_revision=capability_revision+1,binding_state=?,membership_state=?,proactive_state='unknown',updated_at=?
-                WHERE endpoint_key=?""", (binding_state, membership_state, now, endpoint.key))
+                capability_revision=capability_revision+1,binding_state=%s,membership_state=%s,proactive_state='unknown',updated_at=%s
+                WHERE endpoint_key=%s""", (binding_state, membership_state, now, endpoint.key))
         self._retire_evidence(cursor, endpoint.account.key, now, endpoint_key=endpoint.key)
 
     @staticmethod
     def _retire_evidence(cursor, account_key, now, *, endpoint_key=None):
-        clause = "account_key=?" + (" AND endpoint_key=?" if endpoint_key is not None else "")
+        clause = "account_key=%s" + (" AND endpoint_key=%s" if endpoint_key is not None else "")
         params = (account_key, endpoint_key) if endpoint_key is not None else (account_key,)
-        cursor.execute(f"""UPDATE qq_official_owner_actor_links SET state='revoked',revision=revision+1,updated_at=?
+        cursor.execute(f"""UPDATE qq_official_owner_actor_links SET state='revoked',revision=revision+1,updated_at=%s
             WHERE {clause} AND state='active'""", (now, *params))

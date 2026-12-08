@@ -57,13 +57,13 @@ def read_many(cursor,endpoints,*,now):
     endpoints = tuple({endpoint.key:endpoint for endpoint in endpoints}.values())
     args = tuple(value for endpoint in endpoints for value in (endpoint.key,endpoint.scope.key))
     rows = cursor.execute('''WITH targets(endpoint_key,scope_key) AS (VALUES '''+
-        ','.join('(?,?)' for _ in endpoints)+''') SELECT t.endpoint_key,s.daily_budget_usd,
+        ','.join('(%s,%s)' for _ in endpoints)+''') SELECT t.endpoint_key,s.daily_budget_usd,
         COALESCE(s.budget_generation,0) AS generation,COALESCE(s.stopped,FALSE) AS stopped,
         COALESCE(SUM(b.cost_usd),0) AS spent,
         COUNT(b.call_id) FILTER(WHERE NOT b.cost_complete) AS incomplete,
         COUNT(b.call_id) FILTER(WHERE b.finished_at IS NULL) AS pending
         FROM targets t LEFT JOIN conversation_settings s ON s.scope_key=t.scope_key
-        LEFT JOIN model_usage_calls b ON b.endpoint_key=t.endpoint_key AND b.scope_key=t.scope_key AND b.started_at>=? AND b.started_at<?
+        LEFT JOIN model_usage_calls b ON b.endpoint_key=t.endpoint_key AND b.scope_key=t.scope_key AND b.started_at>=%s AND b.started_at<%s
         GROUP BY t.endpoint_key,s.daily_budget_usd,s.budget_generation,s.stopped''',args+(start,end)).fetchall()
     return {row['endpoint_key']:BudgetState(row['daily_budget_usd'],Decimal(row['spent']),row['incomplete'],row['pending'],
         row['generation'],start,end,row['stopped']) for row in rows}
@@ -81,30 +81,30 @@ def refresh(cursor,endpoint,*,now):
     """
     if not isinstance(endpoint,EndpointKey):
         raise ValueError('budget_requires_physical_endpoint')
-    account = cursor.execute('SELECT fencing_epoch FROM platform_accounts WHERE account_key=? FOR UPDATE',
+    account = cursor.execute('SELECT fencing_epoch FROM platform_accounts WHERE account_key=%s FOR UPDATE',
         (endpoint.account.key,)).fetchone()
     if account is None:raise ValueError('budget_endpoint_unavailable')
     state = read(cursor,endpoint,now=now)
     if not state.blocked:return state
-    previous = cursor.execute('SELECT last_blocked_generation FROM conversation_budget_days WHERE scope_key=? AND day_start=? FOR UPDATE',
+    previous = cursor.execute('SELECT last_blocked_generation FROM conversation_budget_days WHERE scope_key=%s AND day_start=%s FOR UPDATE',
         (endpoint.scope.key,state.day_start)).fetchone()
     if previous is not None and previous['last_blocked_generation']==state.generation:return state
     generation = state.generation+1
     if previous is None:
-        physical = cursor.execute('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=?',
+        physical = cursor.execute('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=%s',
             (endpoint.key,)).fetchone()
         if physical is None:raise ValueError('budget_endpoint_unavailable')
         cursor.execute('''INSERT INTO conversation_budget_days(scope_key,day_start,endpoint_key,account_epoch,endpoint_generation,
             route_epoch,first_exceeded_at,budget_usd,spent_usd,last_blocked_generation,conversation_generation,notice_budget_generation)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
             (endpoint.scope.key,state.day_start,endpoint.key,account['fencing_epoch'],physical['generation'],physical['route_epoch'],
-             now,state.limit,state.spent,generation,cursor.execute('SELECT stop_generation FROM conversation_settings WHERE scope_key=?',
+             now,state.limit,state.spent,generation,cursor.execute('SELECT stop_generation FROM conversation_settings WHERE scope_key=%s',
                  (endpoint.scope.key,)).fetchone()[0],generation))
     else:
-        cursor.execute('UPDATE conversation_budget_days SET last_blocked_generation=? WHERE scope_key=? AND day_start=?',
+        cursor.execute('UPDATE conversation_budget_days SET last_blocked_generation=%s WHERE scope_key=%s AND day_start=%s',
             (generation,endpoint.scope.key,state.day_start))
-    cursor.execute('''UPDATE conversation_settings SET budget_generation=?,proactive_generation=proactive_generation+1
-        WHERE scope_key=?''',(generation,endpoint.scope.key))
+    cursor.execute('''UPDATE conversation_settings SET budget_generation=%s,proactive_generation=proactive_generation+1
+        WHERE scope_key=%s''',(generation,endpoint.scope.key))
     return read(cursor,endpoint,now=now)
 
 

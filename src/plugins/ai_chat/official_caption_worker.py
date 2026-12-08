@@ -44,9 +44,9 @@ class OfficialCaptionWorker:
             JOIN platform_endpoints e ON e.endpoint_key=m.source_endpoint_key AND e.canonical_scope_key=mm.scope_key
             JOIN platform_accounts a ON a.account_key=e.account_key
             LEFT JOIN conversation_settings s ON s.scope_key=regexp_replace(e.endpoint_key,'^endpoint:','scope:')
-            WHERE j.job_id=? AND j.status='running' AND j.worker_id=? AND j.attempts=? AND j.lease_until>?
+            WHERE j.job_id=%s AND j.status='running' AND j.worker_id=%s AND j.attempts=%s AND j.lease_until>%s
               AND a.enabled AND a.gateway_state<>'paused'
-              AND (COALESCE(s.image_captions,false) OR (mm.media_kind='sticker' AND ?))
+              AND (COALESCE(s.image_captions,false) OR (mm.media_kind='sticker' AND %s))
               AND m.direction='inbound' AND m.message_kind='chat' AND m.canonical_message_id>=c.min_canonical_message_id
               AND e.binding_state<>'revoked' AND (e.kind='private' OR (e.binding_state='active' AND e.membership_state='present'))
             FOR UPDATE OF j FOR SHARE OF e,a,c''',
@@ -131,7 +131,7 @@ class OfficialCaptionWorker:
         # A one-line caption is not enough for a sticker; only a tagging pass records is_sticker.
         with self.store.transaction() as connection:
             return connection.execute('''SELECT 1 FROM media_blobs b JOIN media_analysis a USING(media_id)
-                WHERE b.sha256=? AND (NOT ? OR a.raw_response_json LIKE ?)''',
+                WHERE b.sha256=%s AND (NOT %s OR a.raw_response_json LIKE %s)''',
                 (digest, sticker, '%"is_sticker"%')).fetchone() is not None
 
     def save_bytes(self, relative, content):
@@ -150,14 +150,14 @@ class OfficialCaptionWorker:
     def reserve(self, job, reservation):
         with self.store.transaction() as connection:
             row = self._current(connection,job)
-            connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', ('official-media-usage:'+row['scope_key'],))
+            connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('official-media-usage:'+row['scope_key'],))
             quota = self.app.usage_store.status(row['scope_key'])
             charge = reservation.reserved
             if (not quota.allowed or quota.input_limit > 0 and quota.input_tokens+charge > quota.input_limit
                 or quota.output_limit > 0 and quota.output_tokens+charge > quota.output_limit):
                 raise MediaDenied('caption_token_quota_exhausted')
             return connection.execute('''INSERT INTO usage_events(scope_key,source,provider,model,input_tokens,output_tokens,cached_tokens,occurred_at)
-                VALUES (?,'image_caption_bound',?,?,?,?,0,?) RETURNING usage_id''',
+                VALUES (%s,'image_caption_bound',%s,%s,%s,%s,0,%s) RETURNING usage_id''',
                 (row['scope_key'],reservation.provider,reservation.model,reservation.reserved,reservation.reserved,int(time.time()))).fetchone()['usage_id']
 
     def settle(self, reservations):
@@ -165,15 +165,15 @@ class OfficialCaptionWorker:
             for event,reservation in reservations:
                 if reservation.counts is not None:
                     incoming,outgoing,cached = reservation.counts
-                    connection.execute('''UPDATE usage_events SET source='image_caption',input_tokens=?,output_tokens=?,cached_tokens=?
-                        WHERE usage_id=? AND source='image_caption_bound' ''', (incoming,outgoing,cached,event))
+                    connection.execute('''UPDATE usage_events SET source='image_caption',input_tokens=%s,output_tokens=%s,cached_tokens=%s
+                        WHERE usage_id=%s AND source='image_caption_bound' ''', (incoming,outgoing,cached,event))
 
     def finish(self, job, digest, relative, mime, size, result):
         now = int(time.time())
         with self.store.transaction() as connection:
             row = self._current(connection,job)
             media = connection.execute('''INSERT INTO media_blobs(sha256,mime_type,byte_size,storage_path,first_seen_at,last_seen_at)
-                VALUES (?,?,?,?,?,?) ON CONFLICT(sha256) DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at,
+                VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(sha256) DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at,
                     storage_path=EXCLUDED.storage_path,status='ready',local_deleted_at=NULL
                 RETURNING media_id''', (digest,mime,size,str(relative),now,now)).fetchone()['media_id']
             if isinstance(result, StickerTags):
@@ -183,25 +183,25 @@ class OfficialCaptionWorker:
                 raw = json.dumps(result.as_dict(),ensure_ascii=False)
                 connection.execute('''INSERT INTO media_analysis(media_id,vision_profile,vision_model,summary,description,extracted_text,
                     is_sticker,contains_private_info,safety,raw_response_json,content_hash,analyzed_at)
-                    VALUES (?,?,?,?,?,?,0,1,?,?,?,?) ON CONFLICT(media_id) DO NOTHING''',
+                    VALUES (%s,%s,%s,%s,%s,%s,0,1,%s,%s,%s,%s) ON CONFLICT(media_id) DO NOTHING''',
                     (media,profile.name,profile.model,result.summary[:300],result.description[:4000],result.extracted_text[:4000],
                      result.safety,raw,hashlib.sha256(raw.encode()).hexdigest(),now))
-            connection.execute("UPDATE message_media SET media_id=?,fetch_status='ready',updated_at=? WHERE message_media_id=?", (media,now,row['message_media_id']))
+            connection.execute("UPDATE message_media SET media_id=%s,fetch_status='ready',updated_at=%s WHERE message_media_id=%s", (media,now,row['message_media_id']))
             # Only a rebuildable search cache changes; canonical body_json stays immutable.
-            message = connection.execute('SELECT * FROM messages_with_captions WHERE canonical_message_id=?', (row['canonical_message_id'],)).fetchone()
+            message = connection.execute('SELECT * FROM messages_with_captions WHERE canonical_message_id=%s', (row['canonical_message_id'],)).fetchone()
             text = render_prompt_text(body_from_json(message['body_json']),row['canonical_message_id'])
             captions = message['media_captions'] or {}
             text += '\n' + '\n'.join(str(value)[:300] for value in captions.values())
-            connection.execute('UPDATE messages SET rendered_text=? WHERE canonical_message_id=?', (text,row['canonical_message_id']))
-            connection.execute("UPDATE media_jobs SET status='succeeded',lease_until=NULL,worker_id='',last_error='',finished_at=?,updated_at=? WHERE job_id=?", (now,now,job.job_id))
+            connection.execute('UPDATE messages SET rendered_text=%s WHERE canonical_message_id=%s', (text,row['canonical_message_id']))
+            connection.execute("UPDATE media_jobs SET status='succeeded',lease_until=NULL,worker_id='',last_error='',finished_at=%s,updated_at=%s WHERE job_id=%s", (now,now,job.job_id))
 
     def fail(self, job, category, *, retryable=True):
         now = int(time.time())
         with self.store.transaction() as connection:
             final = not retryable or job.attempts >= 2
-            row = connection.execute('''UPDATE media_jobs SET status=?,next_attempt_at=?,lease_until=NULL,worker_id='',last_error=?,updated_at=?,finished_at=?
-                WHERE job_id=? AND status='running' AND worker_id=? AND attempts=? AND lease_until>?
+            row = connection.execute('''UPDATE media_jobs SET status=%s,next_attempt_at=%s,lease_until=NULL,worker_id='',last_error=%s,updated_at=%s,finished_at=%s
+                WHERE job_id=%s AND status='running' AND worker_id=%s AND attempts=%s AND lease_until>%s
                 RETURNING message_media_id''', ('failed' if final else 'pending',now+30,'caption_'+category[:60],now,now if final else None,
                     job.job_id,self.library.worker_id,job.attempts,now)).fetchone()
             if final and row is not None:
-                connection.execute("UPDATE message_media SET fetch_status='failed',updated_at=? WHERE message_media_id=?", (now,row['message_media_id']))
+                connection.execute("UPDATE message_media SET fetch_status='failed',updated_at=%s WHERE message_media_id=%s", (now,row['message_media_id']))

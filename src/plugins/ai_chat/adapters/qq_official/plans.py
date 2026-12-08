@@ -63,8 +63,8 @@ def enqueue_plan(cursor, *, token, rendered: RenderedPlan, requester: ActorKey,
 
     def conversation(cursor, endpoint, control_view):
         from ...platform_delivery.conversation_control import permitted, state
-        command = cursor.execute("""SELECT 1 FROM platform_turn_executions WHERE endpoint_key=? AND requester_actor_key=?
-        AND canonical_message_id=? AND execution_kind='command' AND state IN ('prepared','executing','result_ready','handed_off')""",
+        command = cursor.execute("""SELECT 1 FROM platform_turn_executions WHERE endpoint_key=%s AND requester_actor_key=%s
+        AND canonical_message_id=%s AND execution_kind='command' AND state IN ('prepared','executing','result_ready','handed_off')""",
             (endpoint.key, requester.key, source_canonical_message_id)).fetchone() is not None
         if not control_view and not permitted(cursor, endpoint,
                 canonical=source_canonical_message_id if purpose != "background_result" else None,

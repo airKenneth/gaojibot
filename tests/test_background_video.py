@@ -66,13 +66,13 @@ class BackgroundVideoTests(unittest.IsolatedAsyncioTestCase):
         self.arguments = {'message_handle':f'video#{self.message.canonical_message_id}.0','path':'/work/TEST-prepared.mp4'}
 
     async def test_video_and_frames_reach_search_without_changing_original_body(self):
-        original = self.f.query('SELECT body_json FROM messages WHERE canonical_message_id=?',(self.message.canonical_message_id,))[0]
+        original = self.f.query('SELECT body_json FROM messages WHERE canonical_message_id=%s',(self.message.canonical_message_id,))[0]
         result = json.loads(await self.session.execute_tool('analyze_video',self.arguments))
         self.assertTrue(result['stored'])
         self.assertEqual(result['seconds'],3)
         self.assertIn('猫跳上窗台',self.f.ledger.history(self.f.endpoint.scope,terms=('猫',))[0].prompt_text)
         self.assertIn('<untrusted',self.f.ledger.get_in_scope(self.f.endpoint.scope,self.message.canonical_message_id).prompt_text)
-        self.assertEqual(original,self.f.query('SELECT body_json FROM messages WHERE canonical_message_id=?',(self.message.canonical_message_id,))[0])
+        self.assertEqual(original,self.f.query('SELECT body_json FROM messages WHERE canonical_message_id=%s',(self.message.canonical_message_id,))[0])
         usage = self.f.query("SELECT * FROM usage_events WHERE source='video_analysis'")[0]
         self.assertEqual((usage['input_tokens'],usage['output_tokens'],usage['background_job_id']),(12,8,self.job.job_id))
         self.assertNotIn('TEST_KEY',str(self.manager.read_file.await_args))
@@ -110,7 +110,7 @@ class BackgroundVideoTests(unittest.IsolatedAsyncioTestCase):
         self.f.ledger.hide_history(self.f.endpoint.scope)
         with self.assertRaises(MediaDenied):
             await self.session.execute_tool('analyze_video',self.arguments)
-        self.f.query('UPDATE durable_jobs SET lease_until=0 WHERE job_id=?',(self.job.job_id,))
+        self.f.query('UPDATE durable_jobs SET lease_until=0 WHERE job_id=%s',(self.job.job_id,))
         with self.assertRaises(asyncio.CancelledError):
             await self.session.execute_tool('record_video_summary',{'message_handle':self.arguments['message_handle'],'summary':'TEST no'})
         self.assertFalse(self.model_calls)

@@ -121,9 +121,9 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             with store.transaction() as connection:
                 cursor = connection.cursor()
                 try:
-                    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(scope.account.key,))
+                    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=%s FOR UPDATE',(scope.account.key,))
                     def operation():
-                        row = cursor.execute('SELECT image_captions,image_daily_limit FROM conversation_settings WHERE scope_key=?',(scope.key,)).fetchone()
+                        row = cursor.execute('SELECT image_captions,image_daily_limit FROM conversation_settings WHERE scope_key=%s',(scope.key,)).fetchone()
                         before = dict(row) if row else {'image_captions':False,'image_daily_limit':200}
                         return before,store.set(scope.key,enabled=selection.enabled,daily_limit=selection.daily_limit,transaction_cursor=cursor)
                     result = control_store.mutate_transaction(cursor,'captions',expected_version=mutation_info.expected_version,

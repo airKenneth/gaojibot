@@ -100,7 +100,7 @@ class VMFileHTTPTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         pending = asyncio.create_task(self.post())
         try:
             await asyncio.wait_for(entered.wait(),3)
-            self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,1)',(self.endpoint.scope.key,))
+            self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)',(self.endpoint.scope.key,))
             response = await asyncio.wait_for(pending,3)
             self.assertEqual(response.status_code,403,response.text)
             await asyncio.wait_for(cancelled.wait(),3)
@@ -127,7 +127,7 @@ class VMFileHTTPTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(entered.wait(),3)
             excess = await self.post(request_id='TEST_EXCESS')
             self.assertEqual((excess.status_code,excess.json()['error']),(429,'vm_file_exports_busy'))
-            self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,1)',(self.endpoint.scope.key,))
+            self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)',(self.endpoint.scope.key,))
             responses = await asyncio.wait_for(asyncio.gather(*pending),3)
             self.assertEqual([item.status_code for item in responses],[403,403])
             self.assertEqual(len(cancelled),2)
@@ -152,7 +152,7 @@ class VMFileHTTPTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
             pending = asyncio.create_task(self.client.post(self.base+'/vm/send-file',content=body()))
             try:
                 await asyncio.wait_for(authenticated.wait(),3)
-                self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,FALSE,1)',(self.endpoint.scope.key,))
+                self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,FALSE,1)',(self.endpoint.scope.key,))
                 release.set()
                 response = await asyncio.wait_for(pending,3)
                 self.assertEqual((response.status_code,response.json()['error']),(403,'conversation_stopped_or_replaced'))

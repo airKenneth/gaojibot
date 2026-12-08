@@ -34,11 +34,11 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
         await self.wait_db("SELECT control_decision_code FROM platform_inbound_events WHERE native_message_id='TEST_REVIEW_SUBMIT' AND control_decision_code='confirmed'")
         await self.wait_db("SELECT delivery_id FROM deliveries WHERE reply_to_native_message_id='TEST_REVIEW_SUBMIT' AND status='committed'")
         endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
-        row = self.query("SELECT binding_state FROM platform_endpoints WHERE endpoint_key=?", (endpoint.key,))[0]
+        row = self.query("SELECT binding_state FROM platform_endpoints WHERE endpoint_key=%s", (endpoint.key,))[0]
         self.assertEqual(row["binding_state"], "active")
         if not grant_owner:
             with runtime.store.transaction() as cursor:
-                cursor.execute("UPDATE qq_official_owner_actor_links SET state='revoked' WHERE endpoint_key=?",(endpoint.key,))
+                cursor.execute("UPDATE qq_official_owner_actor_links SET state='revoked' WHERE endpoint_key=%s",(endpoint.key,))
         return endpoint
 
     async def group_message(self, fake, native, content, *, reference=None):
@@ -111,7 +111,7 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
                 except TimeoutError:
                     details = {
                         "inbox": self.query("SELECT status,reason_code,echo_state,dispatch_job_id,trigger_requested,canonical_message_id FROM platform_inbound_events WHERE native_message_id='TEST_REVIEW_QUOTE'"),
-                        "jobs": self.query("SELECT status,last_error,result_json FROM durable_jobs WHERE kind LIKE ?", ("qq_official.turn.%",)),
+                        "jobs": self.query("SELECT status,last_error,result_json FROM durable_jobs WHERE kind LIKE %s", ("qq_official.turn.%",)),
                         "executions": self.query("SELECT state,reason_code FROM platform_turn_executions"),
                         "deliveries": self.query("SELECT status,wait_reason,last_error FROM deliveries"),
                         "attempts": self.query("SELECT state,failure_category FROM delivery_attempts"),
@@ -141,7 +141,7 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
                 def revoke():
                     with runtime.store.transaction() as cursor:
                         runtime.store.epoch_guard(cursor, runtime._token)
-                        cursor.execute("UPDATE platform_endpoints SET binding_state='revoked' WHERE endpoint_key=?", (endpoint.key,))
+                        cursor.execute("UPDATE platform_endpoints SET binding_state='revoked' WHERE endpoint_key=%s", (endpoint.key,))
                 await runtime._calls(revoke)
                 await self.emit(fake, native="TEST_REVIEW_REVOKED", content="TEST revoked question", group=True)
                 rows = await self.wait_db("SELECT status,dispatch_job_id FROM platform_inbound_events WHERE native_message_id='TEST_REVIEW_REVOKED'")

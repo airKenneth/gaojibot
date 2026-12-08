@@ -110,7 +110,7 @@ class OfficialInboxTests(unittest.TestCase):
         with self.tx() as cursor:
             cursor.execute('''INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,
-                 membership_state,created_at,updated_at) VALUES (?,?,?,?,?,'active','present',?,?)
+                 membership_state,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,'active','present',%s,%s)
                 ON CONFLICT(endpoint_key) DO UPDATE SET binding_state='active',membership_state='present' ''',
                 (endpoint.key, endpoint.account.key, endpoint.kind, endpoint.native_conversation_id,
                  endpoint.scope.key, self.now, self.now))
@@ -141,7 +141,7 @@ class OfficialInboxTests(unittest.TestCase):
 
     def gap_evidence(self):
         self.submit(self.issue())
-        return self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?',(self.group.key,))[0]
+        return self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s',(self.group.key,))[0]
 
     def test_new_gateway_session_preserves_binding_owner_and_deduplication(self):
         before=self.gap_evidence()
@@ -149,7 +149,7 @@ class OfficialInboxTests(unittest.TestCase):
         self.store.checkpoint_callback(self.token,None)
         self.new_identify_session()
         self.assertEqual(self.accept(native='TEST_BEFORE_RECONNECT').disposition,'duplicate')
-        after=self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?',(self.group.key,))[0]
+        after=self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s',(self.group.key,))[0]
         self.assertEqual((after['binding_state'],after['generation'],after['route_epoch']),
             (before['binding_state'],before['generation'],before['route_epoch']))
         with self.tx() as cursor:
@@ -167,7 +167,7 @@ class OfficialInboxTests(unittest.TestCase):
         self.activate_group()
         result = self.accept()
         self.assertEqual(result.disposition, 'inbox')
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertEqual(row['status'], 'pending')
         self.assertEqual(row['endpoint_key'], self.group.key)
         self.assertIn('ordinary message', row['payload_json'])
@@ -212,7 +212,7 @@ class OfficialInboxTests(unittest.TestCase):
             self.store.accept(frame, token=self.token, session_id=self.session, ledger=ledger)
         self.assertEqual(self.snapshot(), before)
         result = self.store.accept(frame, token=self.token, session_id=self.session, ledger=ledger)
-        row = self.query('SELECT canonical_message_id FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        row = self.query('SELECT canonical_message_id FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertIsNotNone(row['canonical_message_id'])
         self.assertEqual(self.count('messages'), 1)
         self.assertEqual(self.count('qq_official_message_indexes'), 1)
@@ -246,7 +246,7 @@ class OfficialInboxTests(unittest.TestCase):
                            attachments=[{'url': sentinels[2], 'content_type': 'image/png', 'filename': 'SECRET_FILENAME_9943'}])
         result = self.accept(frame)
         self.assertEqual((result.disposition, result.reason), ('skipped', 'not_admitted'))
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (result.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertIsNone(row['payload_json'])
         self.assertIsNone(row['payload_expires_at'])
         self.assertIsNone(row['ingest_job_id'])
@@ -273,7 +273,7 @@ class OfficialInboxTests(unittest.TestCase):
         self.activate_group()
         self.assertEqual(self.accept().disposition, 'inbox')
         with self.tx() as cursor:
-            cursor.execute("UPDATE platform_endpoints SET membership_state='unknown' WHERE endpoint_key=?", (self.group.key,))
+            cursor.execute("UPDATE platform_endpoints SET membership_state='unknown' WHERE endpoint_key=%s", (self.group.key,))
             self.assertFalse(self.store.admitted(cursor, self.group,
                 ActorKey(self.account, 'group_member', self.group.native_conversation_id, 'TEST_MEMBER')))
         # A fresh authenticated human event proves presence; an explicit revoke
@@ -281,7 +281,7 @@ class OfficialInboxTests(unittest.TestCase):
         self.assertEqual(self.accept().disposition, 'inbox')
         for binding, membership in (('revoked', 'present'), ('revoked', 'absent')):
             with self.tx() as cursor:
-                cursor.execute('UPDATE platform_endpoints SET binding_state=?,membership_state=? WHERE endpoint_key=?',
+                cursor.execute('UPDATE platform_endpoints SET binding_state=%s,membership_state=%s WHERE endpoint_key=%s',
                                (binding, membership, self.group.key))
             self.assertEqual(self.accept().disposition, 'skipped')
 
@@ -289,7 +289,7 @@ class OfficialInboxTests(unittest.TestCase):
         text = '/admin-bind ' + 'a' * 32 + '.' + 'b' * 32
         for private in (True, False):
             received = self.accept(content=text, private=private)
-            row, = self.query('SELECT payload_json,ingest_job_id FROM platform_inbound_events WHERE inbox_id=?', (received.inbox_id,))
+            row, = self.query('SELECT payload_json,ingest_job_id FROM platform_inbound_events WHERE inbox_id=%s', (received.inbox_id,))
             self.assertEqual(row, {'payload_json': None, 'ingest_job_id': None})
             self.assertEqual(received.disposition, 'quarantined')
         self.assertEqual(self.count('messages'), 0)
@@ -377,7 +377,7 @@ class OfficialInboxTests(unittest.TestCase):
 
     def test_lifecycle_removal_atomically_revokes_owner_link(self):
         self.submit(self.issue())
-        endpoint = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0]
+        endpoint = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0]
         member = ActorKey(self.account, 'group_member', self.group.native_conversation_id, 'TEST_MEMBER')
         with self.tx() as cursor:
             self.assertIsNotNone(self.authority.owner_for_actor(cursor, self.group, member))
@@ -385,7 +385,7 @@ class OfficialInboxTests(unittest.TestCase):
         removed = self.accept({'op': 0, 's': self.seq + 1, 't': 'GROUP_DEL_ROBOT', 'id': 'DELETE_EVENT',
                                'd': {'group_openid': self.group.native_conversation_id}})
         self.assertEqual(removed.disposition, 'control')
-        endpoint_after = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0]
+        endpoint_after = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0]
         self.assertEqual((endpoint_after['membership_state'], endpoint_after['binding_state']), ('absent', 'revoked'))
         self.assertEqual(endpoint_after['generation'], endpoint['generation'] + 1)
         self.assertEqual(endpoint_after['route_epoch'], endpoint['route_epoch'] + 1)
@@ -401,27 +401,27 @@ class OfficialInboxTests(unittest.TestCase):
         self.activate_group()
         self.accept({'op': 0, 's': self.seq + 1, 't': 'GROUP_DEL_ROBOT', 'id': 'DELETE_1',
                      'd': {'group_openid': self.group.native_conversation_id}})
-        deleted = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0]
+        deleted = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0]
         self.accept({'op': 0, 's': self.seq + 1, 't': 'GROUP_DEL_ROBOT', 'id': 'DELETE_2',
                      'd': {'group_openid': self.group.native_conversation_id}})
-        self.assertEqual(self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0], deleted)
+        self.assertEqual(self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0], deleted)
         self.accept({'op': 0, 's': self.seq + 1, 't': 'GROUP_ADD_ROBOT', 'id': 'ADD_1',
                      'd': {'group_openid': self.group.native_conversation_id}})
-        joined = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0]
+        joined = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0]
         self.assertEqual((joined['membership_state'], joined['binding_state']), ('present', 'revoked'))
         self.accept({'op': 0, 's': self.seq + 1, 't': 'GROUP_ADD_ROBOT', 'id': 'ADD_2',
                      'd': {'group_openid': self.group.native_conversation_id}})
-        self.assertEqual(self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0], joined)
+        self.assertEqual(self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0], joined)
         self.assertEqual(self.accept().disposition, 'skipped')
         self.assertEqual(self.count('durable_jobs'), 0)
 
     def test_proactive_rejection_does_not_remove_membership_or_binding(self):
         self.activate_group()
-        original = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0]
+        original = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0]
         result = self.accept({'op': 0, 's': self.seq + 1, 't': 'GROUP_MSG_REJECT', 'id': 'REJECT_EVENT',
                               'd': {'group_openid': self.group.native_conversation_id}})
         self.assertEqual(result.disposition, 'control')
-        after = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0]
+        after = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0]
         self.assertEqual((after['binding_state'], after['membership_state'], after['proactive_state']),
                          ('active', 'present', 'denied'))
         self.assertEqual((after['generation'], after['route_epoch']), (original['generation'], original['route_epoch']))
@@ -434,16 +434,16 @@ class OfficialInboxTests(unittest.TestCase):
         self.accept({'op': 0, 's': 1, 't': 'GROUP_DEL_ROBOT', 'id': 'PRE_GAP_DEL',
                      'd': {'group_openid': self.group.native_conversation_id}})
         self.store.checkpoint_callback(self.token, None)
-        unknown = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0]
+        unknown = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0]
         self.assertEqual((unknown['membership_state'], unknown['binding_state']), ('absent', 'revoked'))
         self.new_identify_session()
         fresh = self.accept(native='NEW_AFTER_EXPLICIT_DEL', event_id='NEW_EVENT_AFTER_EXPLICIT_DEL')
         self.assertEqual((fresh.disposition, fresh.reason), ('skipped', 'not_admitted'))
-        after = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,))[0]
+        after = self.query('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,))[0]
         self.assertEqual((after['membership_state'], after['binding_state']), ('present', 'revoked'))
         self.assertEqual(after['route_epoch'], unknown['route_epoch']+1)
         self.assertEqual(self.count('durable_jobs'), 0)
-        self.assertIsNone(self.query('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=?',
+        self.assertIsNone(self.query('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=%s',
                                      (fresh.inbox_id,))[0]['payload_json'])
 
     def test_repeated_none_checkpoint_callback_does_not_bump_generations_or_grant_revisions(self):
@@ -456,7 +456,7 @@ class OfficialInboxTests(unittest.TestCase):
         self.assertEqual({table: self.query(f'SELECT * FROM {table} ORDER BY 1') for table in tables}, before)
         self.assertIsNone(self.store.checkpoint(self.token))
         self.assertEqual(before['platform_accounts'][0]['fencing_epoch'], self.token.epoch)
-        self.assertEqual(len(self.query('SELECT job_id FROM durable_jobs WHERE kind IN (?,?)',
+        self.assertEqual(len(self.query('SELECT job_id FROM durable_jobs WHERE kind IN (%s,%s)',
             (account_job_kind('ingest', self.account.key), account_job_kind('turn', self.account.key)))), 0)
 
     def ingest(self, inbox_id):
@@ -496,23 +496,23 @@ class OfficialInboxTests(unittest.TestCase):
             replay = self.accept(native='TEST_LATE_AT_MESSAGE', content='different duplicate body',
                                  event_type='GROUP_AT_MESSAGE_CREATE')
             self.assertEqual(replay.inbox_id, accepted.inbox_id)
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (accepted.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (accepted.inbox_id,))[0]
         self.assertTrue(row['trigger_requested'])
         self.assertIsNone(row['dispatch_job_id'])
         self.assertEqual(self.count('durable_jobs'), 0)
         self.assertEqual(self.query('SELECT * FROM messages'), before_messages)
-        pending = self.query('SELECT attention_cursor,attention_end FROM platform_endpoints WHERE endpoint_key=?', (row['endpoint_key'],))[0]
+        pending = self.query('SELECT attention_cursor,attention_end FROM platform_endpoints WHERE endpoint_key=%s', (row['endpoint_key'],))[0]
         self.assertEqual((pending['attention_cursor'], pending['attention_end']), (result.canonical_message_id, newer.canonical_message_id))
 
     def test_expired_late_at_does_not_dispatch_and_purge_waits_for_queue_settlement(self):
         self.activate_group()
         accepted = self.accept(native='TEST_EXPIRED_MESSAGE')
         self.ingest(accepted.inbox_id)
-        first = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (accepted.inbox_id,))[0]
+        first = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (accepted.inbox_id,))[0]
         self.now = first['payload_expires_at']
         replay = self.accept(native='TEST_EXPIRED_MESSAGE', event_type='GROUP_AT_MESSAGE_CREATE')
         self.assertEqual(replay.inbox_id, accepted.inbox_id)
-        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (accepted.inbox_id,))[0]
+        row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (accepted.inbox_id,))[0]
         self.assertFalse(row['trigger_requested'])
         self.assertIsNone(row['dispatch_job_id'])
         self.assertIsNotNone(row['payload_json'])
@@ -520,6 +520,6 @@ class OfficialInboxTests(unittest.TestCase):
             ('platform_inbound_dedup', 'platform_gateway_receipts', 'platform_messages',
              'qq_official_message_indexes', 'messages')}
         self.assertEqual(self.store.purge_terminal_payloads(self.token), 1)
-        self.assertIsNone(self.query('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=?',
+        self.assertIsNone(self.query('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=%s',
                                     (accepted.inbox_id,))[0]['payload_json'])
         self.assertEqual({table: self.query(f'SELECT * FROM {table} ORDER BY 1') for table in evidence_before}, evidence_before)

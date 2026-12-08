@@ -37,8 +37,8 @@ def _current_reply(cursor, handle: ExecutionHandle, message):
     if not expected:
         return None
     source = cursor.execute("""SELECT ref_msg_idx FROM platform_messages
-        WHERE account_key=? AND endpoint_key=? AND native_message_id=?
-          AND canonical_message_id=? AND direction='inbound'""",
+        WHERE account_key=%s AND endpoint_key=%s AND native_message_id=%s
+          AND canonical_message_id=%s AND direction='inbound'""",
         (handle.endpoint.account.key, handle.endpoint.key, message["native_message_id"],
          handle.canonical_message_id)).fetchone()
     if source is None or not source["ref_msg_idx"]:
@@ -48,7 +48,7 @@ def _current_reply(cursor, handle: ExecutionHandle, message):
         FROM qq_official_message_indexes i LEFT JOIN platform_messages q
           ON q.account_key=i.account_key AND q.endpoint_key=i.endpoint_key AND q.native_message_id=i.native_message_id
         LEFT JOIN messages m ON m.canonical_message_id=i.canonical_message_id
-        WHERE i.account_key=? AND i.endpoint_key=? AND i.index_value=? AND i.index_kind IN ('msg_idx','ref_idx')""",
+        WHERE i.account_key=%s AND i.endpoint_key=%s AND i.index_value=%s AND i.index_kind IN ('msg_idx','ref_idx')""",
         (handle.endpoint.account.key, handle.endpoint.key, source["ref_msg_idx"])).fetchall()
     if not targets or any(
         row["ambiguous"] or row["native_message_id"] != expected or row["canonical_message_id"] is None
@@ -122,7 +122,7 @@ class OfficialTurnConsumer(TurnConsumer):
                 row = cursor.execute(
                     """SELECT i.canonical_message_id, i.trigger_requested
                        FROM platform_inbound_events i
-                       WHERE i.inbox_id=? AND i.account_key=? AND i.endpoint_key=?""",
+                       WHERE i.inbox_id=%s AND i.account_key=%s AND i.endpoint_key=%s""",
                     (item_inbox, self.token.account_key, handle.endpoint.key),
                 ).fetchone()
                 if row is None or row["canonical_message_id"] is None:
@@ -237,7 +237,7 @@ def build_turn_consumer(runtime, token, app):
         endpoint = EndpointKey(scope.account, scope.kind, scope.native_conversation_id)
         with runtime.deliveries.transaction() as cursor:
             assert_epoch(cursor, token)
-            row = cursor.execute("SELECT binding_state,membership_state FROM platform_endpoints WHERE endpoint_key=?",
+            row = cursor.execute("SELECT binding_state,membership_state FROM platform_endpoints WHERE endpoint_key=%s",
                                  (endpoint.key,)).fetchone()
             return bool(row and row["membership_state"] == "present"
                         and (row["binding_state"] == "active" if endpoint.kind == "group"

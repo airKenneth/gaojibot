@@ -36,7 +36,7 @@ def windows(cursor,endpoint,*,now):
     # catalogue price, legacy usage_events, canonical history or visibility join.
     rows = cursor.execute('''WITH periods(seconds) AS (VALUES (86400),(604800))
         SELECT p.seconds,'''+METRICS+''' FROM periods p LEFT JOIN model_usage_calls b
-        ON b.endpoint_key=? AND b.scope_key=? AND b.started_at>=?-p.seconds AND b.started_at<=?
+        ON b.endpoint_key=%s AND b.scope_key=%s AND b.started_at>=%s-p.seconds AND b.started_at<=%s
         GROUP BY p.seconds ORDER BY p.seconds''',(endpoint.key,endpoint.scope.key,now,now)).fetchall()
     return {row['seconds']:metrics(row) for row in rows}
 

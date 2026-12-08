@@ -100,10 +100,10 @@ class SharedJobAndVMTests(unittest.IsolatedAsyncioTestCase):
                         return '结果：成功\nTEST_JOB_' + expected.account.platform
                     agent.runner.engine = engine
                     agent.runner.save_report = AsyncMock()
-                    event, = self.rows('SELECT * FROM platform_inbound_events WHERE account_key=? AND native_message_id=?',
+                    event, = self.rows('SELECT * FROM platform_inbound_events WHERE account_key=%s AND native_message_id=%s',
                                        (endpoint.account.key, 'TEST_SOURCE'))
-                    route, = self.rows('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,))
-                    message_row, = self.rows('SELECT sender_actor_key FROM messages WHERE canonical_message_id=?',
+                    route, = self.rows('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (endpoint.key,))
+                    message_row, = self.rows('SELECT sender_actor_key FROM messages WHERE canonical_message_id=%s',
                                              (event['canonical_message_id'],))
                     self.assertEqual(message_row['sender_actor_key'], both.ACTORS[platform].key)
                     source = dict(account_key=endpoint.account.key, endpoint_key=endpoint.key,
@@ -119,7 +119,7 @@ class SharedJobAndVMTests(unittest.IsolatedAsyncioTestCase):
                     release.set()
                 await self.wait(lambda: len(self.rows("SELECT * FROM background_jobs WHERE state='completed'")) == 2)
                 for platform, job_id in jobs.items():
-                    row, = self.rows('SELECT * FROM background_jobs WHERE job_id=?', (job_id,))
+                    row, = self.rows('SELECT * FROM background_jobs WHERE job_id=%s', (job_id,))
                     self.assertEqual((row['account_key'], row['endpoint_key'], row['report']),
                                      (both.ACCOUNTS[platform].key, both.ENDPOINTS[platform].key,
                                       '结果：成功\nTEST_JOB_' + platform))

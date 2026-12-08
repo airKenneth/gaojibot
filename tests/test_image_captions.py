@@ -19,9 +19,9 @@ class CaptionAdmissionTests(unittest.TestCase):
     def image(self, **kwargs):
         inbox = self.seed(**kwargs)
         with self.tx() as cursor:
-            raw = json.loads(cursor.execute('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=?', (inbox,)).fetchone()['payload_json'])
+            raw = json.loads(cursor.execute('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=%s', (inbox,)).fetchone()['payload_json'])
             raw['d']['attachments'] = [{'url':'https://example.invalid/TEST_IMAGE?secret=TEST_SECRET', 'content_type':'image/png'}]
-            cursor.execute('UPDATE platform_inbound_events SET payload_json=? WHERE inbox_id=?', (json.dumps(raw),inbox))
+            cursor.execute('UPDATE platform_inbound_events SET payload_json=%s WHERE inbox_id=%s', (json.dumps(raw),inbox))
         return inbox
 
     def settings(self, limit=200):
@@ -83,9 +83,9 @@ class CaptionAdmissionTests(unittest.TestCase):
         # Active history routes are unique. Swap them through an unused route;
         # settings must still belong to physical A/B, not their history keys.
         unused = EndpointKey(self.account,'group','TEST_UNUSED').scope.key
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=2 WHERE endpoint_key=?',(unused,self.endpoint.key))
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=2 WHERE endpoint_key=?',(self.endpoint.scope.key,other.key))
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(other.scope.key,self.endpoint.key))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s,route_epoch=2 WHERE endpoint_key=%s',(unused,self.endpoint.key))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s,route_epoch=2 WHERE endpoint_key=%s',(self.endpoint.scope.key,other.key))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s WHERE endpoint_key=%s',(other.scope.key,self.endpoint.key))
         self.settings(1)
         self.process(self.image(endpoint=other,route=2))
         self.assertEqual(self.query('SELECT fetch_status FROM message_media')[0]['fetch_status'],'disabled')

@@ -154,10 +154,10 @@ class OfficialTurnPlatform(TurnPlatform):
                     JOIN conversations c USING (conversation_id)
                     LEFT JOIN platform_messages q
                       ON q.canonical_message_id = m.canonical_message_id
-                     AND q.account_key = ?
-                     AND q.endpoint_key = ?
-                    WHERE m.canonical_message_id = ?
-                      AND m.source_endpoint_key = ?
+                     AND q.account_key = %s
+                     AND q.endpoint_key = %s
+                    WHERE m.canonical_message_id = %s
+                      AND m.source_endpoint_key = %s
                       AND m.canonical_message_id >= c.min_canonical_message_id
                     FOR UPDATE OF m
                     """,
@@ -201,7 +201,7 @@ class OfficialTurnPlatform(TurnPlatform):
             now = int(self._clock())
             with self.outbox.deliveries.transaction() as cursor:
                 row = cursor.execute(
-                    "SELECT raw_event_json FROM messages WHERE canonical_message_id=? FOR UPDATE",
+                    "SELECT raw_event_json FROM messages WHERE canonical_message_id=%s FOR UPDATE",
                     (canonical_id,),
                 ).fetchone()
                 if row is None:
@@ -215,7 +215,7 @@ class OfficialTurnPlatform(TurnPlatform):
                 raw["recalled"] = True
                 raw["recalled_at"] = now
                 cursor.execute(
-                    "UPDATE messages SET raw_event_json=? WHERE canonical_message_id=?",
+                    "UPDATE messages SET raw_event_json=%s WHERE canonical_message_id=%s",
                     (json.dumps(raw, ensure_ascii=False), canonical_id),
                 )
 

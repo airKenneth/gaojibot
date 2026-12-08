@@ -23,4 +23,4 @@ class BackgroundJobFixture(OutboxFixture):
             row = self.jobs.submit(cursor,kind='TEST_AGENT',key='TEST_JOB',source=source,task='TEST',title='TEST',profile='TEST_MODEL')
         self.job = self.queue.claim_due('TEST_WORKER',kinds=('TEST_AGENT',),now=self.now)[0]
         self.jobs.start(row['job_id'])
-        self.query('UPDATE durable_jobs SET lease_until=? WHERE job_id=?',(self.now+3600,self.job.job_id))
+        self.query('UPDATE durable_jobs SET lease_until=%s WHERE job_id=%s',(self.now+3600,self.job.job_id))

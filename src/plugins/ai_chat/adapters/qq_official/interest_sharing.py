@@ -58,18 +58,18 @@ class InterestSharing:
         return self.reader(self.state_dir, now=now)
 
     def allowed(self, c, inbox, ep, now, *, queued=False):
-        physical = c.execute('SELECT interest_after_lull FROM platform_endpoints WHERE endpoint_key=?', (ep.key,)).fetchone()
+        physical = c.execute('SELECT interest_after_lull FROM platform_endpoints WHERE endpoint_key=%s', (ep.key,)).fetchone()
         limit, quiet = proactive_attention(c, ep)
         return (snapshot(c, ep)['interest_sharing_enabled'] and limit and not in_quiet_utc(quiet, now)
             and physical['interest_after_lull']==inbox['canonical_message_id']
             and (queued or wake_available(c, ep, now))
-            and not c.execute('''SELECT 1 FROM messages WHERE source_endpoint_key=? AND direction='outbound'
-                AND occurred_at>? LIMIT 1''', (ep.key, inbox['received_at']-600)).fetchone())
+            and not c.execute('''SELECT 1 FROM messages WHERE source_endpoint_key=%s AND direction='outbound'
+                AND occurred_at>%s LIMIT 1''', (ep.key, inbox['received_at']-600)).fetchone())
 
     def reserve(self, c, inbox, ep, now):
         day = (now+28800)//86400
         if not self.allowed(c, inbox, ep, now) or c.execute('''SELECT 1 FROM qq_official_proactive_observations
-            WHERE endpoint_key=? AND interest_day=?''', (ep.key, day)).fetchone():return None,None
+            WHERE endpoint_key=%s AND interest_day=%s''', (ep.key, day)).fetchone():return None,None
         candidate = next(({key: item[key] for key in FIELDS} for item in self.candidates(now)
                           if eligible(item, inbox['turn_text'], now)), None)
         # Freeze the selection on INSERT under the existing immutable source guard.
@@ -87,7 +87,7 @@ class InterestSharing:
                 requester=actor, logical_key=f"group-interest:{ep.key}:{row['interest_day']}", source_scope_key=message['scope_key'],
                 source_native_message_id=inbox['native_message_id'], source_canonical_message_id=message['canonical_message_id'],
                 expires_at=expires, purpose='unsolicited', source_proof=source, transaction_cursor=c)
-            c.execute("UPDATE qq_official_proactive_observations SET state='queued',plan_id=? WHERE inbox_id=?",
+            c.execute("UPDATE qq_official_proactive_observations SET state='queued',plan_id=%s WHERE inbox_id=%s",
                       (ref.plan_id, source.inbox_id))
         return True
 

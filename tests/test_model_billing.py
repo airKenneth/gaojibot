@@ -25,16 +25,16 @@ class ModelBillingTests(unittest.TestCase):
         self.profile = replace(profile('test',api_key='TEST_PRIVATE_KEY'),pricing=ModelPricing('2','0.2','8'))
         with self.store.transaction() as cursor:
             cursor.execute('''INSERT INTO platform_accounts(account_key,platform,enabled,fencing_epoch,gateway_state,created_at,updated_at)
-                VALUES (?,?,TRUE,1,'active',1,1)''',(account.key,account.platform))
+                VALUES (%s,%s,TRUE,1,'active',1,1)''',(account.key,account.platform))
             for physical,history in ((self.endpoint,self.history),(self.other,self.other)):
                 cursor.execute('''INSERT INTO platform_endpoints
                     (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,created_at,updated_at)
-                    VALUES (?,?,'group',?,?,'active','present',1,1)''',
+                    VALUES (%s,%s,'group',%s,%s,'active','present',1,1)''',
                     (physical.key,account.key,physical.native_conversation_id,history.scope.key))
 
     def row(self,call_id):
         with self.store.transaction() as cursor:
-            return dict(cursor.execute('SELECT * FROM model_usage_calls WHERE call_id=?',(call_id,)).fetchone())
+            return dict(cursor.execute('SELECT * FROM model_usage_calls WHERE call_id=%s',(call_id,)).fetchone())
 
     def test_source_is_physical_and_price_is_the_start_snapshot(self):
         call = self.store.begin(self.source,self.profile)
@@ -77,7 +77,7 @@ class ModelBillingTests(unittest.TestCase):
     def test_receipt_survives_stop_and_is_write_once_under_concurrency(self):
         call = self.store.begin(self.source,self.profile)
         with self.store.transaction() as cursor:
-            cursor.execute('INSERT INTO conversation_settings(scope_key,stopped) VALUES (?,TRUE)',(self.endpoint.scope.key,))
+            cursor.execute('INSERT INTO conversation_settings(scope_key,stopped) VALUES (%s,TRUE)',(self.endpoint.scope.key,))
         with ThreadPoolExecutor(max_workers=2) as executor:
             results = list(executor.map(lambda _:self.store.finish(call,TokenUsage(1000,50,600,0)),range(2)))
         self.assertEqual(sorted(results),[False,True])
@@ -87,11 +87,11 @@ class ModelBillingTests(unittest.TestCase):
         call = self.store.begin(self.source,self.profile)
         for column,value in (('pricing_json','{}'),('scope_key',self.other.scope.key),('actor_key',None),('model','TEST_OTHER_MODEL')):
             with self.assertRaises(DatabaseError) as caught,self.store.transaction() as cursor:
-                cursor.execute('UPDATE model_usage_calls SET '+column+'=? WHERE call_id=?',(value,call))
+                cursor.execute('UPDATE model_usage_calls SET '+column+'=%s WHERE call_id=%s',(value,call))
             self.assertIn('immutable_model_usage_call',str(caught.exception.__cause__))
         self.store.finish(call,TokenUsage.read(None))
         with self.assertRaises(DatabaseError) as caught,self.store.transaction() as cursor:
-            cursor.execute('UPDATE model_usage_calls SET cost_usd=1 WHERE call_id=?',(call,))
+            cursor.execute('UPDATE model_usage_calls SET cost_usd=1 WHERE call_id=%s',(call,))
         self.assertIn('immutable_model_usage_call',str(caught.exception.__cause__))
 
     def test_job_and_turn_sources_cannot_be_forged_or_cross_scope(self):

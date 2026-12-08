@@ -53,7 +53,7 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_SETUP_M'")
                 endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s", (endpoint.key,))
 
                 # Bob chats passively so Bob is in the group's ledger & roster
                 await fake.emit("GROUP_MESSAGE_CREATE", {
@@ -120,7 +120,7 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_SETUP_E'")
                 endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s", (endpoint.key,))
 
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                     "id": "TEST_M1",

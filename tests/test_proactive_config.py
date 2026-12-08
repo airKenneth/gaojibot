@@ -60,7 +60,7 @@ class ProactiveConfigTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_SETUP'")
                 endpoint = EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s",(endpoint.key,))
                 fake.proactive_allowed[('group','TEST_GROUP')] = True
                 await runtime.sender.refresh_bound_groups()
                 def configure(value):
@@ -75,12 +75,12 @@ class ProactiveConfigTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTes
                         if budget:
                             # Isolate classifier/plan fencing from independent
                             # budget notice delivery.
-                            cursor.execute("UPDATE conversation_budget_days SET notice_state='cancelled' WHERE scope_key=?",(endpoint.scope.key,))
+                            cursor.execute("UPDATE conversation_budget_days SET notice_state='cancelled' WHERE scope_key=%s",(endpoint.scope.key,))
                 async def topic(native):
                     await fake.emit('GROUP_MESSAGE_CREATE',{'id':native,'content':'TEST conversation topic',
                         'timestamp':datetime.now(timezone.utc).isoformat(),
                         'group_openid':'TEST_GROUP','author':{'member_openid':'TEST_MEMBER'}})
-                    return (await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status='processed'",(native,),timeout=20))[0]['inbox_id']
+                    return (await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s AND status='processed'",(native,),timeout=20))[0]['inbox_id']
                 configure(False)
                 disabled = await topic('TEST_DISABLED')
                 configure(True)
@@ -92,10 +92,10 @@ class ProactiveConfigTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 configure(False); configure(True)
                 await asyncio.wait_for(cancelled.wait(),10)
                 release.set()
-                await self.wait_db("SELECT inbox_id FROM qq_official_proactive_observations WHERE inbox_id=? AND state='discarded' AND decision_reason IS NULL",(pending,),timeout=20)
+                await self.wait_db("SELECT inbox_id FROM qq_official_proactive_observations WHERE inbox_id=%s AND state='discarded' AND decision_reason IS NULL",(pending,),timeout=20)
                 self.assertFalse(fake.received)
                 fresh = await topic('TEST_FRESH')
-                await self.wait_db("SELECT d.status FROM deliveries d JOIN platform_turn_executions x USING(plan_id) JOIN qq_official_proactive_observations o USING(inbox_id) WHERE o.inbox_id=? AND d.status='committed'",(fresh,),timeout=20)
+                await self.wait_db("SELECT d.status FROM deliveries d JOIN platform_turn_executions x USING(plan_id) JOIN qq_official_proactive_observations o USING(inbox_id) WHERE o.inbox_id=%s AND d.status='committed'",(fresh,),timeout=20)
                 self.assertEqual(model.call_count,2)
                 self.assertEqual(len(fake.received),1)
                 configure(False); configure(True)

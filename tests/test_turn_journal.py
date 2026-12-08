@@ -294,7 +294,7 @@ class TurnJournalTests(unittest.TestCase):
         self.journal.finish_turn(turn.turn_id, status="succeeded", finished_at=123)
         with self.journal._lock:
             created_at = self.journal._connection.execute(
-                "SELECT digest_created_at FROM agent_turns WHERE turn_id=?",
+                "SELECT digest_created_at FROM agent_turns WHERE turn_id=%s",
                 (turn.turn_id,),
             ).fetchone()[0]
         self.assertEqual(created_at, 123)
@@ -308,7 +308,7 @@ class TurnJournalTests(unittest.TestCase):
         self.assertIn("later note", self.journal.digest_for_turn(turn.turn_id))
         with self.journal._lock:
             refreshed_at = self.journal._connection.execute(
-                "SELECT digest_created_at FROM agent_turns WHERE turn_id=?",
+                "SELECT digest_created_at FROM agent_turns WHERE turn_id=%s",
                 (turn.turn_id,),
             ).fetchone()[0]
         self.assertEqual(refreshed_at, 456)
@@ -327,7 +327,7 @@ class TurnJournalTests(unittest.TestCase):
                 """
                 UPDATE agent_turns
                 SET status = 'succeeded', finished_at = 100
-                WHERE turn_id = ?
+                WHERE turn_id = %s
                 """,
                 (turn.turn_id,),
             )

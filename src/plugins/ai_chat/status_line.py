@@ -25,7 +25,7 @@ def _triggered_ids(ledger, message_ids: list[int]) -> set[int]:
     if not message_ids or not hasattr(ledger, "_connection"):
         return set()
     try:
-        placeholders = ",".join("?" for _ in message_ids)
+        placeholders = ",".join("%s" for _ in message_ids)
         rows = ledger._connection.execute(
             f"SELECT canonical_message_id FROM platform_inbound_events "
             f"WHERE canonical_message_id IN ({placeholders}) AND trigger_requested = TRUE",

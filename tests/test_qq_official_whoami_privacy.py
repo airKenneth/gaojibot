@@ -21,7 +21,7 @@ class WhoamiTests(unittest.IsolatedAsyncioTestCase):
                 self.fake.proactive_allowed[('group', 'TEST_GROUP')] = True
                 native = 'TEST_WHOAMI_' + str(group)
                 await self.emit(self.fake, native=native, content='/whoami', group=group)
-                rows = await self.wait_db("SELECT * FROM deliveries WHERE reply_to_native_message_id=? AND status='committed'", (native,))
+                rows = await self.wait_db("SELECT * FROM deliveries WHERE reply_to_native_message_id=%s AND status='committed'", (native,))
                 expected = 'TEST_MEMBER' if group else 'TEST_RUNTIME_OWNER'
                 self.assertIn(expected, rows[0]['body_json'])
                 payload = self.fake.received[-1]['payload']

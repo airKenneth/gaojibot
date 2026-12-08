@@ -9,12 +9,12 @@ class DeliveryTransactionRollbackTests(OutboxFixture):
         deliveries = DeliveryStore(self.database, recover_interrupted=False)
         self.addCleanup(deliveries.close)
         with self.assertRaises(LeaseLost), deliveries.transaction() as cursor:
-            cursor.execute("UPDATE platform_endpoints SET generation=generation+1 WHERE endpoint_key=?",
+            cursor.execute("UPDATE platform_endpoints SET generation=generation+1 WHERE endpoint_key=%s",
                            (self.endpoint.key,))
             raise LeaseLost("TEST_LEASE_LOST")
         # Opening another public transaction would fail while the first one
         # remained active; no private connection repair is allowed here.
         with deliveries.transaction() as cursor:
-            row = cursor.execute("SELECT generation FROM platform_endpoints WHERE endpoint_key=?",
+            row = cursor.execute("SELECT generation FROM platform_endpoints WHERE endpoint_key=%s",
                                  (self.endpoint.key,)).fetchone()
         self.assertEqual(row["generation"], 1)

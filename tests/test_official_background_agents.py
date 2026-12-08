@@ -92,7 +92,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
                 transport=httpx.MockTransport(lambda _:httpx.Response(200,json={'data':[{'index':0,'embedding':[1]+[0]*1023}],
                     'usage':{'prompt_tokens':7}})))
             backend = PgVectorBackend(f.database.dsn,dimensions=1024,schema=f.database.schema)
-            revision = f.query(f'SELECT {REVISION} AS revision FROM messages_with_captions m WHERE canonical_message_id=?',
+            revision = f.query(f'SELECT {REVISION} AS revision FROM messages_with_captions m WHERE canonical_message_id=%s',
                 (f.message.canonical_message_id,))[0]['revision']
             backend.upsert(SemanticDocument(f.endpoint.scope.key,'message','msg#'+str(f.message.canonical_message_id),f.message.prompt_text,
                 {'source_revision':revision,'embedding_identity':embedding_identity(embedder)}),[1]+[0]*1023,model=embedder.model)
@@ -110,7 +110,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
         life = ExecutionBinding(f.token, handle, f.admission)
         turn = TurnState(ToolContext(SimpleNamespace(context=app), inbound=inbound,
             platform=SimpleNamespace(account=f.account, execution=life, application_services=runtime.services)), model_profile=profile)
-        f.query('INSERT INTO conversation_settings(scope_key,agent_timeout_hours) VALUES (?,1)',(f.endpoint.scope.key,))
+        f.query('INSERT INTO conversation_settings(scope_key,agent_timeout_hours) VALUES (%s,1)',(f.endpoint.scope.key,))
         turn.search_terms = ['TEST question']
         turn.search_found = ['https://example.test/found?token=TEST_SECRET']
         turn.search_read = ['https://example.test/read?key=TEST_SECRET']
@@ -275,9 +275,9 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(service.store.get(number)['report'], structured_report)
             self.assertEqual(service.store.get(number)['frontend_answer'], '')
             self.assertIsNotNone(service.store.get(number)['delivered_at'])
-            plans = f.query("SELECT purpose FROM delivery_plans WHERE account_key=?", (f.account.key,))
+            plans = f.query("SELECT purpose FROM delivery_plans WHERE account_key=%s", (f.account.key,))
             self.assertEqual(plans, [{'purpose': 'background_result'}])
-            bodies = f.query('SELECT body_json,status FROM deliveries WHERE account_key=?', (f.account.key,))
+            bodies = f.query('SELECT body_json,status FROM deliveries WHERE account_key=%s', (f.account.key,))
             self.assertEqual(len(bodies), 1)
             from src.plugins.ai_chat.message_ir import body_from_json, render_fallback_text
             text = render_fallback_text(body_from_json(bodies[0]['body_json']))
@@ -301,7 +301,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(service.store.get(number)['frontend_answer'], '')
         self.assertIsNotNone(service.store.get(number)['delivered_at'])
         from src.plugins.ai_chat.message_ir import body_from_json, render_fallback_text
-        body = f.query('SELECT body_json FROM deliveries WHERE account_key=?', (f.account.key,))[0]
+        body = f.query('SELECT body_json FROM deliveries WHERE account_key=%s', (f.account.key,))[0]
         text = render_fallback_text(body_from_json(body['body_json']))
         self.assertIn('失败' if steer_error else ('已取消' if cancelled else '旧版或非结构化报告'), text)
         self.assertIn('附件发送未确认', text)

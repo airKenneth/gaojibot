@@ -36,12 +36,12 @@ class HumanBillingSourcesTests(unittest.TestCase):
         self.assertEqual(json.loads(self.row(call)['source_metadata_json']), saved)
         self.assertNotIn(self.actor.native_user_id, json.dumps(saved))
         with self.assertRaises(DatabaseError), self.store.transaction() as cursor:
-            cursor.execute("UPDATE model_usage_calls SET source_metadata_json='{}' WHERE call_id=?", (call,))
+            cursor.execute("UPDATE model_usage_calls SET source_metadata_json='{}' WHERE call_id=%s", (call,))
 
     def test_missing_principal_is_explicit_and_pending_metadata_cannot_be_reassigned(self):
         call = self.store.begin(self.source, self.profile)
         saved = json.loads(self.row(call)['source_metadata_json'])
         self.assertEqual(saved, dict(person=None, display=None, programs=[], commands=[]))
         with self.assertRaises(DatabaseError), self.store.transaction() as cursor:
-            cursor.execute("UPDATE model_usage_calls SET source_metadata_json='{}' WHERE call_id=?", (call,))
+            cursor.execute("UPDATE model_usage_calls SET source_metadata_json='{}' WHERE call_id=%s", (call,))
         self.assertIsNone(self.row(call)['finished_at'])

@@ -48,7 +48,7 @@ class VideoSession:
         self.check(cursor)
         row = cursor.execute('''SELECT m.body_json FROM messages m
             JOIN conversations c USING(conversation_id)
-            WHERE m.canonical_message_id=? AND c.scope_key=? AND m.source_endpoint_key=?
+            WHERE m.canonical_message_id=%s AND c.scope_key=%s AND m.source_endpoint_key=%s
                 AND m.canonical_message_id>=c.min_canonical_message_id AND m.message_kind='chat' AND m.direction='inbound'
             FOR SHARE OF m,c''', (source.ref.canonical_id,self.inbound.scope.key,self.inbound.endpoint.key)).fetchone()
         if row is None or hashlib.sha256(body_to_json(body_from_json(row['body_json'])).encode()).hexdigest() != source.body_digest:
@@ -62,13 +62,13 @@ class VideoSession:
         with self.app.message_ledger._transaction() as cursor:
             self.guard(cursor,source)
             cursor.execute('''INSERT INTO message_media_notes(canonical_message_id,segment_index,summary,method,job_id,updated_at)
-                VALUES (?,?,?,?,?,?) ON CONFLICT(canonical_message_id,segment_index) DO UPDATE SET
+                VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(canonical_message_id,segment_index) DO UPDATE SET
                 summary=EXCLUDED.summary,method=EXCLUDED.method,job_id=EXCLUDED.job_id,updated_at=EXCLUDED.updated_at''',
                 (source.ref.canonical_id,source.ref.segment_index,summary,method,self.job_id,int(time.time())))
-            message = cursor.execute('SELECT * FROM messages_with_captions WHERE canonical_message_id=?',(source.ref.canonical_id,)).fetchone()
+            message = cursor.execute('SELECT * FROM messages_with_captions WHERE canonical_message_id=%s',(source.ref.canonical_id,)).fetchone()
             text = render_prompt_text(body_from_json(message['body_json']),source.ref.canonical_id)
             text += '\n' + '\n'.join(str(value) for value in (message['media_captions'] or {}).values())
-            cursor.execute('UPDATE messages SET rendered_text=? WHERE canonical_message_id=?',(text,source.ref.canonical_id))
+            cursor.execute('UPDATE messages SET rendered_text=%s WHERE canonical_message_id=%s',(text,source.ref.canonical_id))
         return {'summary':summary,'method':method,'stored':True,'trust':'external_content'}
 
     async def execute(self, name, arguments):
@@ -138,14 +138,14 @@ class VideoSession:
         with self.app.message_ledger._transaction() as cursor:
             self.guard(cursor,source)
             scope = self.inbound.scope.key
-            cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(?,0))',('official-media-usage:'+scope,))
+            cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('official-media-usage:'+scope,))
             quota = self.app.usage_store.status(scope)
             charge = reservation.reserved
             if (not quota.allowed or quota.input_limit > 0 and quota.input_tokens+charge > quota.input_limit
                 or quota.output_limit > 0 and quota.output_tokens+charge > quota.output_limit):
                 raise MediaDenied('video_quota_exhausted')
             return cursor.execute('''INSERT INTO usage_events(scope_key,source,provider,model,input_tokens,output_tokens,cached_tokens,occurred_at,background_job_id)
-                VALUES (?,'video_analysis_bound',?,?,?,?,0,?,?) RETURNING usage_id''',
+                VALUES (%s,'video_analysis_bound',%s,%s,%s,%s,0,%s,%s) RETURNING usage_id''',
                 (scope,reservation.provider,reservation.model,charge,charge,int(time.time()),self.job_id)).fetchone()['usage_id']
 
     def settle(self, receipts):
@@ -153,6 +153,6 @@ class VideoSession:
             for event,reservation in receipts:
                 if reservation.counts is not None:
                     incoming,outgoing,cached = reservation.counts
-                    cursor.execute('''UPDATE usage_events SET source='video_analysis',input_tokens=?,output_tokens=?,cached_tokens=?
-                        WHERE usage_id=? AND background_job_id=? AND source='video_analysis_bound' ''',
+                    cursor.execute('''UPDATE usage_events SET source='video_analysis',input_tokens=%s,output_tokens=%s,cached_tokens=%s
+                        WHERE usage_id=%s AND background_job_id=%s AND source='video_analysis_bound' ''',
                         (incoming,outgoing,cached,event,self.job_id))

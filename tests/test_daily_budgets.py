@@ -18,7 +18,7 @@ class DailyBudgetTests(unittest.TestCase):
 
     def setting(self,value):
         with self.store.transaction() as cursor:
-            cursor.execute('''INSERT INTO conversation_settings(scope_key,daily_budget_usd) VALUES (?,?)
+            cursor.execute('''INSERT INTO conversation_settings(scope_key,daily_budget_usd) VALUES (%s,%s)
                 ON CONFLICT(scope_key) DO UPDATE SET daily_budget_usd=excluded.daily_budget_usd''',
                 (self.endpoint.scope.key,value))
 
@@ -42,7 +42,7 @@ class DailyBudgetTests(unittest.TestCase):
         self.setting('1')
         with self.store.transaction() as cursor:
             cursor.execute('''INSERT INTO usage_events(scope_key,source,provider,model,input_tokens,output_tokens,occurred_at)
-                VALUES (?,'program_wake_bound','TEST','TEST',999999,888888,?)''',(self.endpoint.scope.key,self.now))
+                VALUES (%s,'program_wake_bound','TEST','TEST',999999,888888,%s)''',(self.endpoint.scope.key,self.now))
         state = self.state()
         self.assertEqual(state.spent,Decimal('0.00132')); self.assertFalse(state.blocked)
         self.assertEqual((state.incomplete_calls,state.pending_calls),(2,1))
@@ -66,7 +66,7 @@ class DailyBudgetTests(unittest.TestCase):
     def test_concurrent_crossing_restart_and_stop_preserve_once_only_marker(self):
         self.receipt(); self.setting('0.001')
         with self.store.transaction() as cursor:
-            cursor.execute('UPDATE conversation_settings SET stopped=TRUE,stop_generation=7 WHERE scope_key=?',(self.endpoint.scope.key,))
+            cursor.execute('UPDATE conversation_settings SET stopped=TRUE,stop_generation=7 WHERE scope_key=%s',(self.endpoint.scope.key,))
         with ThreadPoolExecutor(max_workers=2) as pool:
             states = list(pool.map(lambda _:self.state(refresh=True),range(2)))
         self.assertEqual([row.generation for row in states],[1,1])
@@ -83,7 +83,7 @@ class DailyBudgetTests(unittest.TestCase):
         # wiring is tested separately when those interfaces are connected.
         self.setting('1')
         with self.store.transaction() as cursor:
-            cursor.execute('UPDATE conversation_settings SET budget_generation=budget_generation+1 WHERE scope_key=?',(self.endpoint.scope.key,))
+            cursor.execute('UPDATE conversation_settings SET budget_generation=budget_generation+1 WHERE scope_key=%s',(self.endpoint.scope.key,))
         self.assertFalse(self.state(refresh=True).blocked)
         self.receipt(usage=TokenUsage(1000000,0,0,0))
         self.assertEqual(self.state(refresh=True).generation,3)

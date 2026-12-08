@@ -59,7 +59,7 @@ class VMProgramHTTPTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post()).json(), response.json())
         self.assertEqual(len(self.fake.received), 1)
         self.assertEqual((await self.post(text='TEST_CHANGED')).status_code, 409)
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,1)', (self.endpoint.scope.key,))
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)', (self.endpoint.scope.key,))
         denied = await self.post(request_id='TEST_AFTER_STOP')
         self.assertEqual((denied.status_code, denied.json()['error']), (403, 'conversation_stopped_or_replaced'))
         status = await self.client.get(self.base + '/vm/actions/' + response.json()['action_id'])
@@ -104,7 +104,7 @@ class VMProgramHTTPTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
             pending = asyncio.create_task(self.client.post(self.base + '/vm/say', content=body()))
             try:
                 await asyncio.wait_for(authenticated.wait(), 3)
-                self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,FALSE,1)', (self.endpoint.scope.key,))
+                self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,FALSE,1)', (self.endpoint.scope.key,))
                 release.set()
                 response = await asyncio.wait_for(pending, 3)
                 self.assertEqual((response.status_code, response.json()['error']), (403, 'conversation_stopped_or_replaced'))

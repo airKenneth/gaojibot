@@ -60,7 +60,7 @@ class VMLifecycleTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.manager.conversation_lifecycle,self.lifecycle)
         self.assertEqual(self.service.gateway.channels,{})
         self.assertNotEqual((await self.client.get(self.url)).status_code,401)
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,1)',
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)',
             (self.endpoint.scope.key,))
         self.assertNotEqual((await self.client.get(self.url)).status_code,401)
 
@@ -88,7 +88,7 @@ class VMLifecycleTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         scope = await self.lifecycle.api.authorize(self.token_value)
         self.assertFalse(await self.lifecycle.stopping(self.owner,'s123456',automatic=True))
         self.assertFalse(scope.revoked)
-        self.query("UPDATE background_jobs SET state='cancelled',finished_at=? WHERE job_id=?",(self.now,row['job_id']))
+        self.query("UPDATE background_jobs SET state='cancelled',finished_at=%s WHERE job_id=%s",(self.now,row['job_id']))
         self.assertTrue(await self.lifecycle.stopping(self.owner,'s123456',automatic=True))
         self.assertTrue(scope.revoked)
 

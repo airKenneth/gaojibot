@@ -34,13 +34,13 @@ def ingest_captions(cursor, message, now):
     if not nodes:
         return
     physical_scope = EndpointKey.parse(message.source_endpoint_key).scope.key
-    settings = cursor.execute('SELECT * FROM conversation_settings WHERE scope_key=? FOR SHARE',
+    settings = cursor.execute('SELECT * FROM conversation_settings WHERE scope_key=%s FOR SHARE',
                               (physical_scope,)).fetchone()
     enabled = settings is not None and settings['image_captions']
     for node in nodes:
         link = cursor.execute('''INSERT INTO message_media(scope_key,canonical_message_id,native_message_id,
             sender_native_user_id,segment_index,media_kind,source_type,source_url,fetch_status,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,'qq-official.caption','','disabled',?,?)
+            VALUES (%s,%s,%s,%s,%s,%s,'qq-official.caption','','disabled',%s,%s)
             ON CONFLICT(canonical_message_id,segment_index) WHERE canonical_message_id IS NOT NULL DO NOTHING
             RETURNING message_media_id''', (message.scope_key,message.canonical_message_id,message.native_message_id,
                 message.sender_native_user_id,node.segment_index,node.media_kind,now,now)).fetchone()
@@ -52,16 +52,16 @@ def ingest_captions(cursor, message, now):
         counter, limit = ((physical_scope, settings['image_daily_limit']) if enabled
                           else (STICKER_COLLECTION_SCOPE, sticker_daily_limit()))
         day = caption_day(now)
-        cursor.execute('''INSERT INTO image_caption_daily(scope_key,day) VALUES (?,?) ON CONFLICT DO NOTHING''',
+        cursor.execute('''INSERT INTO image_caption_daily(scope_key,day) VALUES (%s,%s) ON CONFLICT DO NOTHING''',
                        (counter,day))
         admitted = cursor.execute('''UPDATE image_caption_daily SET admitted=admitted+1
-            WHERE scope_key=? AND day=? AND admitted<? RETURNING admitted''',
+            WHERE scope_key=%s AND day=%s AND admitted<%s RETURNING admitted''',
             (counter,day,limit)).fetchone()
-        cursor.execute('UPDATE message_media SET fetch_status=? WHERE message_media_id=?',
+        cursor.execute('UPDATE message_media SET fetch_status=%s WHERE message_media_id=%s',
                        ('pending' if admitted else 'quota',link['message_media_id']))
         if admitted:
             cursor.execute('''INSERT INTO media_jobs(job_type,message_media_id,status,attempts,next_attempt_at,created_at,updated_at)
-                VALUES ('official_caption',?,'pending',0,?,?,?)''', (link['message_media_id'],now,now,now))
+                VALUES ('official_caption',%s,'pending',0,%s,%s,%s)''', (link['message_media_id'],now,now,now))
 
 
 class CaptionSettings:
@@ -88,11 +88,11 @@ class CaptionSettings:
             raise ValueError('caption_scope_unavailable')
         endpoint = EndpointKey(scope.account,scope.kind,scope.native_conversation_id)
         with self.transaction() if transaction_cursor is None else nullcontext(transaction_cursor) as connection:
-            connection.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
-            if connection.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone() is None:
+            connection.execute('SELECT account_key FROM platform_accounts WHERE account_key=%s FOR UPDATE',(endpoint.account.key,))
+            if connection.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=%s', (endpoint.key,)).fetchone() is None:
                 raise ValueError('caption_scope_unavailable')
             connection.execute('''INSERT INTO conversation_settings(scope_key,image_captions,image_daily_limit)
-                VALUES (?,?,?) ON CONFLICT(scope_key) DO UPDATE SET
+                VALUES (%s,%s,%s) ON CONFLICT(scope_key) DO UPDATE SET
                 image_captions=EXCLUDED.image_captions,image_daily_limit=EXCLUDED.image_daily_limit''',
                 (scope_key,enabled,daily_limit))
         return {'scope_key':scope_key,'image_captions':enabled,'image_daily_limit':daily_limit}
@@ -116,6 +116,6 @@ class CaptionSettings:
                 (SELECT count(*) FROM message_media mm JOIN messages m USING(canonical_message_id)
                     WHERE m.source_endpoint_key=e.endpoint_key AND mm.fetch_status='quota') AS quota_rejected
                 FROM endpoints e LEFT JOIN conversation_settings s ON s.scope_key=e.scope_key
-                LEFT JOIN image_caption_daily d ON d.scope_key=e.scope_key AND d.day=?
+                LEFT JOIN image_caption_daily d ON d.scope_key=e.scope_key AND d.day=%s
                 ORDER BY e.scope_key''', (caption_day(now),)).fetchall()]
             return {'items':items,'resource_version':version['version'] if version else 0}

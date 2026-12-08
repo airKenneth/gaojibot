@@ -101,13 +101,13 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(runtime.status()["durable_sender_connected"])
             source = await self.incoming(fake)
             inbound = (await self.wait_db("""SELECT canonical_message_id,dispatch_job_id FROM platform_inbound_events
-                WHERE native_message_id=? AND status='processed'""", (source,)))[0]
+                WHERE native_message_id=%s AND status='processed'""", (source,)))[0]
             endpoint = EndpointKey(runtime.loaded.account, "private", "TEST_RUNTIME_OWNER")
             turn = await runtime._calls(journal.start_turn, endpoint.scope,
                 trigger_canonical_message_id=inbound["canonical_message_id"], objective="local fixture",
                 provider="fake", model="fake", prompt_version="v1", tool_catalog_version="v1")
             plan = await self.enqueue(runtime, source, turn_id=turn.turn_id)
-            await self.wait_db("SELECT delivery_id FROM deliveries WHERE delivery_id=? AND status='committed'", (plan.delivery_ids[0],))
+            await self.wait_db("SELECT delivery_id FROM deliveries WHERE delivery_id=%s AND status='committed'", (plan.delivery_ids[0],))
             self.assertEqual(len(fake.received), 1)
             self.assertEqual(fake.received[0]["payload"]["msg_id"], source)
             self.assertEqual(fake.received[0]["payload"]["msg_seq"], 1)
@@ -116,7 +116,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(message["source_endpoint_key"], endpoint.key)
             links = await asyncio.to_thread(self.query, "SELECT * FROM turn_send_links")
             self.assertEqual((len(links), links[0]["turn_id"]), (1, turn.turn_id))
-            dispatch = await asyncio.to_thread(self.query, "SELECT status FROM durable_jobs WHERE job_id=?", (inbound["dispatch_job_id"],))
+            dispatch = await asyncio.to_thread(self.query, "SELECT status FROM durable_jobs WHERE job_id=%s", (inbound["dispatch_job_id"],))
             self.assertEqual(dispatch, [])
             with patch.object(ledger, "close", wraps=ledger.close) as ledger_close, patch.object(journal, "close", wraps=journal.close) as journal_close:
                 await runtime.stop()
@@ -207,7 +207,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with verified_ready_platform() as fake:
             first = await self.open_runtime(fake)
             source = await self.incoming(fake)
-            await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status='processed'", (source,))
+            await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s AND status='processed'", (source,))
             entered, release = threading.Event(), threading.Event()
             self.addCleanup(release.set)
             original = first.outbox.capture_receipt
@@ -236,7 +236,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(receipts), 2)
             self.assertEqual(sum(row["applied_at"] is None for row in receipts), 0)
             replacement = await self.open_runtime(fake)
-            await self.wait_db("SELECT delivery_id FROM deliveries WHERE plan_id=? AND status='committed'", (plan.plan_id,), lambda rows: len(rows) == 3)
+            await self.wait_db("SELECT delivery_id FROM deliveries WHERE plan_id=%s AND status='committed'", (plan.plan_id,), lambda rows: len(rows) == 3)
             self.assertEqual(len(fake.received), 3)
             self.assertEqual([item["payload"]["msg_seq"] for item in fake.received], [1, 2, 3])
             rows = await asyncio.to_thread(self.query, "SELECT state FROM delivery_attempts ORDER BY attempt_id")
@@ -251,8 +251,8 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await runtime.start())
             await asyncio.wait_for(fake.wait_ready(),5)
             source=await self.incoming(fake)
-            await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status='processed'",(source,))
+            await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s AND status='processed'",(source,))
             plan=await self.enqueue(runtime,source)
-            await self.wait_db("SELECT delivery_id FROM deliveries WHERE delivery_id=? AND status='committed'",(plan.delivery_ids[0],))
+            await self.wait_db("SELECT delivery_id FROM deliveries WHERE delivery_id=%s AND status='committed'",(plan.delivery_ids[0],))
             self.assertEqual(len(fake.received),1)
             await runtime.stop()

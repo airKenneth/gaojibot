@@ -24,7 +24,7 @@ class OfficialBindingTests(unittest.TestCase):
         self.reducer = BindingReducer(b'FAKE-PEPPER-LOCAL-TEST-ONLY-123456789', epoch_guard=self.guard,
                                       authority=self.authority, clock=lambda: self.now)
         with self.tx() as cursor:
-            cursor.execute('INSERT INTO platform_accounts(account_key,platform,fencing_epoch,created_at,updated_at) VALUES (?,?,1,?,?)',
+            cursor.execute('INSERT INTO platform_accounts(account_key,platform,fencing_epoch,created_at,updated_at) VALUES (%s,%s,1,%s,%s)',
                            (self.account.key, self.account.platform, self.now, self.now))
             self.seed_endpoint(cursor, self.private)
             self.seed_endpoint(cursor, self.group)
@@ -42,13 +42,13 @@ class OfficialBindingTests(unittest.TestCase):
     @staticmethod
     def guard(cursor, token, *, for_update):
         assert for_update
-        row = cursor.execute('SELECT fencing_epoch FROM platform_accounts WHERE account_key=? FOR UPDATE', (token.account_key,)).fetchone()
+        row = cursor.execute('SELECT fencing_epoch FROM platform_accounts WHERE account_key=%s FOR UPDATE', (token.account_key,)).fetchone()
         if row is None or row['fencing_epoch'] != token.epoch:
             raise BindingEpochLost('Lost test lease')
     def seed_endpoint(self, cursor, endpoint):
         cursor.execute('''INSERT INTO platform_endpoints
             (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,
-             generation,route_epoch,capability_revision,created_at,updated_at) VALUES (?,?,?,?,?,'unbound','present',1,1,1,?,?)''',
+             generation,route_epoch,capability_revision,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,'unbound','present',1,1,1,%s,%s)''',
             (endpoint.key, endpoint.account.key, endpoint.kind, endpoint.native_conversation_id, endpoint.scope.key, self.now, self.now))
     def context(self, endpoint=None, actor=None):
         return BindingContext(endpoint or self.private, actor or self.owner, uuid.uuid4().hex, self.now)
@@ -69,18 +69,18 @@ class OfficialBindingTests(unittest.TestCase):
         self.assertEqual(self.consume('000042').status, 'confirmed')
         self.assertEqual(self.consume('000042').status, 'invalid')
         with self.tx() as cursor:
-            account = cursor.execute('SELECT * FROM platform_accounts WHERE account_key=?', (self.account.key,)).fetchone()
-            endpoint = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.group.key,)).fetchone()
+            account = cursor.execute('SELECT * FROM platform_accounts WHERE account_key=%s', (self.account.key,)).fetchone()
+            endpoint = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (self.group.key,)).fetchone()
             link = cursor.execute('SELECT * FROM qq_official_owner_actor_links').fetchone()
             self.assertNotIn('000042', repr((dict(account), dict(link), [dict(row) for row in cursor.execute('SELECT * FROM admin_audit_log').fetchall()])))
             self.assertEqual((endpoint['canonical_scope_key'], link['configured_owner_actor_key'], link['actor_key']),
                              (self.group.scope.key, self.owner.key, self.member.key))
             self.assertIsNotNone(self.authority.owner_for_actor(cursor, self.group, self.member))
-            cursor.execute('UPDATE platform_endpoints SET generation=2 WHERE endpoint_key=?', (self.group.key,))
+            cursor.execute('UPDATE platform_endpoints SET generation=2 WHERE endpoint_key=%s', (self.group.key,))
             self.assertIsNone(self.authority.owner_for_actor(cursor, self.group, self.member))
         self.assertEqual(self.consume(self.issue().effect.code, actor=self.attacker).status, 'conflict')
         with self.tx() as cursor:
-            cursor.execute("UPDATE platform_endpoints SET binding_state='unbound' WHERE endpoint_key=?", (self.group.key,))
+            cursor.execute("UPDATE platform_endpoints SET binding_state='unbound' WHERE endpoint_key=%s", (self.group.key,))
         self.assertEqual(self.consume(self.issue().effect.code, actor=self.attacker).status, 'confirmed')
         with self.tx() as cursor:
             self.assertIsNotNone(self.authority.owner_for_actor(cursor, self.group, self.attacker))
@@ -101,11 +101,11 @@ class OfficialBindingTests(unittest.TestCase):
         self.configure('TEST_OWNER')
         self.assertEqual(self.consume(code).status, 'invalid')
         code = self.issue().effect.code
-        with self.tx() as cursor: cursor.execute('UPDATE platform_accounts SET fencing_epoch=2 WHERE account_key=?', (self.account.key,))
+        with self.tx() as cursor: cursor.execute('UPDATE platform_accounts SET fencing_epoch=2 WHERE account_key=%s', (self.account.key,))
         self.token.epoch = 2
         self.assertEqual(self.consume(code).status, 'invalid')
         code = self.issue().effect.code
-        with self.tx() as cursor: cursor.execute("UPDATE platform_endpoints SET membership_state='absent' WHERE endpoint_key=?", (self.group.key,))
+        with self.tx() as cursor: cursor.execute("UPDATE platform_endpoints SET membership_state='absent' WHERE endpoint_key=%s", (self.group.key,))
         self.assertEqual(self.consume(code).status, 'invalid')
     def test_consumption_is_atomic_across_groups_and_accounts(self):
         other = EndpointKey(self.account, 'group', 'TEST_OTHER_GROUP')
@@ -120,19 +120,19 @@ class OfficialBindingTests(unittest.TestCase):
         actor = ActorKey(foreign, 'group_member', 'TEST_FOREIGN', 'TEST_MEMBER')
         code = self.issue().effect.code
         with self.tx() as cursor:
-            cursor.execute('INSERT INTO platform_accounts(account_key,platform,fencing_epoch,created_at,updated_at) VALUES (?,?,1,?,?)',
+            cursor.execute('INSERT INTO platform_accounts(account_key,platform,fencing_epoch,created_at,updated_at) VALUES (%s,%s,1,%s,%s)',
                            (foreign.key, foreign.platform, self.now, self.now))
             self.seed_endpoint(cursor, group)
         token = SimpleNamespace(account_key=foreign.key, epoch=1)
         self.assertEqual(self.consume(code, group, actor, token).status, 'invalid')
         with self.tx() as cursor:
-            self.assertIsNotNone(cursor.execute('SELECT owner_link_code_hmac FROM platform_accounts WHERE account_key=?', (self.account.key,)).fetchone()[0])
+            self.assertIsNotNone(cursor.execute('SELECT owner_link_code_hmac FROM platform_accounts WHERE account_key=%s', (self.account.key,)).fetchone()[0])
     def test_active_group_rejects_extra_link_even_when_matching_link_exists(self):
         self.assertEqual(self.consume(self.issue().effect.code).status, 'confirmed')
         with self.tx() as cursor:
             cursor.execute("""INSERT INTO qq_official_owner_actor_links
                 (endpoint_key,account_key,actor_key,configured_owner_actor_key,endpoint_generation,revision,state,created_at,updated_at)
-                VALUES (?,?,?,?,1,1,'active',?,?)""",
+                VALUES (%s,%s,%s,%s,1,1,'active',%s,%s)""",
                 (self.group.key, self.account.key, self.attacker.key, self.owner.key, self.now, self.now))
         self.assertEqual(self.consume(self.issue().effect.code).status, 'conflict')
 

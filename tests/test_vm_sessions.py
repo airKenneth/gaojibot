@@ -67,8 +67,8 @@ class VMSessionTests(OutboxFixture):
         first = self.issue()
         # A history alias has one active route; transferring it cannot transfer
         # the old VM's authority to the newly bound physical endpoint.
-        self.query("UPDATE platform_endpoints SET binding_state='revoked' WHERE endpoint_key=?",(self.endpoint.key,))
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',
+        self.query("UPDATE platform_endpoints SET binding_state='revoked' WHERE endpoint_key=%s",(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s WHERE endpoint_key=%s',
             (self.endpoint.scope.key,other.key))
         second = self.issue(other,'s123457')
         self.assertNotEqual(first.source.scope_key,second.source.scope_key)
@@ -80,7 +80,7 @@ class VMSessionTests(OutboxFixture):
 
     def test_stop_keeps_vm_authentication_but_does_not_grant_action_permission(self):
         credential = self.issue()
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,1)',
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)',
             (self.endpoint.scope.key,))
         self.assertEqual(self.store.authenticate(credential.token),credential.source)
         from src.plugins.ai_chat.platform_delivery.conversation_control import permitted
@@ -155,7 +155,7 @@ class VMSessionTests(OutboxFixture):
                 pid = cursor.execute('SELECT pg_backend_pid() AS pid').fetchone()['pid']
                 pending = pool.submit(self.issue)
                 deadline = monotonic()+3
-                while not self.query('SELECT pid FROM pg_stat_activity WHERE ?=ANY(pg_blocking_pids(pid))',(pid,)):
+                while not self.query('SELECT pid FROM pg_stat_activity WHERE %s=ANY(pg_blocking_pids(pid))',(pid,)):
                     if monotonic()>deadline:
                         self.fail('TEST rotation did not wait for the action fence')
                     sleep(0.01)

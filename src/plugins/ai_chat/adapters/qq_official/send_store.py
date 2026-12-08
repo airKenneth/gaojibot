@@ -22,12 +22,12 @@ def quote_needed(cursor, row):
     if not row["reply_to_native_message_id"] or row["source_canonical_message_id"] is None:
         return False
     if row["turn_id"] is not None and cursor.execute(
-            "SELECT 1 FROM deliveries WHERE turn_id=? AND delivery_id<? LIMIT 1",
+            "SELECT 1 FROM deliveries WHERE turn_id=%s AND delivery_id<%s LIMIT 1",
             (row["turn_id"], row["delivery_id"])).fetchone() is not None:
         return False
     return cursor.execute("""SELECT 1 FROM messages origin JOIN messages later
         ON later.conversation_id=origin.conversation_id AND later.canonical_message_id>origin.canonical_message_id
-        WHERE origin.canonical_message_id=? AND later.direction='inbound' LIMIT 1""",
+        WHERE origin.canonical_message_id=%s AND later.direction='inbound' LIMIT 1""",
         (row["source_canonical_message_id"],)).fetchone() is not None
 
 
@@ -37,7 +37,7 @@ def _context_projection(cursor, delivery):
             raise OutboxInvariantError("invalid_ephemeral_body")
         return MessageBody(), {}
     body = stored_body(delivery)
-    plan = cursor.execute("SELECT manifest_json,manifest_digest FROM delivery_plans WHERE plan_id=?",
+    plan = cursor.execute("SELECT manifest_json,manifest_digest FROM delivery_plans WHERE plan_id=%s",
                           (delivery["plan_id"],)).fetchone()
     if plan is None:
         raise OutboxInvariantError("receipt_plan_missing")
@@ -52,7 +52,7 @@ def _context_projection(cursor, delivery):
             or set(control) != {"kind", "control_id"} or not isinstance(control["control_id"], str)):
         raise OutboxInvariantError("control_projection_integrity_conflict")
     decision = cursor.execute("""SELECT control_action FROM platform_inbound_events
-        WHERE inbox_id=? AND account_key=? AND endpoint_key=? AND control_actor_key=?""",
+        WHERE inbox_id=%s AND account_key=%s AND endpoint_key=%s AND control_actor_key=%s""",
         (control["control_id"], delivery["account_key"], delivery["endpoint_key"], delivery["requester_actor_key"])).fetchone()
     if decision is None or decision["control_action"] != "whoami":
         return body, {}
@@ -75,7 +75,7 @@ def _quote_target(cursor, attempt, delivery, endpoint):
     except (TypeError, ValueError, AttributeError, OutboxInvariantError):
         raise OutboxInvariantError("invalid_attempt_reference") from None
     rows = cursor.execute("""SELECT native_message_id,ambiguous FROM qq_official_message_indexes
-        WHERE account_key=? AND endpoint_key=? AND index_value=? AND index_kind IN ('msg_idx','ref_idx')""",
+        WHERE account_key=%s AND endpoint_key=%s AND index_value=%s AND index_kind IN ('msg_idx','ref_idx')""",
         (endpoint.account.key, endpoint.key, index)).fetchall()
     if (not rows or any(row["ambiguous"] for row in rows)
             or {row["native_message_id"] for row in rows} != {delivery["reply_to_native_message_id"]}):
@@ -87,17 +87,17 @@ def _record_reference(cursor, endpoint, native, canonical, ref_idx, now):
     if ref_idx is None:
         return False
     old = cursor.execute("""SELECT native_message_id,canonical_message_id,ambiguous FROM qq_official_message_indexes
-        WHERE account_key=? AND endpoint_key=? AND index_value=?""",
+        WHERE account_key=%s AND endpoint_key=%s AND index_value=%s""",
         (endpoint.account.key, endpoint.key, ref_idx)).fetchall()
     conflict = any(row["ambiguous"] or row["native_message_id"] != native
                    or row["canonical_message_id"] != canonical for row in old)
     if conflict:
-        cursor.execute("""UPDATE qq_official_message_indexes SET ambiguous=TRUE,updated_at=?
-            WHERE account_key=? AND endpoint_key=? AND index_value=?""",
+        cursor.execute("""UPDATE qq_official_message_indexes SET ambiguous=TRUE,updated_at=%s
+            WHERE account_key=%s AND endpoint_key=%s AND index_value=%s""",
             (now, endpoint.account.key, endpoint.key, ref_idx))
     cursor.execute("""INSERT INTO qq_official_message_indexes
         (endpoint_key,account_key,index_kind,index_value,native_message_id,canonical_message_id,ambiguous,created_at,updated_at)
-        VALUES (?,?,'ref_idx',?,?,?,?,?,?) ON CONFLICT(endpoint_key,index_kind,index_value) DO UPDATE SET
+        VALUES (%s,%s,'ref_idx',%s,%s,%s,%s,%s,%s) ON CONFLICT(endpoint_key,index_kind,index_value) DO UPDATE SET
             ambiguous=qq_official_message_indexes.ambiguous OR EXCLUDED.ambiguous
                 OR qq_official_message_indexes.native_message_id<>EXCLUDED.native_message_id
                 OR qq_official_message_indexes.canonical_message_id IS DISTINCT FROM EXCLUDED.canonical_message_id,
@@ -136,7 +136,7 @@ class OfficialSendStore(OutboxStore):
         return manifest, body
 
     def _content(self, cursor, row, endpoint):
-        plan = cursor.execute("SELECT * FROM delivery_plans WHERE plan_id=?", (row["plan_id"],)).fetchone()
+        plan = cursor.execute("SELECT * FROM delivery_plans WHERE plan_id=%s", (row["plan_id"],)).fetchone()
         if plan is None or digest(plan["manifest_json"]) != plan["manifest_digest"]:
             raise OutboxInvariantError("delivery_manifest_corrupt")
         manifest = json.loads(plan["manifest_json"])
@@ -155,7 +155,7 @@ class OfficialSendStore(OutboxStore):
     def latest_inbound(self, endpoint):
         with self.deliveries.transaction() as cursor:
             return cursor.execute("""SELECT native_message_id,received_at FROM platform_inbound_events
-                WHERE endpoint_key=? AND native_message_id IS NOT NULL
+                WHERE endpoint_key=%s AND native_message_id IS NOT NULL
                 AND event_type IN ('GROUP_AT_MESSAGE_CREATE','GROUP_MESSAGE_CREATE','C2C_MESSAGE_CREATE')
                 AND echo_state='not_echo' AND status NOT IN ('quarantined','revoked')
                 ORDER BY accepted_order DESC LIMIT 1""", (endpoint.key,)).fetchone()
@@ -165,26 +165,26 @@ class OfficialSendStore(OutboxStore):
             return cursor.execute("""SELECT COALESCE(MAX(a.msg_seq),0) AS seq,
                 COUNT(*) FILTER (WHERE a.acceptance<>'confirmed_no') AS used
                 FROM delivery_attempts a JOIN deliveries d USING(delivery_id)
-                WHERE a.endpoint_key=? AND a.send_mode='passive'
+                WHERE a.endpoint_key=%s AND a.send_mode='passive'
                 AND COALESCE(a.wire_payload_json::jsonb->>'msg_id',
-                    a.wire_payload_json::jsonb#>>'{routing,msg_id}',d.reply_to_native_message_id)=?""",
+                    a.wire_payload_json::jsonb#>>'{routing,msg_id}',d.reply_to_native_message_id)=%s""",
                 (endpoint.key, msg_id)).fetchone()
 
     def route(self, endpoint):
         with self.deliveries.transaction() as cursor:
-            return cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=?", (endpoint.key,)).fetchone()
+            return cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=%s", (endpoint.key,)).fetchone()
 
     def allow_proactive(self, token, endpoint):
         with self.deliveries.transaction() as cursor:
             assert_epoch(cursor, token)
-            cursor.execute("""UPDATE platform_endpoints SET proactive_state='allowed',updated_at=?
-                WHERE endpoint_key=? AND account_key=? AND proactive_state='unknown'""",
+            cursor.execute("""UPDATE platform_endpoints SET proactive_state='allowed',updated_at=%s
+                WHERE endpoint_key=%s AND account_key=%s AND proactive_state='unknown'""",
                 (int(self.clock()), endpoint.key, token.account_key))
 
     def deny_proactive(self, token, endpoint):
         with self.deliveries.transaction() as cursor:
             assert_epoch(cursor, token)
-            cursor.execute("UPDATE platform_endpoints SET proactive_state='denied',updated_at=? WHERE endpoint_key=?",
+            cursor.execute("UPDATE platform_endpoints SET proactive_state='denied',updated_at=%s WHERE endpoint_key=%s",
                 (int(self.clock()), endpoint.key))
 
     def _conversation_permitted(self, cursor, row, token):
@@ -192,7 +192,7 @@ class OfficialSendStore(OutboxStore):
         if row['purpose'] == 'unsolicited' and row['source_canonical_message_id'] is not None:
             if self.source_guard is None:
                 return False
-            plan = cursor.execute('SELECT * FROM delivery_plans WHERE plan_id=?', (row['plan_id'],)).fetchone()
+            plan = cursor.execute('SELECT * FROM delivery_plans WHERE plan_id=%s', (row['plan_id'],)).fetchone()
             try:
                 if not self.source_guard(cursor, token=token, plan=plan, operation='prepare', now=int(self.clock())):
                     return False
@@ -200,14 +200,14 @@ class OfficialSendStore(OutboxStore):
                 return False
         if control_for_delivery(cursor, row):
             return True
-        plan = cursor.execute("SELECT conversation_generation,manifest_json,manifest_digest FROM delivery_plans WHERE plan_id=?", (row["plan_id"],)).fetchone()
+        plan = cursor.execute("SELECT conversation_generation,manifest_json,manifest_digest FROM delivery_plans WHERE plan_id=%s", (row["plan_id"],)).fetchone()
         if plan is not None and row['purpose'] == 'requested_artifact':
             if digest(plan['manifest_json']) != plan['manifest_digest']:
                 return False
             meta = json.loads(plan['manifest_json']).get('job_request')
             if meta is not None and not delivery_current(cursor, row, meta):
                 return False
-        command = cursor.execute("SELECT 1 FROM platform_turn_executions WHERE plan_id=? AND execution_kind='command'",
+        command = cursor.execute("SELECT 1 FROM platform_turn_executions WHERE plan_id=%s AND execution_kind='command'",
             (row["plan_id"],)).fetchone() is not None
         return plan is not None and permitted(cursor, EndpointKey.parse(row["endpoint_key"]),
             canonical=row["source_canonical_message_id"], generation=plan["conversation_generation"], commands=command)
@@ -227,7 +227,7 @@ class OfficialSendStore(OutboxStore):
             return self._finish(cursor, token, row, 'cancelled', 'retired_ephemeral_delivery', now)
         endpoint = EndpointKey.parse(row["endpoint_key"])
         actor = ActorKey.parse(row["requester_actor_key"])
-        route = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=?", (endpoint.key,)).fetchone()
+        route = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=%s", (endpoint.key,)).fetchone()
         return endpoint, actor, route
 
     def _prepare_authorized(self, cursor, token, row, endpoint, actor, route):
@@ -245,7 +245,7 @@ class OfficialSendStore(OutboxStore):
         if send_mode == "passive":
             payload.update(msg_id=msg_id, msg_seq=msg_seq)
         indexes = cursor.execute("""SELECT index_value,ambiguous FROM qq_official_message_indexes
-                WHERE endpoint_key=? AND native_message_id=? AND index_kind IN ('msg_idx','ref_idx')""",
+                WHERE endpoint_key=%s AND native_message_id=%s AND index_kind IN ('msg_idx','ref_idx')""",
             (endpoint.key, row["reply_to_native_message_id"])).fetchall() if quote_needed(cursor, row) else []
         if indexes and not any(r["ambiguous"] for r in indexes) and len({r["index_value"] for r in indexes}) == 1:
             payload["message_reference"] = {"message_id": indexes[0]["index_value"]}
@@ -266,6 +266,6 @@ class OfficialSendStore(OutboxStore):
     def _receipt_effects(self, cursor, *, token, endpoint, attempt, receipt, canonical, now):
         _record_reference(cursor, endpoint, receipt["native_message_id"], canonical, receipt["ref_idx"], now)
         if attempt["send_mode"] == "proactive" and endpoint.kind == "group":
-            cursor.execute("""UPDATE platform_endpoints SET proactive_state='allowed',updated_at=?
-                WHERE endpoint_key=? AND account_key=? AND proactive_state='unknown'""",
+            cursor.execute("""UPDATE platform_endpoints SET proactive_state='allowed',updated_at=%s
+                WHERE endpoint_key=%s AND account_key=%s AND proactive_state='unknown'""",
                 (now, endpoint.key, token.account_key))

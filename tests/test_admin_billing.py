@@ -104,7 +104,7 @@ class AdminBillingTests(BackgroundJobFixture,unittest.IsolatedAsyncioTestCase):
         actor = ActorKey(foreign.account,'c2c_user','',foreign.native_conversation_id)
         self.call(source=BillingSource(foreign,'turn',actor))
         history = EndpointKey(self.account,'private','TEST_ARCHIVE')
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(history.scope.key,self.endpoint.key))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s WHERE endpoint_key=%s',(history.scope.key,self.endpoint.key))
         all_scopes = await self.view()
         self.assertEqual(all_scopes['group_count'],2)
         self.assertEqual({row['scope_key'] for row in all_scopes['items']},{self.endpoint.scope.key,foreign.scope.key})
@@ -154,9 +154,9 @@ class AdminBillingTests(BackgroundJobFixture,unittest.IsolatedAsyncioTestCase):
         with self.tx() as cursor:
             cursor.execute('''INSERT INTO model_usage_calls(call_id,endpoint_key,scope_key,actor_key,purpose,
                 provider,model,profile,started_at,finished_at,input_tokens,output_tokens,cached_tokens,cache_write_tokens,
-                cost_usd,cost_complete,pricing_json) SELECT ?,endpoint_key,scope_key,actor_key,purpose,
+                cost_usd,cost_complete,pricing_json) SELECT %s,endpoint_key,scope_key,actor_key,purpose,
                 provider,model,profile,started_at,finished_at,input_tokens,output_tokens,cached_tokens,cache_write_tokens,
-                cost_usd,cost_complete,pricing_json FROM model_usage_calls WHERE call_id=?''',('f'*32,call))
+                cost_usd,cost_complete,pricing_json FROM model_usage_calls WHERE call_id=%s''',('f'*32,call))
         rows = (await self.view(dimension='actor'))['items']
         self.assertEqual({row['label'] for row in rows},{'TEST_OWNER','未记录发起人'})
         self.assertEqual(sum(row['calls'] for row in rows),2)

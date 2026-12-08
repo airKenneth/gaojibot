@@ -57,7 +57,7 @@ class MessageVectorTests(OutboxFixture):
         self.assertIsNone(self.jobs.get(job.job_id))
         self.assertEqual(self.catalog.enqueue(self.endpoint),[])
         self.assertEqual(len(self.query('SELECT * FROM semantic_documents')),1)
-        self.query('UPDATE messages SET rendered_text=? WHERE canonical_message_id=?',('TEST_CORRUPTED_CACHE',message.canonical_message_id))
+        self.query('UPDATE messages SET rendered_text=%s WHERE canonical_message_id=%s',('TEST_CORRUPTED_CACHE',message.canonical_message_id))
         self.assertEqual(self.catalog.enqueue(self.endpoint),[])
 
     def test_retention_uses_finish_time_and_only_removes_this_accounts_semantic_jobs(self):
@@ -75,7 +75,7 @@ class MessageVectorTests(OutboxFixture):
         ]
         for i,(kind,status,age,_) in enumerate(cases):
             job,_ = self.jobs.enqueue(kind=kind,idempotency_key=f'TEST_RETENTION_{i}',now=self.now-9*day)
-            self.query('UPDATE durable_jobs SET status=?,finished_at=? WHERE job_id=?',
+            self.query('UPDATE durable_jobs SET status=%s,finished_at=%s WHERE job_id=%s',
                        (status,self.now-age if age is not None else None,job.job_id))
         self.assertEqual(self.catalog.purge_finished(),2)
         self.assertEqual({row['idempotency_key'] for row in self.query('SELECT idempotency_key FROM durable_jobs')},
@@ -84,13 +84,13 @@ class MessageVectorTests(OutboxFixture):
     def test_hidden_or_changed_canonical_ir_is_denied_and_new_content_is_enqueued(self):
         message = self.message(); self.catalog.enqueue(self.endpoint); job = self.claim()
         _,document = self.catalog.current(job)
-        self.query('UPDATE messages SET body_json=? WHERE canonical_message_id=?',
+        self.query('UPDATE messages SET body_json=%s WHERE canonical_message_id=%s',
             (body_to_json(MessageBody((TextNode(0,'TEST new content'),))),message.canonical_message_id))
         with self.assertRaises(PermissionError):self.catalog.save(job,document,self.vector)
         self.assertEqual(self.query('SELECT * FROM semantic_documents'),[])
         self.assertEqual(len(self.catalog.enqueue(self.endpoint)),1)
         for floor in (message.canonical_message_id + 1, None):
-            self.query('UPDATE conversations SET min_canonical_message_id=?', (floor,))
+            self.query('UPDATE conversations SET min_canonical_message_id=%s', (floor,))
             with self.assertRaises(PermissionError):self.catalog.current(job)
             self.assertEqual(self.catalog.enqueue(self.endpoint),[])
 
@@ -101,7 +101,7 @@ class MessageVectorTests(OutboxFixture):
             change(cursor,self.endpoint,'start',now=self.now+1,actor=self.actor.key,authorized=True)
         with self.assertRaises(PermissionError):self.catalog.current(job)
         self.assertEqual(len(self.catalog.enqueue(self.endpoint)),1)  # Fresh backfill, not the old task.
-        self.query('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=%s',(self.endpoint.key,))
         with self.assertRaises(PermissionError):self.catalog.current(job)
 
     def test_private_admission_and_actual_account_are_rechecked(self):
@@ -119,9 +119,9 @@ class MessageVectorTests(OutboxFixture):
         message = self.message(); self.catalog.enqueue(self.endpoint); old = self.claim()
         reader = EndpointKey(self.account,'group','TEST_NEW_READER'); self.provision(reader)
         unused = EndpointKey(self.account,'group','TEST_UNUSED_HISTORY').scope
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?',
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s,route_epoch=route_epoch+1 WHERE endpoint_key=%s',
             (unused.key,self.endpoint.key))
-        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?',
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=%s,route_epoch=route_epoch+1 WHERE endpoint_key=%s',
             (self.endpoint.scope.key,reader.key))
         with self.assertRaises(PermissionError):self.catalog.current(old)
         self.assertEqual(len(self.catalog.enqueue(reader)),1)
@@ -165,7 +165,7 @@ class MessageVectorTests(OutboxFixture):
     def test_endpoint_generation_change_requires_new_job(self):
         self.message(); self.catalog.enqueue(self.endpoint); job = self.claim()
         _,document = self.catalog.current(job)
-        self.query('UPDATE platform_endpoints SET generation=generation+1 WHERE endpoint_key=?',(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET generation=generation+1 WHERE endpoint_key=%s',(self.endpoint.key,))
         with self.assertRaisesRegex(PermissionError,'semantic_job_source_changed'):
             self.catalog.save(job,document,self.vector)
         self.assertEqual(len(self.catalog.enqueue(self.endpoint)),1)
@@ -175,7 +175,7 @@ class MessageVectorTests(OutboxFixture):
         for _ in range(4):self.assertEqual(len(self.catalog.enqueue(self.endpoint,limit=32)),32)
         self.assertEqual(self.catalog.enqueue(self.endpoint),[])
         self.assertEqual(self.query("SELECT count(*) AS n FROM durable_jobs WHERE status='pending'")[0]['n'],128)
-        self.query("UPDATE durable_jobs SET status='failed',finished_at=?",(self.now,))
+        self.query("UPDATE durable_jobs SET status='failed',finished_at=%s",(self.now,))
         self.assertEqual(self.catalog.enqueue(self.endpoint,limit=32),[])
         before = self.catalog.page_before[self.endpoint.key]
         self.assertEqual(before,messages[2].canonical_message_id)
@@ -211,17 +211,17 @@ class MessageVectorTests(OutboxFixture):
         self.assertEqual(empty.content,''); self.catalog.save(job,empty,[]); self.succeed(job)
         with self.tx() as cursor:
             media = cursor.execute('''INSERT INTO media_blobs(sha256,mime_type,byte_size,storage_path,first_seen_at,last_seen_at)
-                VALUES (?,'image/png',10,'TEST_IMAGE',?,?) RETURNING media_id''',('a'*64,self.now,self.now)).fetchone()['media_id']
+                VALUES (%s,'image/png',10,'TEST_IMAGE',%s,%s) RETURNING media_id''',('a'*64,self.now,self.now)).fetchone()['media_id']
             cursor.execute('''INSERT INTO media_analysis(media_id,vision_profile,vision_model,summary,description,extracted_text,
                 is_sticker,contains_private_info,safety,raw_response_json,content_hash,analyzed_at)
-                VALUES (?,'TEST_PROFILE','TEST_MODEL','TEST slideshow tool','','',0,0,'safe','{}','TEST_HASH',?)''',(media,self.now))
+                VALUES (%s,'TEST_PROFILE','TEST_MODEL','TEST slideshow tool','','',0,0,'safe','{}','TEST_HASH',%s)''',(media,self.now))
             cursor.execute('''INSERT INTO message_media(scope_key,native_message_id,sender_native_user_id,canonical_message_id,segment_index,media_kind,
-                source_type,source_url,media_id,fetch_status,created_at,updated_at) VALUES (?,?,?,?,0,'image','official','',?,'ready',?,?)''',
+                source_type,source_url,media_id,fetch_status,created_at,updated_at) VALUES (%s,%s,%s,%s,0,'image','official','',%s,'ready',%s,%s)''',
                 (message.scope_key,message.native_message_id,message.sender_native_user_id,message.canonical_message_id,media,self.now,self.now))
         self.assertIn('TEST slideshow tool',self.ledger.history(self.endpoint.scope,terms=('slideshow',))[0].prompt_text)
         self.assertEqual(len(self.catalog.enqueue(self.endpoint)),1)
         job = self.claim(); _,caption = self.catalog.current(job)
         self.assertIn('TEST slideshow tool',caption.content); self.assertNotIn('TEST_SECRET',caption.content)
         self.catalog.save(job,caption,self.vector); self.succeed(job)
-        self.query('UPDATE media_analysis SET summary=? WHERE media_id=?',('TEST corrected image caption',media))
+        self.query('UPDATE media_analysis SET summary=%s WHERE media_id=%s',('TEST corrected image caption',media))
         self.assertEqual(len(self.catalog.enqueue(self.endpoint)),1)

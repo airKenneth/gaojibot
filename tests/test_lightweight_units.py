@@ -195,7 +195,7 @@ class HostResidentAndWakeTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
             return_value=([], '', None),
         ):
             await present_wake(self.service, self.endpoint, '[gaoji-cmd-1 完成] $ make test\n退出码 0', unit='gaoji-cmd-1')
-        plans = self.query("SELECT purpose, manifest_json FROM delivery_plans WHERE account_key=?", (self.account.key,))
+        plans = self.query("SELECT purpose, manifest_json FROM delivery_plans WHERE account_key=%s", (self.account.key,))
         self.assertEqual(len(plans), 1)
         self.assertEqual(plans[0]['purpose'], 'background_result')
 
@@ -212,7 +212,7 @@ class HostResidentAndWakeTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
             await present_wake(self.service, self.endpoint, '[定时任务 #1 到点触发]\n任务要求：TEST_SECRET_TASK',
                                unit='schedule-1')
         self.assertEqual(wake.await_args.kwargs, {'unit': 'schedule-1'})
-        plans = self.query("SELECT manifest_json FROM delivery_plans WHERE account_key=?", (self.account.key,))
+        plans = self.query("SELECT manifest_json FROM delivery_plans WHERE account_key=%s", (self.account.key,))
         self.assertEqual(len(plans), 1)
         self.assertNotIn('TEST_SECRET_TASK', plans[0]['manifest_json'])
         self.assertIn('没跑成', plans[0]['manifest_json'])

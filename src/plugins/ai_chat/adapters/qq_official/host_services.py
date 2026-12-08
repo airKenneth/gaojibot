@@ -8,7 +8,7 @@ from ...execution_control import MigrationDenied
 class BoundRoutes:
     def assert_active_route(self, cursor, *, canonical_scope, endpoint, route_epoch=0, operation='read'):
         scope = canonical_scope.key if hasattr(canonical_scope, 'key') else canonical_scope
-        row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
+        row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (endpoint.key,)).fetchone()
         if row is None or row['binding_state'] == 'revoked' or row['membership_state'] == 'absent':
             raise MigrationDenied('conversation_unavailable')
         if scope not in {endpoint.scope.key, row['canonical_scope_key']}:
@@ -23,14 +23,14 @@ class SourceAdmission:
         return self.base(cursor, endpoint, actor)
 
     def require_execution(self, cursor, execution_id, *, endpoint, actor, operation):
-        row = cursor.execute('SELECT * FROM platform_turn_executions WHERE execution_id=? AND endpoint_key=? AND requester_actor_key=?',
+        row = cursor.execute('SELECT * FROM platform_turn_executions WHERE execution_id=%s AND endpoint_key=%s AND requester_actor_key=%s',
             (execution_id, endpoint.key, actor.key)).fetchone()
         if row is None or not self(cursor, endpoint, actor):
             raise MigrationDenied('turn_source_unavailable')
         return {**row, 'logical_route_epoch': row['route_epoch']}
 
     def require_inbox(self, cursor, inbox_id, *, endpoint, actor, operation):
-        row = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=? AND endpoint_key=?', (inbox_id, endpoint.key)).fetchone()
+        row = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=%s AND endpoint_key=%s', (inbox_id, endpoint.key)).fetchone()
         if row is None or not self(cursor, endpoint, actor):
             raise MigrationDenied('message_source_unavailable')
         return {**row, 'logical_route_epoch': row['route_epoch']}

@@ -14,7 +14,7 @@ def project(cursor,endpoints,*,now):
     start,_ = daily_budgets.interval(now)
     notices = {row['endpoint_key']:row for row in cursor.execute('''SELECT endpoint_key,scope_key,notice_state,
         first_exceeded_at,budget_usd,spent_usd FROM conversation_budget_days
-        WHERE day_start=? AND endpoint_key IN ('''+','.join('?' for _ in endpoints)+')',
+        WHERE day_start=%s AND endpoint_key IN ('''+','.join('%s' for _ in endpoints)+')',
         (start,*(endpoint.key for endpoint in endpoints))).fetchall()}
     items = []
     for endpoint in endpoints:

@@ -51,7 +51,7 @@ class NativeHistorySemanticTests(unittest.IsolatedAsyncioTestCase):
                     message = app.message_ledger.record_message(endpoint.scope,native_message_id='TEST_OLD_PRESENTATION',
                         sender_native_user_id=actor.native_user_id,sender_display='TEST owner',actor=actor,source_endpoint=endpoint,
                         body=MessageBody((TextNode(0,'TEST SlidesForge builds presentations'),)),occurred_at=1_700_000_000)
-                    revision = self.query(f'SELECT {REVISION} AS revision FROM messages_with_captions m WHERE canonical_message_id=?',
+                    revision = self.query(f'SELECT {REVISION} AS revision FROM messages_with_captions m WHERE canonical_message_id=%s',
                         (message.canonical_message_id,))[0]['revision']
                     backend.upsert(SemanticDocument(endpoint.scope.key,'message','msg#'+str(message.canonical_message_id),message.prompt_text,
                         {'source_revision':revision,'embedding_identity':embedding_identity(embedder)}),[1]+[0]*1023,model=embedder.model)

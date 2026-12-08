@@ -53,11 +53,11 @@ class QQOfficialIngestTests(unittest.TestCase):
         with self.tx() as cursor:
             cursor.execute("""INSERT INTO platform_accounts
                 (account_key,platform,enabled,fencing_epoch,gateway_state,created_at,updated_at)
-                VALUES (?,?,TRUE,1,'active',?,?) ON CONFLICT DO NOTHING""", (endpoint.account.key, endpoint.account.platform, NOW, NOW))
+                VALUES (%s,%s,TRUE,1,'active',%s,%s) ON CONFLICT DO NOTHING""", (endpoint.account.key, endpoint.account.platform, NOW, NOW))
             cursor.execute("""INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,
                  binding_state,membership_state,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?)""", (endpoint.key, endpoint.account.key, endpoint.kind,
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (endpoint.key, endpoint.account.key, endpoint.kind,
                     endpoint.native_conversation_id, endpoint.scope.key,
                     binding or ("active" if endpoint.kind == "group" else "unbound"),
                     membership or ("present" if endpoint.kind == "group" else "unknown"), NOW, NOW))
@@ -89,7 +89,7 @@ class QQOfficialIngestTests(unittest.TestCase):
             cursor.execute("""INSERT INTO platform_inbound_events
                 (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,
                  native_message_id,event_id,payload_json,received_at,payload_expires_at,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""", (inbox, endpoint.account.key, endpoint.key, generation,
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (inbox, endpoint.account.key, endpoint.key, generation,
                     route, raw["t"], native, raw["id"], json.dumps(raw, ensure_ascii=False), received,
                     received + 86400, received, received))
         return inbox
@@ -97,7 +97,7 @@ class QQOfficialIngestTests(unittest.TestCase):
     def guard(self, cursor, token, *, for_update):
         self.assertTrue(for_update)
         row = cursor.execute("""SELECT fencing_epoch,enabled FROM platform_accounts
-            WHERE account_key=? FOR UPDATE""", (token.account_key,)).fetchone()
+            WHERE account_key=%s FOR UPDATE""", (token.account_key,)).fetchone()
         if row is None or not row["enabled"] or row["fencing_epoch"] != token.epoch:
             raise LeaseLost("TEST stale epoch")
 

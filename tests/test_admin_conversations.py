@@ -81,7 +81,7 @@ class AdminConversationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_proactive_switch_shares_native_version_without_clearing_stop(self):
         from src.plugins.ai_chat.conversation_config import change as native
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,3)',(self.endpoint.scope.key,))
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,3)',(self.endpoint.scope.key,))
         initial = await self.login()
         self.assertTrue(initial['items'][0]['proactive_enabled'])
         body = {'endpoint_key':self.endpoint.key,'enabled':False}

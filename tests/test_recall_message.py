@@ -83,7 +83,7 @@ class RecallMessageTests(unittest.IsolatedAsyncioTestCase):
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_R_INIT'")
                 endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s", (endpoint.key,))
 
                 # Turn 1: Bot sends TEST_SENT_1
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {

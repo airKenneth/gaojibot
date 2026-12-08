@@ -32,7 +32,7 @@ class SourceFenceTests(unittest.TestCase):
 
     def test_commands_still_run_while_stopped(self):
         f = self.fixture(); change(f,'stop')
-        f.query("UPDATE platform_inbound_events SET turn_text='/status' WHERE inbox_id=?",(f.inbox,))
+        f.query("UPDATE platform_inbound_events SET turn_text='/status' WHERE inbox_id=%s",(f.inbox,))
         self.assertEqual(f.claim(kind='command').state,'prepared')
 
     def test_cancel_wins_both_start_and_finish_races(self):

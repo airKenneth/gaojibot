@@ -195,7 +195,7 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
                 from src.plugins.ai_chat.conversation_scope import ConversationScope
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')
                 scope = ConversationScope('onebot-v11', 'group', '1234567')
-                self.query("INSERT INTO platform_endpoints (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,proactive_state,created_at,updated_at) VALUES (?,?,'group','TEST_GROUP',?,'active','present','allowed',?,?) RETURNING endpoint_key",
+                self.query("INSERT INTO platform_endpoints (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,proactive_state,created_at,updated_at) VALUES (%s,%s,'group','TEST_GROUP',%s,'active','present','allowed',%s,%s) RETURNING endpoint_key",
                     (endpoint.key, endpoint.account.key, scope.key, int(time.time()), int(time.time())))
                 self.fake.proactive_allowed[('group', 'TEST_GROUP')] = True
             await self.emit(self.fake, native='TEST_FILE_SOURCE', content='TEST generate and send PDF', group=group)
@@ -211,7 +211,7 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
                 self.fail(str({'calls': len(calls),
                     'jobs': self.query('SELECT kind,status,last_error FROM durable_jobs'),
                     'responses': [m['content'] for c in calls for m in c['messages'] if m['role'] == 'tool']}))
-            self.assertEqual(self.query("SELECT job_id FROM durable_jobs WHERE kind LIKE ? OR kind LIKE ?", ('qq_official.ingest.%', 'qq_official.turn.%')), [])
+            self.assertEqual(self.query("SELECT job_id FROM durable_jobs WHERE kind LIKE %s OR kind LIKE %s", ('qq_official.ingest.%', 'qq_official.turn.%')), [])
             await self.wait_db('SELECT * FROM background_jobs WHERE delivered_at IS NOT NULL', timeout=20)
             self.assertEqual(self.query('SELECT state FROM background_jobs')[0]['state'], 'completed')
             body = self.fake.uploaded[('groups', 'TEST_GROUP') if group else ('users', 'TEST_RUNTIME_OWNER')]
@@ -277,7 +277,7 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
             runtime = await self.open(app)
             try:
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')
-                self.query("INSERT INTO platform_endpoints(endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,proactive_state,created_at,updated_at) VALUES (?,?,'group','TEST_GROUP',?,'active','present','allowed',1,1) RETURNING endpoint_key", (endpoint.key,endpoint.account.key,endpoint.scope.key))
+                self.query("INSERT INTO platform_endpoints(endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,proactive_state,created_at,updated_at) VALUES (%s,%s,'group','TEST_GROUP',%s,'active','present','allowed',1,1) RETURNING endpoint_key", (endpoint.key,endpoint.account.key,endpoint.scope.key))
                 self.fake.proactive_allowed[('group', 'TEST_GROUP')] = True
                 for i, group in enumerate((True, True, False), 1):
                     await self.emit(self.fake, native=f'TEST_JOB_SOURCE_{i}', content=f'TEST file {i}', group=group)
@@ -320,7 +320,7 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
                         {'path': '/work/result.pdf', 'request_id': 'TEST_QUEUED'}))
                     self.assertEqual(result['state'], 'queued')
                     seen['row'] = row
-                    seen['delivery'] = self.query('SELECT delivery_id FROM deliveries WHERE plan_id=?', (result['action_id'],))[0]
+                    seen['delivery'] = self.query('SELECT delivery_id FROM deliveries WHERE plan_id=%s', (result['action_id'],))[0]
                     ready.set()
                     await release.wait()
             finally:

@@ -12,7 +12,7 @@ class NativeBackgroundService:
         self.runtime.outbox.source_guard=self.plan_guard
 
     def plan_guard(self,c,*,plan,operation,source_proof=None,**kwargs):
-        proactive=c.execute('SELECT 1 FROM qq_official_proactive_observations WHERE plan_id=?',(plan['plan_id'],)).fetchone()
+        proactive=c.execute('SELECT 1 FROM qq_official_proactive_observations WHERE plan_id=%s',(plan['plan_id'],)).fetchone()
         if type(source_proof) is ProactiveCandidate or proactive:
             if self.proactive is None:raise MigrationDenied('proactive_disabled')
             return self.proactive.plan_guard(c,plan=plan,operation=operation,source_proof=source_proof,**kwargs)

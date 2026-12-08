@@ -35,7 +35,7 @@ class PlatformStorageAccountsTests(unittest.TestCase):
             self.store.ensure_account(account)
             with self.store.transaction() as cursor:
                 self.store._endpoint(cursor, endpoint, 100)
-                row = cursor.execute('SELECT platform FROM platform_accounts WHERE account_key=?', (account.key,)).fetchone()
+                row = cursor.execute('SELECT platform FROM platform_accounts WHERE account_key=%s', (account.key,)).fetchone()
                 self.assertEqual(row['platform'], account.platform)
             actor = (ActorKey(account, 'group_member', endpoint.native_conversation_id, 'TEST_USER')
                      if account.platform == 'qq-official' else ActorKey(account, 'user', '', 'TEST_USER'))
@@ -89,6 +89,6 @@ class PlatformStorageAccountsTests(unittest.TestCase):
     def test_registration_rejects_inconsistent_persisted_platform(self):
         account = self.accounts[1]
         with self.store.transaction() as cursor:
-            cursor.execute("INSERT INTO platform_accounts(account_key,platform,created_at,updated_at) VALUES (?,'qq-official',1,1)", (account.key,))
+            cursor.execute("INSERT INTO platform_accounts(account_key,platform,created_at,updated_at) VALUES (%s,'qq-official',1,1)", (account.key,))
         with self.assertRaisesRegex(IngressError, 'platform identity conflict'):
             self.store.ensure_account(account)

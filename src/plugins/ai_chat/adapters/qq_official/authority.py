@@ -46,7 +46,7 @@ class OwnerAuthority:
             return self.configured_owner(actor)
         row = cursor.execute("""SELECT l.configured_owner_actor_key FROM qq_official_owner_actor_links l
             JOIN platform_endpoints e ON e.endpoint_key=l.endpoint_key AND e.account_key=l.account_key
-            WHERE l.account_key=? AND l.endpoint_key=? AND l.actor_key=? AND l.state='active'
+            WHERE l.account_key=%s AND l.endpoint_key=%s AND l.actor_key=%s AND l.state='active'
               AND l.endpoint_generation=e.generation AND e.binding_state='active' AND e.membership_state='present'""",
             (self.account.key, endpoint.key, actor.key)).fetchone()
         if row and row['configured_owner_actor_key'] in self.owner_actor_keys:
@@ -55,8 +55,8 @@ class OwnerAuthority:
 
     def apply_trusted_config(self, cursor) -> None:
         cursor.execute("""UPDATE qq_official_owner_actor_links SET state='revoked',revision=revision+1,
-            updated_at=? WHERE account_key=? AND state='active' AND configured_owner_actor_key<>ALL(?)""",
+            updated_at=%s WHERE account_key=%s AND state='active' AND configured_owner_actor_key<>ALL(%s)""",
             (int(self.clock()), self.account.key, list(self.owner_actor_keys)))
         cursor.execute("""UPDATE platform_accounts SET owner_link_actor_key=NULL,
             owner_link_code_hmac=NULL,owner_link_expires_at=NULL,owner_link_epoch=NULL
-            WHERE account_key=?""", (self.account.key,))
+            WHERE account_key=%s""", (self.account.key,))

@@ -38,7 +38,7 @@ class VMReadTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
             self.app.message_ledger.record_message(endpoint.scope,native_message_id='TEST_MESSAGE',sender_native_user_id='TEST_ACTOR',
                 sender_display='TEST_DISPLAY',body=MessageBody((TextNode(0,text),)),occurred_at=self.now,
                 actor=actor,source_endpoint=endpoint)
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,programs_enabled) VALUES (?,TRUE,FALSE)',(self.endpoint.scope.key,))
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,programs_enabled) VALUES (%s,TRUE,FALSE)',(self.endpoint.scope.key,))
         response = await self.post('history',query='TEST_NEEDLE')
         self.assertEqual(response.status_code,200,response.text)
         self.assertIn('own',response.text); self.assertNotIn('hidden',response.text)
@@ -59,14 +59,14 @@ class VMReadTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         embedder = EmbeddingClient(base_url='https://embedding.example.invalid/v1',api_key='',model='TEST_EMBED',dimensions=1024,
             transport=httpx.MockTransport(provider))
         backend = PgVectorBackend(self.database.dsn,dimensions=1024,schema=self.database.schema)
-        revision = self.query(f'SELECT {REVISION} AS revision FROM messages_with_captions m WHERE canonical_message_id=?',
+        revision = self.query(f'SELECT {REVISION} AS revision FROM messages_with_captions m WHERE canonical_message_id=%s',
             (message.canonical_message_id,))[0]['revision']
         backend.upsert(SemanticDocument(self.endpoint.scope.key,'message','msg#'+str(message.canonical_message_id),message.prompt_text,
             {'source_revision':revision,'embedding_identity':embedding_identity(embedder)}),[1]+[0]*1023,model=embedder.model)
         self.app.settings = replace(self.app.settings,semantic_enabled=True)
         self.app.model_billing = ModelBilling(self.database)
         self.app.semantic_recall = SemanticRecallService(embedder,backend)
-        self.query('INSERT INTO conversation_settings(scope_key,stopped,programs_enabled) VALUES (?,TRUE,FALSE)',(self.endpoint.scope.key,))
+        self.query('INSERT INTO conversation_settings(scope_key,stopped,programs_enabled) VALUES (%s,TRUE,FALSE)',(self.endpoint.scope.key,))
         response = await self.post('history',query='怎么排版幻灯片')
         self.assertEqual(response.status_code,200,response.text); self.assertIn('SlidesForge',response.text)
         row = self.query('SELECT * FROM model_usage_calls')[0]
@@ -120,7 +120,7 @@ class VMReadTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(entered.wait(),5)
                 full = await self.post('web-fetch',url='https://example.test')
                 self.assertEqual((full.status_code,full.json()['error']),(429,'program_reads_busy'))
-                self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (?,TRUE,1)',(self.endpoint.scope.key,))
+                self.query('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)',(self.endpoint.scope.key,))
                 release.set()
                 replies = await asyncio.gather(*requests)
                 self.assertEqual([item.status_code for item in replies],[200]*4)

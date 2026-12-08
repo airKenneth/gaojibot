@@ -59,27 +59,27 @@ class ScheduleTests(unittest.TestCase):
             one = store.create(cursor, source, text='TEST meeting', at=datetime.fromtimestamp(f.now+60, ZONE).isoformat())
             two = store.create(cursor, source, kind='routine', text='TEST digest', cron='0 * * * *')
             self.assertFalse(store.cancel(cursor, f.endpoint.key, 'TEST_OTHER_ACTOR', one['id']))
-        f.query('INSERT INTO conversation_settings(scope_key,agent_timeout_hours) VALUES (?,3)',(f.endpoint.scope.key,))
+        f.query('INSERT INTO conversation_settings(scope_key,agent_timeout_hours) VALUES (%s,3)',(f.endpoint.scope.key,))
         for row in (one, two):
             f.now = row['next_at']
             service.schedules.fire(row['id'], row['next_at'])
             service.schedules.fire(row['id'], row['next_at'])
             if row['kind'] == 'reminder':
-                delivery = f.query('SELECT delivery_id FROM deliveries WHERE account_key=?', (f.account.key,))[0]
+                delivery = f.query('SELECT delivery_id FROM deliveries WHERE account_key=%s', (f.account.key,))[0]
                 prepared = runtime.outbox.prepare(f.token, delivery['delivery_id'], send_mode='proactive')
                 self.assertIsInstance(prepared, SendReservation)
                 self.assertIn('<qqbot-at-user id="TEST_MEMBER" />', prepared.payload()['markdown']['content'])
-        self.assertEqual(len(f.query('SELECT * FROM delivery_plans WHERE account_key=?', (f.account.key,))), 1)
+        self.assertEqual(len(f.query('SELECT * FROM delivery_plans WHERE account_key=%s', (f.account.key,))), 1)
         self.assertEqual(len(service.store.list(f.endpoint.key, f.actor.key)), 2)
         with f.tx() as cursor:
             self.assertEqual([row['id'] for row in store.list(cursor, f.endpoint.key, f.actor.key)], [two['id']])
         from src.plugins.ai_chat.application.conversation_control import change
         with f.tx() as cursor:
             change(cursor,f.endpoint,'stop',now=f.now,actor='TEST_ADMIN',authorized=True)
-        due = f.query('SELECT next_at FROM schedules WHERE id=?',(two['id'],))[0]['next_at']
+        due = f.query('SELECT next_at FROM schedules WHERE id=%s',(two['id'],))[0]['next_at']
         f.now = due
         service.schedules.fire(two['id'],due)
-        paused = f.query('SELECT * FROM schedules WHERE id=?',(two['id'],))[0]
+        paused = f.query('SELECT * FROM schedules WHERE id=%s',(two['id'],))[0]
         self.assertIsNone(paused['cancelled_at'])
         self.assertIn('不会补发',paused['last_error'])
         self.assertEqual(len(service.store.list(f.endpoint.key,f.actor.key)),2)
@@ -179,6 +179,6 @@ class ScheduledTurnTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(woken_calls), 1)
         self.assertEqual(woken_calls[0][0], f.endpoint)
         self.assertIn('用 history 总结昨晚群聊发群日报', woken_calls[0][1])
-        updated = f.query('SELECT next_at, last_error FROM schedules WHERE id=?', (daily['id'],))[0]
+        updated = f.query('SELECT next_at, last_error FROM schedules WHERE id=%s', (daily['id'],))[0]
         self.assertGreater(updated['next_at'], due)
         self.assertEqual(updated['last_error'], '')

@@ -41,7 +41,7 @@ def wake_available(cursor, endpoint, now):
         return False
     # The observation timestamp precedes its wake by at most 30 seconds.
     queued = cursor.execute("""SELECT count(*) FROM qq_official_proactive_observations
-        WHERE endpoint_key=? AND created_at>? AND state='queued'""", (endpoint.key, now-3630)).fetchone()[0]
+        WHERE endpoint_key=%s AND created_at>%s AND state='queued'""", (endpoint.key, now-3630)).fetchone()[0]
     return queued < limit
 
 
@@ -69,10 +69,10 @@ class ProactiveIngress:
 
     def _load(self,c,inbox_id,*,operation='execute'):
         assert_epoch(c,self.token)
-        inbox=c.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=? AND account_key=?',(inbox_id,self.token.account_key)).fetchone()
+        inbox=c.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=%s AND account_key=%s',(inbox_id,self.token.account_key)).fetchone()
         if inbox is None:raise MigrationDenied('proactive_source_unavailable')
         ep=EndpointKey.parse(inbox['endpoint_key'])
-        message=c.execute('SELECT m.*,co.scope_key FROM messages m JOIN conversations co USING(conversation_id) WHERE canonical_message_id=? AND m.canonical_message_id>=co.min_canonical_message_id',
+        message=c.execute('SELECT m.*,co.scope_key FROM messages m JOIN conversations co USING(conversation_id) WHERE canonical_message_id=%s AND m.canonical_message_id>=co.min_canonical_message_id',
             (inbox['canonical_message_id'],)).fetchone()
         if message is None:raise MigrationDenied('proactive_source_unavailable')
         from ...platform_delivery.conversation_control import permitted
@@ -86,7 +86,7 @@ class ProactiveIngress:
         actor=ActorKey.parse(message['sender_actor_key'])
         if getattr(self.admission,'require_inbox',None) is not None:
             self.admission.require_inbox(c,inbox_id,endpoint=ep,actor=actor,operation=operation)
-        physical=c.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=? FOR UPDATE',(ep.key,)).fetchone()
+        physical=c.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s FOR UPDATE',(ep.key,)).fetchone()
         if (ep.kind!='group' or not actor.matches_endpoint(ep) or actor.identity_kind=='bot' or inbox['status']!='processed'
                 or inbox['echo_state']!='not_echo' or inbox['trigger_requested'] or inbox['dispatch_job_id'] is not None
                 or inbox['turn_text_version']!=1 or not is_candidate_message(inbox['turn_text'])
@@ -97,7 +97,7 @@ class ProactiveIngress:
                 or physical['attention_suppressed_through']>=message['canonical_message_id']
                 or self.admission(c,ep,actor) is not True
                 or (peer_bots.is_bot_message(message) and peer_bots.exchange_exhausted(c,ep.key,inbox['received_at']))
-                or not c.execute('SELECT 1 FROM platform_gateway_receipts WHERE inbox_id=? AND account_key=?',(inbox_id,self.token.account_key)).fetchone()):
+                or not c.execute('SELECT 1 FROM platform_gateway_receipts WHERE inbox_id=%s AND account_key=%s',(inbox_id,self.token.account_key)).fetchone()):
             raise MigrationDenied('proactive_source_unavailable')
         return inbox,ep,actor,message,physical
 
@@ -119,14 +119,14 @@ class ProactiveIngress:
                     i.trigger_requested,m.sender_display,m.reply_to_native_message_id
                 FROM platform_inbound_events i JOIN messages m USING(canonical_message_id)
                 JOIN conversations c USING(conversation_id)
-                WHERE i.account_key=? AND i.endpoint_key=? AND i.status='processed'
-                    AND i.echo_state='not_echo' AND i.canonical_message_id>?
-                    AND i.canonical_message_id<=? AND i.canonical_message_id>=c.min_canonical_message_id
-                ORDER BY i.canonical_message_id DESC LIMIT ?''',
+                WHERE i.account_key=%s AND i.endpoint_key=%s AND i.status='processed'
+                    AND i.echo_state='not_echo' AND i.canonical_message_id>%s
+                    AND i.canonical_message_id<=%s AND i.canonical_message_id>=c.min_canonical_message_id
+                ORDER BY i.canonical_message_id DESC LIMIT %s''',
                 (self.token.account_key,physical['endpoint_key'],start,end,ATTENTION_BATCH)).fetchall()
             batch=tuple(reversed(rows))
             previous=c.execute('''SELECT created_at FROM qq_official_proactive_observations
-                WHERE endpoint_key=? ORDER BY created_at DESC LIMIT 1''',
+                WHERE endpoint_key=%s ORDER BY created_at DESC LIMIT 1''',
                 (physical['endpoint_key'],)).fetchone()
             advance_attention(c,physical['endpoint_key'],end,now,previous)
             if not batch or now>=batch[-1]['received_at']+30:return None
@@ -140,13 +140,13 @@ class ProactiveIngress:
                 return None  # Expected admission/config/route revocation; cursor commits.
             if not wake_available(c,ep,now):return None
             classified=c.execute('''SELECT count(*) FROM qq_official_proactive_observations
-                WHERE endpoint_key=? AND created_at>?''',(ep.key,now-3600)).fetchone()[0]
+                WHERE endpoint_key=%s AND created_at>%s''',(ep.key,now-3600)).fetchone()[0]
             if classified>=MAX_CLASSIFICATIONS_PER_HOUR:return None
             day,interest=self.sharing.reserve(c,inbox,ep,now) if self.sharing is not None else (None,None)
             inserted=c.execute('''INSERT INTO qq_official_proactive_observations
                 (inbox_id,account_key,endpoint_key,actor_key,canonical_message_id,source_native_message_id,source_received_at,
                  deadline_at,ingest_job_id,worker_owner,worker_generation,account_epoch,endpoint_generation,endpoint_route_epoch,state,created_at,proactive_generation,interest_day,interest_candidate_json)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'scoring',?,?,?,?) ON CONFLICT DO NOTHING''',
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'scoring',%s,%s,%s,%s) ON CONFLICT DO NOTHING''',
                 (inbox['inbox_id'],ep.account.key,ep.key,actor.key,inbox['canonical_message_id'],inbox['native_message_id'],inbox['received_at'],
                  inbox['received_at']+30,None,self.token.holder_id,self.token.epoch,self.token.epoch,
                  inbox['endpoint_generation'],inbox['route_epoch'],now,proactive_state(c,ep)[1],day,interest))
@@ -158,7 +158,7 @@ class ProactiveIngress:
     def _candidate(self,c,source):
         if type(source) is not ProactiveCandidate or source not in self._issued:raise MigrationDenied('unissued_proactive_source')
         loaded=self._load(c,source.inbox_id,operation='execute')
-        row=c.execute('SELECT * FROM qq_official_proactive_observations WHERE inbox_id=?',(source.inbox_id,)).fetchone()
+        row=c.execute('SELECT * FROM qq_official_proactive_observations WHERE inbox_id=%s',(source.inbox_id,)).fetchone()
         if (row is None or row['state']!='scoring' or row['worker_owner']!=self.token.holder_id
                 or row['worker_generation']!=self.token.epoch or row['account_epoch']!=self.token.epoch
                 or row['proactive_generation']!=proactive_state(c,loaded[1])[1]):
@@ -177,8 +177,8 @@ class ProactiveIngress:
             _,(inbox,ep,actor,message,_)=self._candidate(c,source)
             recent=c.execute('''SELECT m.body_json,m.sender_display,m.direction FROM messages m
                 JOIN conversations c USING(conversation_id)
-                WHERE m.source_endpoint_key=? AND m.canonical_message_id>=c.min_canonical_message_id
-                    AND m.canonical_message_id<? ORDER BY m.canonical_message_id DESC LIMIT ?''',
+                WHERE m.source_endpoint_key=%s AND m.canonical_message_id>=c.min_canonical_message_id
+                    AND m.canonical_message_id<%s ORDER BY m.canonical_message_id DESC LIMIT %s''',
                 (ep.key,source.first_canonical,ATTENTION_BATCH)).fetchall()
             text='\n'.join(f"[{r['sender_display'] or '群友'}]: {r['turn_text']}" for r in source.batch)
             return (text,
@@ -216,9 +216,9 @@ class ProactiveIngress:
             conv_gen = control_state(c, ep)['stop_generation']
             plan_id = None
             if enqueue is not None:
-                plan_id = c.execute('SELECT plan_id FROM deliveries WHERE delivery_id=?',
+                plan_id = c.execute('SELECT plan_id FROM deliveries WHERE delivery_id=%s',
                                     (enqueue(c),)).fetchone()['plan_id']
-            c.execute("UPDATE qq_official_proactive_observations SET state='queued',plan_id=?,decision_reason=? WHERE inbox_id=?",
+            c.execute("UPDATE qq_official_proactive_observations SET state='queued',plan_id=%s,decision_reason=%s WHERE inbox_id=%s",
                       (plan_id, decision.classification_reason, source.inbox_id))
             return inbox['inbox_id'], ep.key, conv_gen, message['canonical_message_id']
 
@@ -261,7 +261,7 @@ class ProactiveIngress:
     def _discard(self,source,decision):
         with self.tx() as c:
             assert_epoch(c,self.token)
-            c.execute("UPDATE qq_official_proactive_observations SET state='discarded',decision_reason=? WHERE inbox_id=? AND account_epoch=? AND state='scoring'",
+            c.execute("UPDATE qq_official_proactive_observations SET state='discarded',decision_reason=%s WHERE inbox_id=%s AND account_epoch=%s AND state='scoring'",
                 (decision.classification_reason if decision is not None else None,source.inbox_id,self.token.epoch))
 
     async def glance(self):
@@ -306,7 +306,7 @@ class ProactiveIngress:
         if operation=='enqueue':
             row,(inbox,ep,actor,message,_)=self._candidate(c,source_proof)
         else:
-            row=c.execute('SELECT * FROM qq_official_proactive_observations WHERE plan_id=?',(plan['plan_id'],)).fetchone()
+            row=c.execute('SELECT * FROM qq_official_proactive_observations WHERE plan_id=%s',(plan['plan_id'],)).fetchone()
             if row is None or row['state']!='queued':raise MigrationDenied('proactive_plan_source_missing')
             inbox,ep,actor,message,_=self._load(c,row['inbox_id'],operation='send')
         if (row['proactive_generation']!=proactive_state(c,ep)[1]

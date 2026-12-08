@@ -54,7 +54,7 @@ class AdminControlStore:
         connection = self._database.store_connection()
         try:
             row = connection.execute(
-                "SELECT version FROM admin_resource_versions WHERE resource_key = ?",
+                "SELECT version FROM admin_resource_versions WHERE resource_key = %s",
                 (key,),
             ).fetchone()
         finally:
@@ -115,7 +115,7 @@ class AdminControlStore:
                 SELECT audit_id, resource_key, resource_version, actor, action,
                        target, status, before_json, after_json, error, created_at
                 FROM admin_audit_log WHERE security_audit_id IS NULL
-                ORDER BY audit_id DESC LIMIT ?
+                ORDER BY audit_id DESC LIMIT %s
                 """,
                 (bounded,),
             ).fetchall()
@@ -151,17 +151,17 @@ class AdminControlStore:
             raise ValueError("Persistent mutation requires an expected resource version")
         key, now = _normalized_resource_key(resource_key), int(time.time())
         cursor.execute("""INSERT INTO admin_resource_versions(resource_key,version,updated_at)
-            VALUES (?,0,?) ON CONFLICT(resource_key) DO NOTHING""", (key, now))
-        current = cursor.execute("SELECT version FROM admin_resource_versions WHERE resource_key=? FOR UPDATE",
+            VALUES (%s,0,%s) ON CONFLICT(resource_key) DO NOTHING""", (key, now))
+        current = cursor.execute("SELECT version FROM admin_resource_versions WHERE resource_key=%s FOR UPDATE",
                                  (key,)).fetchone()[0]
         if current != expected_version:
             raise AdminVersionConflict(key, expected_version, current)
         before, value = operation()
         version = current + 1
-        cursor.execute("UPDATE admin_resource_versions SET version=?,updated_at=? WHERE resource_key=?",
+        cursor.execute("UPDATE admin_resource_versions SET version=%s,updated_at=%s WHERE resource_key=%s",
                        (version, now, key))
         cursor.execute("""INSERT INTO admin_audit_log(resource_key,resource_version,actor,action,target,
-            status,before_json,after_json,error,created_at) VALUES (?,?,?,?,?,'succeeded',?,?,'',?)""",
+            status,before_json,after_json,error,created_at) VALUES (%s,%s,%s,%s,%s,'succeeded',%s,%s,'',%s)""",
             (key, version, _safe_text(actor, 160), _safe_text(action, 120), _safe_text(target, 300),
              _encode_json(before), _encode_json(value), now))
         return MutationResult(value, key, version)
@@ -200,7 +200,7 @@ class AdminControlStore:
                     """
                     INSERT INTO admin_tool_overrides (
                         tool_name, enabled, resource_version, updated_by, updated_at
-                    ) VALUES (?, ?, ?, ?, ?)
+                    ) VALUES (%s, %s, %s, %s, %s)
                     ON CONFLICT(tool_name) DO UPDATE SET
                         enabled = EXCLUDED.enabled,
                         resource_version = EXCLUDED.resource_version,
@@ -247,10 +247,10 @@ class AdminControlStore:
             cursor = connection.cursor()
             if status == "succeeded":
                 cursor.execute("""INSERT INTO admin_resource_versions(resource_key,version,updated_at)
-                    VALUES (?,?,?) ON CONFLICT(resource_key) DO UPDATE SET
+                    VALUES (%s,%s,%s) ON CONFLICT(resource_key) DO UPDATE SET
                     version=excluded.version, updated_at=excluded.updated_at""", (resource_key, resource_version, now))
             cursor.execute("""INSERT INTO admin_audit_log(resource_key,resource_version,actor,action,target,
-                status,before_json,after_json,error,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                status,before_json,after_json,error,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (resource_key, resource_version, actor, action, target, status, _encode_json(before),
                  _encode_json(after), _safe_text(error, 1000), now))
             connection.commit()

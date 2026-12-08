@@ -11,7 +11,7 @@ def wake_source(service, endpoint, text):
     runtime = service.runtime
     with runtime.store.transaction() as cursor:
         assert_epoch(cursor, service.token)
-        route = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=?',
+        route = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s',
                                (endpoint.key,)).fetchone()
         if route is None or endpoint.account.key != service.token.account_key:
             raise PermissionError('唤醒目标会话不可用。')

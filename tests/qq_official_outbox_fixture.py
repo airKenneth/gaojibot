@@ -47,12 +47,12 @@ class OutboxFixture(unittest.TestCase):
         with self.tx() as cursor:
             cursor.execute("""INSERT INTO platform_accounts
                 (account_key,platform,enabled,gateway_state,created_at,updated_at)
-                VALUES (?,?,TRUE,'idle',?,?) ON CONFLICT DO NOTHING""",
+                VALUES (%s,%s,TRUE,'idle',%s,%s) ON CONFLICT DO NOTHING""",
                 (endpoint.account.key, endpoint.account.platform, self.now, self.now))
             cursor.execute("""INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,
                  binding_state,membership_state,proactive_state,created_at,updated_at)
-                VALUES (?,?,?,?,?,'active','present','denied',?,?)""",
+                VALUES (%s,%s,%s,%s,%s,'active','present','denied',%s,%s)""",
                 (endpoint.key, endpoint.account.key, endpoint.kind, endpoint.native_conversation_id,
                  endpoint.scope.key, self.now, self.now))
 

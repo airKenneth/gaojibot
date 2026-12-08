@@ -278,18 +278,18 @@ class MediaLibrary:
                     SELECT job_id
                     FROM media_jobs
                     WHERE ((
-                        status = 'pending' AND next_attempt_at <= ?
+                        status = 'pending' AND next_attempt_at <= %s
                     ) OR (
                         status = 'running' AND lease_until IS NOT NULL
-                        AND lease_until <= ?
-                    )) AND (job_type <> 'official_caption' OR ?)
+                        AND lease_until <= %s
+                    )) AND (job_type <> 'official_caption' OR %s)
                     ORDER BY next_attempt_at, job_id
                     FOR UPDATE SKIP LOCKED
-                    LIMIT ?
+                    LIMIT %s
                 )
                 UPDATE media_jobs AS jobs
                 SET status = 'running', attempts = jobs.attempts + 1,
-                    lease_until = ?, worker_id = ?, updated_at = ?
+                    lease_until = %s, worker_id = %s, updated_at = %s
                 FROM due
                 WHERE jobs.job_id = due.job_id
                 RETURNING jobs.job_id, jobs.job_type, jobs.message_media_id,
@@ -333,7 +333,7 @@ class MediaLibrary:
             cursor.execute(
                 """
                 SELECT source_url, media_kind
-                FROM message_media WHERE message_media_id = ?
+                FROM message_media WHERE message_media_id = %s
                 """,
                 (job.message_media_id,),
             )
@@ -346,7 +346,7 @@ class MediaLibrary:
             cursor.execute(
                 """
                 SELECT storage_path, mime_type, sha256
-                FROM media_blobs WHERE media_id = ?
+                FROM media_blobs WHERE media_id = %s
                 """,
                 (job.media_id,),
             )
@@ -385,7 +385,7 @@ class MediaLibrary:
                 INSERT INTO media_blobs (
                     sha256, mime_type, byte_size, storage_path, status,
                     first_seen_at, last_seen_at, times_seen, last_accessed_at
-                ) VALUES (?, ?, ?, ?, 'ready', ?, ?, 1, ?)
+                ) VALUES (%s, %s, %s, %s, 'ready', %s, %s, 1, %s)
                 ON CONFLICT(sha256) DO UPDATE SET
                     mime_type = EXCLUDED.mime_type,
                     byte_size = EXCLUDED.byte_size,
@@ -406,13 +406,13 @@ class MediaLibrary:
             cursor.execute(
                 """
                 UPDATE message_media
-                SET media_id = ?, fetch_status = 'ready', updated_at = ?
-                WHERE message_media_id = ?
+                SET media_id = %s, fetch_status = 'ready', updated_at = %s
+                WHERE message_media_id = %s
                 """,
                 (media_id, now, job.message_media_id),
             )
             cursor.execute(
-                "SELECT 1 FROM media_analysis WHERE media_id = ?",
+                "SELECT 1 FROM media_analysis WHERE media_id = %s",
                 (media_id,),
             )
             if cursor.fetchone() is None:
@@ -421,7 +421,7 @@ class MediaLibrary:
                     INSERT INTO media_jobs (
                         job_type, media_id, status, attempts,
                         next_attempt_at, created_at, updated_at
-                    ) VALUES ('caption', ?, 'pending', 0, ?, ?, ?)
+                    ) VALUES ('caption', %s, 'pending', 0, %s, %s, %s)
                     ON CONFLICT DO NOTHING
                     """,
                     (media_id, now, now, now),
@@ -514,7 +514,7 @@ class MediaLibrary:
                 emotions_json, usage_json,
                 is_sticker, contains_person, contains_private_info,
                 safety, raw_response_json, content_hash, analyzed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(media_id) DO UPDATE SET
                 vision_profile = EXCLUDED.vision_profile,
                 vision_model = EXCLUDED.vision_model,
@@ -559,14 +559,14 @@ class MediaLibrary:
                 INSERT INTO sticker_library (
                     media_id, enabled, banned, times_sent,
                     created_at, updated_at
-                ) VALUES (?, 1, 0, 0, ?, ?)
+                ) VALUES (%s, 1, 0, 0, %s, %s)
                 ON CONFLICT(media_id) DO UPDATE SET updated_at = EXCLUDED.updated_at
                 """,
                 (media_id, now, now),
             )
         else:
             cursor.execute(
-                "UPDATE sticker_library SET enabled = 0, updated_at = ? WHERE media_id = ?",
+                "UPDATE sticker_library SET enabled = 0, updated_at = %s WHERE media_id = %s",
                 (now, media_id),
             )
         if self.semantic_recall is not None:
@@ -575,7 +575,7 @@ class MediaLibrary:
                 INSERT INTO media_jobs (
                     job_type, media_id, status, attempts,
                     next_attempt_at, created_at, updated_at
-                ) VALUES ('embedding', ?, 'pending', 0, ?, ?, ?)
+                ) VALUES ('embedding', %s, 'pending', 0, %s, %s, %s)
                 ON CONFLICT DO NOTHING
                 """,
                 (media_id, now, now, now),
@@ -613,12 +613,12 @@ class MediaLibrary:
                     job_type, media_id, status, attempts,
                     next_attempt_at, created_at, updated_at
                 )
-                SELECT 'embedding', stickers.media_id, 'pending', 0, ?, ?, ?
+                SELECT 'embedding', stickers.media_id, 'pending', 0, %s, %s, %s
                 FROM sticker_library AS stickers
                 WHERE stickers.enabled = 1 AND stickers.banned = 0
                   AND NOT EXISTS (
                       SELECT 1 FROM semantic_documents AS document
-                      WHERE document.scope_key = ?
+                      WHERE document.scope_key = %s
                         AND document.source_type = 'media'
                         AND document.source_handle = 'media#' || stickers.media_id::text
                   )
@@ -656,10 +656,10 @@ class MediaLibrary:
         term_parameters: list[object] = []
         for term in terms:
             term_groups.append(
-                "(analysis.summary ILIKE ? OR analysis.description ILIKE ? "
-                "OR analysis.extracted_text ILIKE ? "
-                "OR analysis.subjects_json ILIKE ? OR analysis.actions_json ILIKE ? "
-                "OR analysis.emotions_json ILIKE ? OR analysis.usage_json ILIKE ?)"
+                "(analysis.summary ILIKE %s OR analysis.description ILIKE %s "
+                "OR analysis.extracted_text ILIKE %s "
+                "OR analysis.subjects_json ILIKE %s OR analysis.actions_json ILIKE %s "
+                "OR analysis.emotions_json ILIKE %s OR analysis.usage_json ILIKE %s)"
             )
             wildcard = f"%{term}%"
             term_parameters.extend([wildcard] * 7)
@@ -688,7 +688,7 @@ class MediaLibrary:
                 ORDER BY stickers.times_sent ASC,
                          stickers.last_sent_at ASC NULLS FIRST,
                          blob.last_seen_at DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (*term_parameters, candidate_limit),
             ).fetchall()
@@ -787,7 +787,7 @@ class MediaLibrary:
                 FROM media_blobs AS blob
                 JOIN media_analysis AS analysis ON analysis.media_id = blob.media_id
                 JOIN sticker_library AS stickers ON stickers.media_id = blob.media_id
-                WHERE blob.media_id = ?
+                WHERE blob.media_id = %s
                   AND analysis.is_sticker = 1
                   AND stickers.enabled = 1 AND stickers.banned = 0
                 """,
@@ -807,8 +807,8 @@ class MediaLibrary:
             rows = connection.execute(
                 """
                 SELECT body_json, created_at FROM deliveries
-                WHERE source_scope_key = ? AND created_at >= ? AND purpose = 'requested_artifact'
-                  AND body_json LIKE ?
+                WHERE source_scope_key = %s AND created_at >= %s AND purpose = 'requested_artifact'
+                  AND body_json LIKE %s
                 """,
                 (scope_key, int(since), '%"sha256"%'),
             ).fetchall()
@@ -824,7 +824,7 @@ class MediaLibrary:
                         sent[sha] = max(sent.get(sha, 0), int(row["created_at"]))
             if not sent:
                 return {}
-            marks = ",".join("?" for _ in sent)
+            marks = ",".join("%s" for _ in sent)
             found = connection.execute(
                 f"""SELECT blob.media_id, blob.sha256 FROM media_blobs AS blob
                 JOIN sticker_library AS stickers ON stickers.media_id = blob.media_id
@@ -842,8 +842,8 @@ class MediaLibrary:
             connection.execute(
                 """
                 UPDATE sticker_library
-                SET times_sent = times_sent + 1, last_sent_at = ?, updated_at = ?
-                WHERE media_id = ? AND enabled = 1 AND banned = 0
+                SET times_sent = times_sent + 1, last_sent_at = %s, updated_at = %s
+                WHERE media_id = %s AND enabled = 1 AND banned = 0
                 """,
                 (now, now, int(media_id)),
             )
@@ -871,7 +871,7 @@ class MediaLibrary:
                 """
                 SELECT media_id, is_sticker, contains_person,
                        contains_private_info, safety
-                FROM media_analysis WHERE media_id = ?
+                FROM media_analysis WHERE media_id = %s
                 """,
                 (int(media_id),),
             ).fetchone()
@@ -879,7 +879,7 @@ class MediaLibrary:
                 raise MediaLibraryError("media item was not found")
             safety = safety_by_state[normalized]
             cursor.execute(
-                "UPDATE media_analysis SET safety = ?, analyzed_at = ? WHERE media_id = ?",
+                "UPDATE media_analysis SET safety = %s, analyzed_at = %s WHERE media_id = %s",
                 (safety, now, int(media_id)),
             )
             sendable = bool(row["is_sticker"]) and not bool(
@@ -891,7 +891,7 @@ class MediaLibrary:
                 """
                 INSERT INTO sticker_library (
                     media_id, enabled, banned, times_sent, created_at, updated_at
-                ) VALUES (?, ?, ?, 0, ?, ?)
+                ) VALUES (%s, %s, %s, 0, %s, %s)
                 ON CONFLICT(media_id) DO UPDATE SET
                     enabled = EXCLUDED.enabled,
                     banned = EXCLUDED.banned,
@@ -947,7 +947,7 @@ class MediaLibrary:
                 JOIN media_analysis AS analysis ON analysis.media_id = blob.media_id
                 JOIN sticker_library AS stickers ON stickers.media_id = blob.media_id
                 ORDER BY blob.last_seen_at DESC, blob.media_id DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (min(max(int(limit), 1), 500),),
             ).fetchall()
@@ -978,8 +978,8 @@ class MediaLibrary:
                 """
                 UPDATE media_jobs
                 SET status = 'succeeded', lease_until = NULL, worker_id = '',
-                    last_error = '', updated_at = ?, finished_at = ?
-                WHERE job_id = ?
+                    last_error = '', updated_at = %s, finished_at = %s
+                WHERE job_id = %s
                 """,
                 (now, now, int(job_id)),
             )
@@ -995,10 +995,10 @@ class MediaLibrary:
             connection.execute(
                 """
                 UPDATE media_jobs
-                SET status = ?, next_attempt_at = ?, lease_until = NULL,
-                    worker_id = '', last_error = ?, updated_at = ?,
-                    finished_at = ?
-                WHERE job_id = ?
+                SET status = %s, next_attempt_at = %s, lease_until = NULL,
+                    worker_id = '', last_error = %s, updated_at = %s,
+                    finished_at = %s
+                WHERE job_id = %s
                 """,
                 (
                     "failed" if final else "pending",
@@ -1013,8 +1013,8 @@ class MediaLibrary:
                 connection.execute(
                     """
                     UPDATE message_media
-                    SET fetch_status = 'failed', updated_at = ?
-                    WHERE message_media_id = ?
+                    SET fetch_status = 'failed', updated_at = %s
+                    WHERE message_media_id = %s
                     """,
                     (now, job.message_media_id),
                 )
@@ -1347,8 +1347,8 @@ class MediaLibrary:
             connection.execute(
                 """
                 UPDATE media_blobs
-                SET last_accessed_at = ?, local_deleted_at = NULL
-                WHERE media_id = ?
+                SET last_accessed_at = %s, local_deleted_at = NULL
+                WHERE media_id = %s
                 """,
                 (int(time.time()), int(media_id)),
             )

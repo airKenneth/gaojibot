@@ -28,7 +28,7 @@ class StatusFixture(unittest.IsolatedAsyncioTestCase):
         if usage is not None:store.finish(call,usage)
 
     def build(self,text='/status',*,enabled=True):
-        self.f.query('UPDATE platform_inbound_events SET turn_text=?,turn_text_version=1 WHERE inbox_id=?',(text,self.f.inbox))
+        self.f.query('UPDATE platform_inbound_events SET turn_text=%s,turn_text_version=1 WHERE inbox_id=%s',(text,self.f.inbox))
         app = SimpleNamespace(settings=SimpleNamespace(sandbox_operations_owners=()), running_tasks=self.tasks,model_preferences=object(),reasoning_preferences=object(),usage_store=None,
             model_billing=ModelBilling(self.f.database) if enabled else None)
         runtime = SimpleNamespace(services=AccountServices(),store=SimpleNamespace(admitted=self.f.admission,clock=lambda:self.f.now,
@@ -54,10 +54,10 @@ class StatusFixture(unittest.IsolatedAsyncioTestCase):
         other = EndpointKey(self.f.account,kind,'TEST_OTHER_COST')
         with self.f.tx() as cursor:
             cursor.execute('''INSERT INTO platform_endpoints(endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,
-                binding_state,membership_state,created_at,updated_at) VALUES (?,?,?,?,?,'revoked','absent',1,1)''',
+                binding_state,membership_state,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,'revoked','absent',1,1)''',
                 (other.key,self.f.account.key,kind,other.native_conversation_id,other.scope.key))
             # A history alias must not import another endpoint's usage.
-            cursor.execute('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',
+            cursor.execute('UPDATE platform_endpoints SET canonical_scope_key=%s WHERE endpoint_key=%s',
                 (other.scope.key,self.f.endpoint.key))
         self.bill(endpoint=other,usage=TokenUsage(12345678,0,0,0))
 
@@ -81,7 +81,7 @@ class NativeStatusTests(StatusFixture):
         for _ in range(200):self.bill(priced=False)
         self.bill(usage=None)
         self.f.query('''INSERT INTO conversation_settings(scope_key,stopped,stop_generation,command_generation)
-            VALUES (?,TRUE,4,7)''',(self.f.endpoint.scope.key,))
+            VALUES (%s,TRUE,4,7)''',(self.f.endpoint.scope.key,))
         _,text = await self.run_status()
         self.assertIn('已停止',text); self.assertNotIn('$0',text)
         self.assertNotIn('费用不完整',text)
@@ -92,7 +92,7 @@ class NativeStatusTests(StatusFixture):
         self.bill(); self.bill(priced=False); self.bill(usage=None)
         with self.f.tx() as cursor:
             change(cursor,self.f.endpoint,'daily_budget_usd','0.001',actor='TEST_ADMIN',now=self.f.now)
-            cursor.execute("UPDATE conversation_budget_days SET notice_state='sending' WHERE scope_key=?",(self.f.endpoint.scope.key,))
+            cursor.execute("UPDATE conversation_budget_days SET notice_state='sending' WHERE scope_key=%s",(self.f.endpoint.scope.key,))
         before = self.f.query('SELECT * FROM conversation_settings')
         receipts = self.f.query('SELECT * FROM model_usage_calls ORDER BY call_id')
         _,text = await self.run_status()
@@ -128,7 +128,7 @@ class NativeStatusTests(StatusFixture):
         # read executes. The lifecycle must check again, not trust admission.
         async def calls(function,*args,**kwargs):
             if function.__name__=='read':
-                self.f.query('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.f.endpoint.key,))
+                self.f.query('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=%s',(self.f.endpoint.key,))
             return await self.calls(function,*args,**kwargs)
         self.native_runtime._calls = calls
         with patch('src.plugins.ai_chat.adapters.qq_official.status_commands.windows') as read:

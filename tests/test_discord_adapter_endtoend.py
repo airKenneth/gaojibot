@@ -140,7 +140,7 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
             fake.responses[('GET', '/channels/TEST_CHANNEL/messages')].append((200, page, {}))
             with patch('src.plugins.ai_chat.adapters.discord.runtime.READ_BACK_PAGES', 1):
                 await self.open(fake)
-                await self.wait_for(lambda: len(self.rows('SELECT * FROM messages WHERE native_message_id LIKE ?', ('2%',))) == 100)
+                await self.wait_for(lambda: len(self.rows('SELECT * FROM messages WHERE native_message_id LIKE %s', ('2%',))) == 100)
                 warning = ('Discord read-back left the rest of channel %s after %d messages', 'TEST_CHANNEL', 100)
                 await self.wait_for(lambda: warning in [c.args for c in self.logger.warning.call_args_list])
 
@@ -190,12 +190,12 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
         async with FakeDiscord() as fake:
             runtime = await self.open(fake)
             await fake.emit('MESSAGE_CREATE', message(id='TEST_STALE_SOURCE'))
-            await self.wait_for(lambda: bool(self.rows('SELECT * FROM platform_inbound_events WHERE native_message_id=?', ('TEST_STALE_SOURCE',))))
+            await self.wait_for(lambda: bool(self.rows('SELECT * FROM platform_inbound_events WHERE native_message_id=%s', ('TEST_STALE_SOURCE',))))
             endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GUILD/TEST_CHANNEL')
             actor = ActorKey(runtime.loaded.account, 'user', '', USER['id'])
             self.assertTrue(runtime.store.identity.admitted(endpoint, actor))
             runtime.store.identity.members.clear()
-            inbox_id = self.rows('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=?', ('TEST_STALE_SOURCE',))[0]['inbox_id']
+            inbox_id = self.rows('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s', ('TEST_STALE_SOURCE',))[0]['inbox_id']
             with patch('src.plugins.ai_chat.agent_loop._create_completion') as completion:
                 with self.assertRaisesRegex(ExecutionError, 'turn_source_unavailable'):
                     await runtime._turn(SimpleNamespace(payload={'inbox_id': inbox_id}))
@@ -257,7 +257,7 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 await runtime.stop()
                 kind = account_job_kind('turn', runtime.loaded.account.key)
                 await self.wait_for(lambda: any(row['status'] == 'pending' and row['attempts'] == 0
-                    for row in self.rows('SELECT status,attempts FROM durable_jobs WHERE kind=?', (kind,))))
+                    for row in self.rows('SELECT status,attempts FROM durable_jobs WHERE kind=%s', (kind,))))
                 self.assertIn(kind, self.app.job_worker.registered_kinds)
                 self.assertFalse(runtime._turn_tasks)
 

@@ -638,8 +638,7 @@ def _make_row(cursor: psycopg.Cursor[Any], values: Sequence[Any]) -> StoreRow:
 
 
 def _translate_sql(query: str) -> tuple[str, str | None]:
-    translated = _convert_qmark_placeholders(query)
-    translated = translated.strip().rstrip(";")
+    translated = query.strip().rstrip(";")
 
     identity_column: str | None = None
     insert = re.match(
@@ -651,28 +650,3 @@ def _translate_sql(query: str) -> tuple[str, str | None]:
         if identity_column is not None:
             translated += f' RETURNING "{identity_column}"'
     return translated, identity_column
-
-
-def _convert_qmark_placeholders(query: str) -> str:
-    output: list[str] = []
-    quote: str | None = None
-    index = 0
-    while index < len(query):
-        character = query[index]
-        if quote is not None:
-            output.append(character)
-            if character == quote:
-                if index + 1 < len(query) and query[index + 1] == quote:
-                    output.append(query[index + 1])
-                    index += 1
-                else:
-                    quote = None
-        elif character in {"'", '"'}:
-            quote = character
-            output.append(character)
-        elif character == "?":
-            output.append("%s")
-        else:
-            output.append(character)
-        index += 1
-    return "".join(output)

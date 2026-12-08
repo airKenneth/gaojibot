@@ -85,7 +85,7 @@ class UsageStore:
                     raise ValueError('invalid_background_job_id')
                 fields['background_job_id'] = background_job_id
             cursor.execute('INSERT INTO usage_events ('+','.join(fields)+') VALUES ('+
-                ','.join('?' for _ in fields)+')',tuple(fields.values()))
+                ','.join('%s' for _ in fields)+')',tuple(fields.values()))
             return int(cursor.lastrowid)
 
     def status(
@@ -102,12 +102,12 @@ class UsageStore:
                        COALESCE(SUM(input_tokens), 0) AS input_tokens,
                        COALESCE(SUM(output_tokens), 0) AS output_tokens
                 FROM usage_events
-                WHERE scope_key = ? AND occurred_at >= ? AND occurred_at < ?
+                WHERE scope_key = %s AND occurred_at >= %s AND occurred_at < %s
                 """,
                 (scope_key, start, end),
             ).fetchone()
             override = self._connection.execute(
-                "SELECT * FROM quota_overrides WHERE scope_key = ?",
+                "SELECT * FROM quota_overrides WHERE scope_key = %s",
                 (scope_key,),
             ).fetchone()
         return QuotaStatus(
@@ -146,7 +146,7 @@ class UsageStore:
                 """
                 INSERT INTO quota_overrides (
                     scope_key, call_limit, input_limit, output_limit, updated_at
-                ) VALUES (?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT(scope_key) DO UPDATE SET
                     call_limit = excluded.call_limit,
                     input_limit = excluded.input_limit,
@@ -171,7 +171,7 @@ class UsageStore:
                 SELECT scope_key, source, occurred_at,
                        input_tokens, output_tokens, cached_tokens
                 FROM usage_events
-                WHERE occurred_at >= ?
+                WHERE occurred_at >= %s
                 ORDER BY occurred_at DESC
                 """,
                 (cutoff,),

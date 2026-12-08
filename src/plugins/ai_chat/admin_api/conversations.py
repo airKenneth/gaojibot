@@ -28,7 +28,7 @@ def create_router(context):
             scopes = tuple(EndpointKey.parse(row['endpoint_key']).scope.key for row in endpoints)
             settings = {row['scope_key']:row for row in connection.execute(
                 'SELECT scope_key,stopped,stop_generation,proactive_enabled,proactive_generation FROM conversation_settings WHERE scope_key IN ('+
-                ','.join('?' for _ in scopes)+')',scopes).fetchall()} if scopes else {}
+                ','.join('%s' for _ in scopes)+')',scopes).fetchall()} if scopes else {}
             items = [dict(row,**{key:settings.get(EndpointKey.parse(row['endpoint_key']).scope.key,{}).get(key,default)
                 for key,default in (('stopped',False),('stop_generation',0),('proactive_enabled',True),('proactive_generation',0))}) for row in endpoints]
             version = connection.execute("SELECT version FROM admin_resource_versions WHERE resource_key='conversations'").fetchone()
@@ -53,7 +53,7 @@ def create_router(context):
         connection = services.database.store_connection()
         cursor = connection.cursor()
         try:
-            cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
+            cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=%s FOR UPDATE',(endpoint.account.key,))
             def operation():
                 return state(cursor,endpoint),change(cursor,endpoint,selection.action,now=int(time.time()),
                     actor=mutation_info.actor,authorized=True)

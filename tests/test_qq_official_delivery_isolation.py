@@ -43,7 +43,7 @@ class _DatabaseTests(unittest.TestCase):
     @staticmethod
     def insert(cursor, table, values, returning=None):
         assert table in {"platform_accounts", "platform_endpoints", "delivery_plans", "deliveries", "delivery_attempts"}
-        statement = f"INSERT INTO {table} ({','.join(values)}) VALUES ({','.join('?' for _ in values)})"
+        statement = f"INSERT INTO {table} ({','.join(values)}) VALUES ({','.join('%s' for _ in values)})"
         if returning is not None:
             statement += f" RETURNING {returning}"
         cursor.execute(statement, tuple(values.values()))
@@ -70,11 +70,11 @@ class OfficialDeliveryIsolationTests(_DatabaseTests):
         plan_id = uuid.uuid4().hex
         with self.tx() as cursor:
             cursor.execute("""INSERT INTO platform_accounts
-                (account_key,platform,enabled,gateway_state,created_at,updated_at) VALUES (?,?,TRUE,'idle',?,?)
+                (account_key,platform,enabled,gateway_state,created_at,updated_at) VALUES (%s,%s,TRUE,'idle',%s,%s)
                 ON CONFLICT(account_key) DO NOTHING""", (endpoint.account.key, endpoint.account.platform, self.now - 1000, self.now - 1000))
             cursor.execute("""INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,created_at,updated_at)
-                VALUES (?,?,?,?,?,'active','present',?,?) ON CONFLICT(endpoint_key) DO NOTHING""",
+                VALUES (%s,%s,%s,%s,%s,'active','present',%s,%s) ON CONFLICT(endpoint_key) DO NOTHING""",
                 (endpoint.key, endpoint.account.key, endpoint.kind, endpoint.native_conversation_id, endpoint.scope.key,
                  self.now - 1000, self.now - 1000))
             self.insert(cursor, "delivery_plans", dict(
@@ -109,17 +109,17 @@ class OfficialDeliveryIsolationTests(_DatabaseTests):
                     send_by_at=self.now + 900, dispatched_at=self.now - 800,
                     acceptance="confirmed_yes" if status in {"accepted", "committed"} else "unknown",
                 ), "attempt_id")
-                cursor.execute("""UPDATE deliveries SET status=?,attempts=1,current_attempt_id=?,claim_epoch=1,
-                    lease_until=?,native_message_id=? WHERE delivery_id=?""",
+                cursor.execute("""UPDATE deliveries SET status=%s,attempts=1,current_attempt_id=%s,claim_epoch=1,
+                    lease_until=%s,native_message_id=%s WHERE delivery_id=%s""",
                     (status, attempt_id, self.now - 1, "TEST_NATIVE_SENTINEL" if status in {"accepted", "committed"} else "", delivery_id))
             elif status != "pending":
-                cursor.execute("UPDATE deliveries SET status=? WHERE delivery_id=?", (status, delivery_id))
+                cursor.execute("UPDATE deliveries SET status=%s WHERE delivery_id=%s", (status, delivery_id))
         return self.store.get(delivery_id)
 
     def snapshot(self, delivery_id):
         return (
-            self.query("SELECT * FROM deliveries WHERE delivery_id=?", (delivery_id,)),
-            self.query("SELECT * FROM delivery_attempts WHERE delivery_id=? ORDER BY attempt", (delivery_id,)),
+            self.query("SELECT * FROM deliveries WHERE delivery_id=%s", (delivery_id,)),
+            self.query("SELECT * FROM delivery_attempts WHERE delivery_id=%s ORDER BY attempt", (delivery_id,)),
         )
 
     def test_generic_enqueue_rejects_official_target_before_writing(self):
@@ -258,7 +258,7 @@ class OfficialDeliveryIsolationTests(_DatabaseTests):
         with self.assertRaisesRegex(RuntimeError, "rollback"), self.store.transaction() as cursor:
             claimed = self.store.begin_direct_attempt(legacy.delivery_id, now=self.now, transaction_cursor=cursor)
             self.assertEqual(claimed.status, "sending")
-            self.assertEqual(cursor.execute("SELECT COUNT(*) FROM delivery_attempts WHERE delivery_id=?", (legacy.delivery_id,)).fetchone()[0], 1)
+            self.assertEqual(cursor.execute("SELECT COUNT(*) FROM delivery_attempts WHERE delivery_id=%s", (legacy.delivery_id,)).fetchone()[0], 1)
             raise RuntimeError("rollback")
         self.assertEqual(self.store.get(legacy.delivery_id).status, "pending")
         self.assertEqual(self.query("SELECT * FROM delivery_attempts"), [])
@@ -313,9 +313,9 @@ class StrictTurnSendAssociationTests(_DatabaseTests):
     def test_conflicting_external_link_rolls_back_other_work_in_same_transaction(self):
         self.journal.link_send(self.turn.turn_id, 42, strict_association=True)
         with self.assertRaisesRegex(ValueError, "different association"), self.tx() as cursor:
-            cursor.execute("UPDATE agent_turns SET objective='changed' WHERE turn_id=?", (self.other.turn_id,))
+            cursor.execute("UPDATE agent_turns SET objective='changed' WHERE turn_id=%s", (self.other.turn_id,))
             self.journal.link_send(self.other.turn_id, 42, transaction_cursor=cursor, strict_association=True)
-        self.assertEqual(self.query("SELECT objective FROM agent_turns WHERE turn_id=?", (self.other.turn_id,))[0]["objective"], "synthetic")
+        self.assertEqual(self.query("SELECT objective FROM agent_turns WHERE turn_id=%s", (self.other.turn_id,))[0]["objective"], "synthetic")
 
     def test_concurrent_strict_links_cannot_overwrite_winner(self):
         barrier = threading.Barrier(2)

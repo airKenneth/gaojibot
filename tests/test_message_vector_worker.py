@@ -60,7 +60,7 @@ class MessageVectorWorkerTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         self.message(label='TEST_LEGACY'); legacy, = self.worker.catalog.enqueue(self.endpoint)
         self.message(label='TEST_CURRENT'); current, = self.worker.catalog.enqueue(self.endpoint)
         self.assertNotIn('account_epoch',current.payload)
-        self.query('UPDATE durable_jobs SET payload_json=?, idempotency_key=? WHERE job_id=?',
+        self.query('UPDATE durable_jobs SET payload_json=%s, idempotency_key=%s WHERE job_id=%s',
             (json.dumps({**legacy.payload,'account_epoch':self.token.epoch}), 'semantic.message.v1:TEST_LEGACY',legacy.job_id))
         self.account_lease.close(); self.account_lease = self.lease(); token = self.account_lease.acquire()
         self.assertGreater(token.epoch,self.token.epoch)
@@ -133,7 +133,7 @@ class MessageVectorWorkerTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
 
     async def test_schedule_does_not_drain_a_retention_backlog_in_one_poll(self):
         self.query('''INSERT INTO durable_jobs(kind,idempotency_key,status,next_attempt_at,created_at,updated_at,finished_at)
-            SELECT ?, 'TEST_BACKLOG_' || i, 'succeeded',0,0,0,? FROM generate_series(1,257) AS i''',
+            SELECT %s, 'TEST_BACKLOG_' || i, 'succeeded',0,0,0,%s FROM generate_series(1,257) AS i''',
             (self.worker.catalog.kind,self.now-86401))
         await self.worker.schedule_once()
         await self.worker.schedule_once()

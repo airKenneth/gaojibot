@@ -120,18 +120,18 @@ class OfficialObservability:
             c.execute("SET LOCAL statement_timeout = '1000ms'")
             # No FOR UPDATE: diagnostics do not acquire an account authority lock.
             lease=c.execute('''SELECT a.enabled,a.gateway_state,a.bot_identity_verified_at,
-                (a.fencing_epoch=? AND a.holder_id=? AND a.lock_backend_pid=? AND EXISTS (
+                (a.fencing_epoch=%s AND a.holder_id=%s AND a.lock_backend_pid=%s AND EXISTS (
                   SELECT 1 FROM pg_catalog.pg_locks l WHERE l.locktype='advisory' AND l.granted
-                    AND l.pid=a.lock_backend_pid AND l.classid::bigint=? AND l.objid::bigint=? AND l.objsubid=1
+                    AND l.pid=a.lock_backend_pid AND l.classid::bigint=%s AND l.objid::bigint=%s AND l.objsubid=1
                     AND l.database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()))) AS current
-                FROM platform_accounts a WHERE a.account_key=?''',
+                FROM platform_accounts a WHERE a.account_key=%s''',
                 (token.epoch,token.holder_id,token.backend_pid,high,low,token.account_key)).fetchone()
             current=(lease is not None and lease['current'] is True and lease['enabled'] is True
                 and lease['gateway_state']!='paused' and _locally_current(token))
             value['lease']={'current':current,'checked_at':now}
             for domain,table,column in (('inbox','platform_inbound_events','status'),
                     ('execution','platform_turn_executions','state'), ('delivery','deliveries','status')):
-                rows=c.execute(f'SELECT {column} AS state,COUNT(*) AS n FROM {table} WHERE account_key=? GROUP BY {column}',
+                rows=c.execute(f'SELECT {column} AS state,COUNT(*) AS n FROM {table} WHERE account_key=%s GROUP BY {column}',
                                (token.account_key,)).fetchall()
                 value[domain]={r['state']:_count(r['n']) for r in rows if r['state'] in SAFE_STATES[domain]}
             value['cleanup']={'scope':'process_cleanup_items',**deepcopy(self.metrics.cleanup)}

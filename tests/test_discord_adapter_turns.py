@@ -65,7 +65,7 @@ class DiscordTurnTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
             accepted = self.accept('MESSAGE_CREATE', message(id=f'TEST_MODEL_{index}', content='/model other',
                 mentions=[BOT], member=member))
             await self.consumer(accepted.inbox_id)
-            row = self.rows('SELECT endpoint_key FROM platform_inbound_events WHERE inbox_id=?', (accepted.inbox_id,))[0]
+            row = self.rows('SELECT endpoint_key FROM platform_inbound_events WHERE inbox_id=%s', (accepted.inbox_id,))[0]
             selected = self.app.model_preferences.get_scope_default(EndpointKey.parse(row['endpoint_key']).scope)
             self.assertEqual(selected, 'other' if index == 2 else None)
         self.assertFalse(self.identity.host_owner(self.identity.decode(
@@ -83,7 +83,7 @@ class DiscordTurnTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
                 author={**USER, 'id': 'TEST_OWNER'}))
             await self.consumer(accepted.inbox_id)
         self.assertIn('（主人）', str(captured[0]['messages']))
-        self.assertNotEqual(self.rows('SELECT sender_actor_key FROM messages WHERE native_message_id=?', ('TEST_DM',))[0]['sender_actor_key'], 'TEST_DM_CHANNEL')
+        self.assertNotEqual(self.rows('SELECT sender_actor_key FROM messages WHERE native_message_id=%s', ('TEST_DM',))[0]['sender_actor_key'], 'TEST_DM_CHANNEL')
         self.assertEqual(AccountKey.parse(self.token.account_key).platform, 'discord')
 
     def send(self, text, member=None, *, channel='TEST_CHANNEL', author=USER, timestamp=None):
@@ -99,7 +99,7 @@ class DiscordTurnTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
             return state(cursor, self.endpoint(channel))
 
     def receipt(self, accepted):
-        return self.rows('SELECT conversation_control FROM platform_inbound_events WHERE inbox_id=?',
+        return self.rows('SELECT conversation_control FROM platform_inbound_events WHERE inbox_id=%s',
                          (accepted.inbox_id,))[0]['conversation_control']
 
     def replies(self):
@@ -146,7 +146,7 @@ class DiscordTurnTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
             source_message = self.send('TEST task', channel=channel)
             endpoint = self.endpoint(channel)
             actor = ActorKey(self.account, 'user', '', USER['id'])
-            canonical = self.rows('SELECT canonical_message_id FROM platform_inbound_events WHERE inbox_id=?',
+            canonical = self.rows('SELECT canonical_message_id FROM platform_inbound_events WHERE inbox_id=%s',
                                   (source_message.inbox_id,))[0]['canonical_message_id']
             source = dict(account_key=self.account.key, endpoint_key=endpoint.key, actor_key=actor.key,
                 scope_key=endpoint.scope.key, source_execution_id=None, canonical_message_id=canonical,

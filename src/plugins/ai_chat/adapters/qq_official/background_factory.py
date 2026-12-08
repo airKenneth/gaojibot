@@ -28,7 +28,7 @@ def wake_input(service, endpoint, text):
     with runtime.store.transaction() as cursor:
         assert_epoch(cursor, service.token)
         route = cursor.execute(
-            'SELECT * FROM platform_endpoints WHERE endpoint_key=?',
+            'SELECT * FROM platform_endpoints WHERE endpoint_key=%s',
             (endpoint.key,),
         ).fetchone()
         if route is None or endpoint.account.key != service.token.account_key:

@@ -29,17 +29,17 @@ class PlatformIdentityMigrationTests(unittest.TestCase):
         with self.ledger._transaction() as cursor:
             conversation = cursor.execute('''INSERT INTO conversations
                 (scope_key,platform,kind,native_conversation_id,created_at,updated_at)
-                VALUES (?,?,?,?,1,1) RETURNING conversation_id''',
+                VALUES (%s,%s,%s,%s,1,1) RETURNING conversation_id''',
                 (scope.key, scope.platform, scope.kind, scope.native_conversation_id)).fetchone()[0]
-            cursor.execute('INSERT INTO conversation_visibility(conversation_id) VALUES (?)', (conversation,))
+            cursor.execute('INSERT INTO conversation_visibility(conversation_id) VALUES (%s)', (conversation,))
             principal = cursor.execute("INSERT INTO principals(display_name,created_at,updated_at) VALUES ('Alice',1,1) RETURNING principal_id").fetchone()[0]
             identity = cursor.execute('''INSERT INTO principal_identities
                 (principal_id,platform,native_user_id,display_name,last_seen_at)
-                VALUES (?,'onebot-v11','7','Alice',1) RETURNING identity_id''', (principal,)).fetchone()[0]
+                VALUES (%s,'onebot-v11','7','Alice',1) RETURNING identity_id''', (principal,)).fetchone()[0]
             message = cursor.execute('''INSERT INTO messages
                 (conversation_id,native_message_id,sender_identity_id,sender_principal_id,
                  sender_native_user_id,sender_display,direction,body_json,rendered_text,occurred_at)
-                VALUES (?,'old',?,?,'7','Alice','inbound',?,'old row',1) RETURNING canonical_message_id''',
+                VALUES (%s,'old',%s,%s,'7','Alice','inbound',%s,'old row',1) RETURNING canonical_message_id''',
                 (conversation, identity, principal, body_to_json(MessageBody((TextNode(0, 'old row'),))))).fetchone()[0]
         return message, principal
 
@@ -69,5 +69,5 @@ class PlatformIdentityMigrationTests(unittest.TestCase):
             self.migrate(command.downgrade, "0076_schedules")
         self.db.require_revision("0077_retired_features")
         with self.ledger._transaction() as cursor:
-            self.assertEqual(cursor.execute('SELECT canonical_message_id FROM messages WHERE canonical_message_id=?',
+            self.assertEqual(cursor.execute('SELECT canonical_message_id FROM messages WHERE canonical_message_id=%s',
                                             (message_id,)).fetchone()[0], message_id)

@@ -73,7 +73,7 @@ class OfficialDetails:
             c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
             c.execute("SET LOCAL statement_timeout = '1000ms'")
             checkpoint=c.execute('''SELECT session_id,durable_seq,fencing_epoch,pause_reason,updated_at
-                FROM platform_accounts WHERE account_key=?''',(self.account,)).fetchone()
+                FROM platform_accounts WHERE account_key=%s''',(self.account,)).fetchone()
             if checkpoint is None:raise DetailsUnavailable()
             health=getattr(getattr(self.runtime,'_gateway',None),'health',{})
             health=health if type(health) is dict else {}
@@ -91,13 +91,13 @@ class OfficialDetails:
         rows=c.execute('''SELECT * FROM (
             SELECT execution_id AS identity,endpoint_key,requester_actor_key,state,execution_kind,result_status,
                 reason_code,deadline_at,deadline_at AS result_deadline_at,created_at,updated_at,plan_id,journal_turn_id
-            FROM platform_turn_executions WHERE account_key=? AND created_at<=?
+            FROM platform_turn_executions WHERE account_key=%s AND created_at<=%s
             UNION ALL
             SELECT job_id::text AS identity,endpoint_key,actor_key AS requester_actor_key,state,'agent' AS execution_kind,
                 state AS result_status,'' AS reason_code,deadline_at,NULL::bigint AS result_deadline_at,
                 created_at,COALESCE(finished_at,started_at,created_at) AS updated_at,NULL::text AS plan_id,NULL::bigint AS journal_turn_id
-            FROM background_jobs WHERE account_key=? AND created_at<=?
-            ) q ORDER BY created_at DESC,execution_kind DESC,identity DESC LIMIT ? OFFSET ?''',
+            FROM background_jobs WHERE account_key=%s AND created_at<=%s
+            ) q ORDER BY created_at DESC,execution_kind DESC,identity DESC LIMIT %s OFFSET %s''',
             (self.account,as_of,self.account,as_of,count,offset)).fetchall()
         return [{'ref':self._ref('task' if r['execution_kind']=='agent' else 'execution',r['identity']),'endpoint_ref':self._ref('endpoint',r['endpoint_key']),
             'actor_ref':self._ref('actor',r['requester_actor_key']),'state':finite(r['state'],SAFE_STATES['execution']|TASK_STATES,'other'),
@@ -112,13 +112,13 @@ class OfficialDetails:
             a.state AS attempt_state,a.acceptance,a.send_by_at
             FROM deliveries d JOIN delivery_plans p ON p.plan_id=d.plan_id AND p.account_key=d.account_key
             LEFT JOIN delivery_attempts a ON a.attempt_id=d.current_attempt_id AND a.account_key=d.account_key
-            WHERE d.account_key=? AND d.created_at<=? ORDER BY d.created_at DESC,d.delivery_id DESC LIMIT ? OFFSET ?''',
+            WHERE d.account_key=%s AND d.created_at<=%s ORDER BY d.created_at DESC,d.delivery_id DESC LIMIT %s OFFSET %s''',
             (self.account,as_of,count,offset)).fetchall()
         items=[]
         for r in rows:
             receipts=c.execute('''SELECT r.receipt_id,r.kind,r.native_message_id,r.ref_idx,r.observed_at,r.applied_at
                 FROM delivery_receipts r JOIN delivery_attempts a ON a.attempt_id=r.attempt_id AND a.account_key=r.account_key
-                WHERE a.delivery_id=? AND r.account_key=? ORDER BY r.observed_at DESC,r.receipt_id DESC LIMIT 9''',
+                WHERE a.delivery_id=%s AND r.account_key=%s ORDER BY r.observed_at DESC,r.receipt_id DESC LIMIT 9''',
                 (r['delivery_id'],self.account)).fetchall()
             items.append({'ref':self._ref('delivery',r['delivery_id']),'plan_ref':self._ref('plan',r['plan_id']),
                 'endpoint_ref':self._ref('endpoint',r['endpoint_key']),'actor_ref':self._ref('actor',r['requester_actor_key']),
@@ -136,8 +136,8 @@ class OfficialDetails:
 
     def _bindings(self,c,as_of,count,offset):
         rows=c.execute('''SELECT endpoint_key,kind,binding_state,membership_state,generation,route_epoch,
-            capability_revision,updated_at FROM platform_endpoints WHERE account_key=? AND created_at<=?
-            ORDER BY created_at DESC,endpoint_key DESC LIMIT ? OFFSET ?''',
+            capability_revision,updated_at FROM platform_endpoints WHERE account_key=%s AND created_at<=%s
+            ORDER BY created_at DESC,endpoint_key DESC LIMIT %s OFFSET %s''',
             (self.account,as_of,count,offset)).fetchall()
         return [{'ref':self._ref('endpoint',r['endpoint_key']),'kind':finite(r['kind'],('group','private'),'other'),
             'state':finite(r['binding_state'],('active','unbound','revoked'),'other'),

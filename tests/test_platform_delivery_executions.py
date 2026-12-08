@@ -43,7 +43,7 @@ class ExecutionSeamTests(unittest.IsolatedAsyncioTestCase):
 
         def fail_after_reply(cursor):
             cursors.append(cursor)
-            self.assertEqual(cursor.execute('SELECT status FROM agent_turns WHERE turn_id=?',
+            self.assertEqual(cursor.execute('SELECT status FROM agent_turns WHERE turn_id=%s',
                 (turn_id,)).fetchone()['status'], 'succeeded')
             self.assertEqual(cursor.execute('SELECT state FROM platform_turn_executions').fetchone()['state'], 'handed_off')
             self.assertEqual(cursor.execute('SELECT count(*) AS n FROM delivery_plans').fetchone()['n'], 1)

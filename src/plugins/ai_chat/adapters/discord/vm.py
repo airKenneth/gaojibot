@@ -45,12 +45,12 @@ class VMHTTP(SharedVMHTTP):
         return snapshot(cursor, current.endpoint.account).bot_actor
 
     def _remember(self, cursor, ref, meta):
-        plan = cursor.execute('SELECT manifest_json FROM delivery_plans WHERE plan_id=?', (ref.plan_id,)).fetchone()
+        plan = cursor.execute('SELECT manifest_json FROM delivery_plans WHERE plan_id=%s', (ref.plan_id,)).fetchone()
         manifest = json.loads(plan['manifest_json'])
         if ref.created:
             manifest['vm_request'] = meta
             encoded = stable_json(manifest)
-            cursor.execute('UPDATE delivery_plans SET manifest_json=?,manifest_digest=? WHERE plan_id=?',
+            cursor.execute('UPDATE delivery_plans SET manifest_json=%s,manifest_digest=%s WHERE plan_id=%s',
                 (encoded, digest(encoded), ref.plan_id))
         elif manifest.get('vm_request') != meta:
             raise VMDenied('vm_request_conflict', 409)

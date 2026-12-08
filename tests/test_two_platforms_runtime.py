@@ -234,16 +234,16 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
                 await self.delivered(4)
                 for platform, endpoint in ENDPOINTS.items():
                     inbox = self.rows('SELECT canonical_message_id FROM platform_inbound_events '
-                        'WHERE account_key=? AND native_message_id=?', (endpoint.account.key, NATIVE))
+                        'WHERE account_key=%s AND native_message_id=%s', (endpoint.account.key, NATIVE))
                     self.assertEqual(len(inbox), 1)
                     calls = self.rows('SELECT endpoint_key,scope_key,actor_key,purpose FROM model_usage_calls '
-                                      'WHERE endpoint_key=?', (endpoint.key,))
+                                      'WHERE endpoint_key=%s', (endpoint.key,))
                     self.assertEqual(calls, [dict(endpoint_key=endpoint.key, scope_key=endpoint.scope.key,
                                                 actor_key=ACTORS[platform].key, purpose='turn')] * 2)
-                    self.assertEqual(len(self.rows('SELECT * FROM messages WHERE source_endpoint_key=? '
+                    self.assertEqual(len(self.rows('SELECT * FROM messages WHERE source_endpoint_key=%s '
                                                   "AND direction='inbound'", (endpoint.key,))), 2)
                 self.assertEqual(len({r['canonical_message_id'] for r in self.rows(
-                    'SELECT canonical_message_id FROM platform_inbound_events WHERE native_message_id=?', (NATIVE,))}), 2)
+                    'SELECT canonical_message_id FROM platform_inbound_events WHERE native_message_id=%s', (NATIVE,))}), 2)
                 self.assertEqual([r['payload']['markdown']['content'] for r in qq.received],
                                  ['TEST_REPLY_qq-official'] * 2)
                 posts = [r for r in discord.requests if r['method'] == 'POST']

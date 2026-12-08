@@ -61,7 +61,7 @@ class HealthTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
   await self.service.close();self.assertFalse(self.service.snapshot()['healthy'])
  async def test_stale_holder_row_after_real_lock_backend_dies_is_unhealthy(self):
   self.assertTrue((await self.service.sample())['healthy'])
-  with self.tx() as c:c.execute('SELECT pg_terminate_backend(?)',(self.token.backend_pid,))
+  with self.tx() as c:c.execute('SELECT pg_terminate_backend(%s)',(self.token.backend_pid,))
   async with asyncio.timeout(2):
    while (await self.service.sample())['healthy']:await asyncio.sleep(.01)
   self.assertEqual(self.service.snapshot()['reason'],'lease_unavailable')

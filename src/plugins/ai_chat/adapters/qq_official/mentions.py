@@ -21,7 +21,7 @@ def endpoint_mention_roster(cursor, endpoint: EndpointKey) -> dict[int, tuple[Ac
         SELECT m.sender_principal_id, m.sender_actor_key, m.sender_display
         FROM messages m
         JOIN conversations c USING (conversation_id)
-        WHERE m.source_endpoint_key = ?
+        WHERE m.source_endpoint_key = %s
           AND m.canonical_message_id >= c.min_canonical_message_id
           AND m.direction = 'inbound'
           AND m.sender_principal_id IS NOT NULL

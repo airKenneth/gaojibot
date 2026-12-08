@@ -139,10 +139,10 @@ class TurnCheckpointRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(before[0]['state'], 'executing')
                     journal = before[0]['journal_turn_id']
                     self.assertIsNotNone(journal)
-                    self.assertEqual(self.query('SELECT status FROM agent_turns WHERE turn_id=?', (journal,)), [{'status': 'running'}])
+                    self.assertEqual(self.query('SELECT status FROM agent_turns WHERE turn_id=%s', (journal,)), [{'status': 'running'}])
                     self.assertEqual(len(fake.received), 1)
                     self.assertEqual(len(self.query("SELECT * FROM delivery_plans WHERE purpose='progress'")), 1)
-                    self.assertEqual(self.query("SELECT state FROM turn_journal_events WHERE turn_id=? AND tool_name='say'", (journal,)), [{'state': 'started'}])
+                    self.assertEqual(self.query("SELECT state FROM turn_journal_events WHERE turn_id=%s AND tool_name='say'", (journal,)), [{'state': 'started'}])
                     self.assertIsNone(first.returncode)
                     first.send_signal(signal.SIGKILL)
                     self.assertEqual(await asyncio.wait_for(first.wait(), 10), -signal.SIGKILL)
@@ -198,7 +198,7 @@ class TurnCheckpointRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertCountEqual(texts, [FIRST, SECOND, FINAL])
                     self.assertCountEqual([p['purpose'] for p in self.query('SELECT purpose FROM delivery_plans')],
                                           ['progress', 'progress', 'final'])
-                    self.assertEqual(len(self.query('SELECT * FROM turn_send_links WHERE turn_id=?', (journal,))), 1)
+                    self.assertEqual(len(self.query('SELECT * FROM turn_send_links WHERE turn_id=%s', (journal,))), 1)
                     second.stdin.write(b'stop\n')
                     await second.stdin.drain()
                     self.assertEqual(await asyncio.wait_for(second.wait(), 20), 0, diagnostics())
