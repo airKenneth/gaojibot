@@ -54,7 +54,7 @@ async def keyword_hits(app,scope,*,terms,limit,**filters):
 
 async def search_messages(app,source,query,*,terms,who,after_id,before_id,limit):
     from .execution_control import guarded_wait
-    billing,service = active_billing(),getattr(app,'semantic_recall',None)
+    billing,service = active_billing(),app.semantic_recall
     if (billing is None or not callable(billing.current) or billing.store is not app.model_billing
         or billing.source.endpoint!=source.endpoint or billing.source.actor!=source.actor):
         raise PermissionError('semantic_source_unavailable')

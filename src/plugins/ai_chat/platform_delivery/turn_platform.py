@@ -35,6 +35,7 @@ class TurnReadiness:
 class TurnPlatform:
     stream_enabled = True
     progress_enabled = True
+    recall_own_message = None
 
     def __init__(self, inbound: InboundMessage, *, execution,
                  outbox, database_calls, transport_state, sender_wake=None,
@@ -53,6 +54,8 @@ class TurnPlatform:
             raise PlatformBoundaryError("turn_binding_mismatch")
         self.account, self.endpoint, self.inbound = inbound.endpoint.account, inbound.endpoint, inbound
         self.execution, self.outbox, self._calls = execution, outbox, database_calls
+        self.media_session = None
+        self.application_services = None
         # Uploaded media queued by the turn's finish after the reply text.
         self.pending_media = []
         self._transport_state, self._clock = transport_state, clock

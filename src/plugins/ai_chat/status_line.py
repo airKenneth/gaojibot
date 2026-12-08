@@ -10,6 +10,8 @@ import logging
 import re
 import time
 
+from .ledger import MessageLedger
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_WINDOW_SECONDS = 600
@@ -24,8 +26,8 @@ _PUSHBACK_RE = re.compile(
 _NAME_RE = re.compile(r"(?:\bgaoji\b|高寄)", re.IGNORECASE)
 
 
-def _triggered_ids(ledger, message_ids: list[int]) -> set[int]:
-    if not message_ids or not hasattr(ledger, "_connection"):
+def _triggered_ids(ledger: MessageLedger, message_ids: list[int]) -> set[int]:
+    if not message_ids:
         return set()
     try:
         placeholders = ",".join("%s" for _ in message_ids)
@@ -40,7 +42,7 @@ def _triggered_ids(ledger, message_ids: list[int]) -> set[int]:
         return set()
 
 
-def _history_rows(ledger, scope):
+def _history_rows(ledger: MessageLedger, scope):
     try:
         return True, ledger.history(scope, limit=120, newest=True)
     except Exception as error:  # noqa: BLE001  # report ledger read failure while omitting optional mood context
@@ -49,7 +51,7 @@ def _history_rows(ledger, scope):
 
 
 def compute_status_line(
-    ledger,
+    ledger: MessageLedger | None,
     scope,
     *,
     now: int | None = None,

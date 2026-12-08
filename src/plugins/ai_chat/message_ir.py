@@ -113,7 +113,7 @@ def canonicalize_for_storage(body: MessageBody) -> MessageBody:
     """Remove transport-only inline bytes before canonical persistence."""
     nodes: list[MessageNode] = []
     for node in body.nodes:
-        if not hasattr(node, "raw_data"):
+        if isinstance(node, TextNode):
             nodes.append(node)
             continue
         raw_data, omitted = _sanitize_stored_value(node.raw_data)

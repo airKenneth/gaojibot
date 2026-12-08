@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from collections.abc import Callable
 from functools import partial
 import inspect
@@ -11,7 +11,7 @@ import logging
 import re
 import traceback
 from types import SimpleNamespace
-from typing import Any, AsyncContextManager, Protocol, cast
+from typing import cast
 
 from src.bot_storage import DatabaseCalls, DatabaseError
 from src.plugins.ai_chat.delivery import DeliveryStore
@@ -67,17 +67,6 @@ _OFFICIAL_CLEANUP_INTERVAL_SECONDS = 60
 _OFFICIAL_AGENT_RESULT_SCAN_INTERVAL_SECONDS = 5
 # Maintain file services every thirty seconds.
 _OFFICIAL_FILE_SCAN_INTERVAL_SECONDS = 30
-
-
-class OfficialGateway(Protocol):
-    rest_client: object
-    reason: str
-    state: str
-    observer: Any
-    message_gap_at: int | None
-
-    async def run(self, callback: Callable[..., Any]) -> None: ...
-    async def stop(self) -> None: ...
 
 
 class _FencedToken:
@@ -146,7 +135,7 @@ async def open_official_protocol(loaded, *, checkpoint, on_checkpoint, ensure_cu
 
 class OfficialRuntime:
     def __init__(self, config: OfficialConfig, database, *, logger, ledger=None, journal=None,
-                 protocol_factory: Callable[..., AsyncContextManager[OfficialGateway]] = open_official_protocol,
+                 protocol_factory: Callable[..., AbstractAsyncContextManager[GatewayConnection]] = open_official_protocol,
                  binding_sender=None,
                  lease_factory=DedicatedAccountLease, probe_seconds: float = _OFFICIAL_RUNTIME_PROBE_INTERVAL_SECONDS,
                  retry_seconds: float = _OFFICIAL_RUNTIME_RETRY_INTERVAL_SECONDS, allow_test_server: bool = False,

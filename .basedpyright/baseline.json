@@ -1416,22 +1416,6 @@
                 }
             },
             {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 20,
-                    "endColumn": 28,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 40,
-                    "endColumn": 46,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportIndexIssue",
                 "range": {
                     "startColumn": 30,
@@ -2094,14 +2078,6 @@
             {
                 "code": "reportAttributeAccessIssue",
                 "range": {
-                    "startColumn": 17,
-                    "endColumn": 37,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
                     "startColumn": 13,
                     "endColumn": 21,
                     "lineCount": 1
@@ -2143,14 +2119,6 @@
             }
         ],
         "./src/plugins/ai_chat/admin_api/model_views.py": [
-            {
-                "code": "reportReturnType",
-                "range": {
-                    "startColumn": 15,
-                    "endColumn": 26,
-                    "lineCount": 1
-                }
-            },
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -2238,14 +2206,6 @@
                 "range": {
                     "startColumn": 77,
                     "endColumn": 80,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 71,
-                    "endColumn": 78,
                     "lineCount": 1
                 }
             }
@@ -3140,14 +3100,6 @@
             {
                 "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 48,
-                    "endColumn": 92,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
                     "startColumn": 20,
                     "endColumn": 27,
                     "lineCount": 1
@@ -3216,16 +3168,6 @@
                 "range": {
                     "startColumn": 42,
                     "endColumn": 53,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/plugins/ai_chat/application/platform_chat.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 21,
-                    "endColumn": 34,
                     "lineCount": 1
                 }
             }
@@ -3352,14 +3294,6 @@
                     "endColumn": 62,
                     "lineCount": 1
                 }
-            },
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 33,
-                    "endColumn": 13,
-                    "lineCount": 6
-                }
             }
         ],
         "./src/plugins/ai_chat/application_maintenance.py": [
@@ -3402,16 +3336,6 @@
                 "range": {
                     "startColumn": 101,
                     "endColumn": 112,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/plugins/ai_chat/application_workers.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 30,
-                    "endColumn": 53,
                     "lineCount": 1
                 }
             }
@@ -3956,14 +3880,6 @@
         ],
         "./src/plugins/ai_chat/media_library.py": [
             {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 30,
-                    "endColumn": 53,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportArgumentType",
                 "range": {
                     "startColumn": 23,
@@ -3997,14 +3913,6 @@
             }
         ],
         "./src/plugins/ai_chat/message_ir.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 56,
-                    "endColumn": 64,
-                    "lineCount": 1
-                }
-            },
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -4890,14 +4798,6 @@
             {
                 "code": "reportAttributeAccessIssue",
                 "range": {
-                    "startColumn": 29,
-                    "endColumn": 51,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
                     "startColumn": 31,
                     "endColumn": 36,
                     "lineCount": 1
@@ -5459,22 +5359,6 @@
             }
         ],
         "./src/plugins/ai_chat/tools/stickers.py": [
-            {
-                "code": "reportCallIssue",
-                "range": {
-                    "startColumn": 36,
-                    "endColumn": 59,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 47,
-                    "endColumn": 55,
-                    "lineCount": 1
-                }
-            },
             {
                 "code": "reportArgumentType",
                 "range": {

@@ -1,11 +1,12 @@
 """Build the NixOS container sandbox manager from settings."""
 from __future__ import annotations
 
+from src.plugins.ai_chat.config import Settings
 from src.plugins.ai_chat.container_sandbox import ContainerSandboxManager
 
 
-def manager_from_settings(settings) -> ContainerSandboxManager:
-    backend = getattr(settings, "sandbox_backend", "container")
+def manager_from_settings(settings: Settings) -> ContainerSandboxManager:
+    backend = settings.sandbox_backend
     if backend != "container":
         raise RuntimeError(f"Unsupported sandbox backend: {backend}")
     if settings.sandbox_enabled and (not settings.sandbox_container_broker or not settings.sandbox_vm_root):

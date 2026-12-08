@@ -181,8 +181,9 @@ class ReplyCredential:
         _text(self.value, "reply credential value")
         if self.issued_at is not None:
             _counter(self.issued_at, "issued_at")
-        for name in ("received_at", "expires_at", "max_replies"):
-            _counter(getattr(self, name), name)
+        _counter(self.received_at, "received_at")
+        _counter(self.expires_at, "expires_at")
+        _counter(self.max_replies, "max_replies")
         if self.max_replies == 0:
             raise ValueError("reply credential must permit at least one reply")
 
@@ -235,10 +236,10 @@ class InboundMessage:
     def __post_init__(self) -> None:
         _validate_target(self.endpoint, self.actor, self.reply_credential)
         _text(self.native_message_id, "native_message_id")
-        for name in ("event_id", "reply_to_native_message_id"):
-            value = getattr(self, name)
-            if value is not None:
-                _text(value, name)
+        if self.event_id is not None:
+            _text(self.event_id, "event_id")
+        if self.reply_to_native_message_id is not None:
+            _text(self.reply_to_native_message_id, "reply_to_native_message_id")
         if self.platform_role not in {"owner", "admin", "member", ""}:
             raise ValueError("unsupported platform role")
         if not isinstance(self.body, MessageBody):
@@ -394,7 +395,15 @@ class SendOutcome:
 
 class TurnPlatform(Protocol):
     account: AccountKey
+    endpoint: EndpointKey
     features: PlatformFeatures
+    execution: Any | None
+    media_session: Any | None
+    application_services: Any | None
+    progress: Any | None
+    progress_enabled: bool
+    pending_media: list[Any]
+    recall_own_message: Any
 
     async def ready(self, endpoint: EndpointKey) -> str | None: ...
 

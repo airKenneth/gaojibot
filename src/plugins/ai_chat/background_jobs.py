@@ -237,7 +237,7 @@ class BackgroundRunner:
         if row is None:
             current = await self.calls(self.store.get, durable_job.job_id)
             return {'state': current['state'] if current else 'cancelled'}
-        payload = dict(getattr(durable_job, 'payload', None) or {})
+        payload = dict(durable_job.payload or {})
         row = {**dict(row), **payload}
         steering_offset, warned, asking = 0, False, False
         notes = []

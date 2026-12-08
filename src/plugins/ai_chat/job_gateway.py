@@ -104,6 +104,7 @@ class RequestScope:
         self.source = dict(source) if source is not None else None
         self.current = current
         self.identity,self.generation = identity,generation
+        self.session = None
         self.caller_ref = caller_ref or (f"job#{source['job_id']}" if source and 'job_id' in source else None)
         self.requests = set()
         self.revoked = False
@@ -546,8 +547,8 @@ class JobGateway:
             return False
 
     def _resolve_tool_session(self, channel):
-        session = getattr(channel, 'session', None)
-        if session is None and self.vm_tool_session is not None and getattr(channel, 'identity', None) is not None:
+        session = channel.session
+        if session is None and self.vm_tool_session is not None and channel.identity is not None:
             session = self.vm_tool_session(channel)
         return session
 

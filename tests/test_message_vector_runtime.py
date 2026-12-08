@@ -37,6 +37,7 @@ class MessageVectorRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 ledger=app.message_ledger,journal=app.turn_journal,turn_consumer_factory=lambda *_:consume)
             self.assertTrue(await runtime.start())
             try:
+                await asyncio.wait_for(fake.wait_ready(), 5)
                 await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'",timeout=15)
                 await self.emit(fake,native='TEST_VECTOR_DISCOVER',content='TEST initial discovery',group=True)
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_VECTOR_DISCOVER'",timeout=15)

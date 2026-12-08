@@ -40,8 +40,9 @@ class ModelPricing:
     output_usd_per_million: Decimal
 
     def __post_init__(self):
-        for item in fields(self):
-            object.__setattr__(self,item.name,_rate(getattr(self,item.name)))
+        object.__setattr__(self, "input_usd_per_million", _rate(self.input_usd_per_million))
+        object.__setattr__(self, "cached_input_usd_per_million", _rate(self.cached_input_usd_per_million))
+        object.__setattr__(self, "output_usd_per_million", _rate(self.output_usd_per_million))
 
     @classmethod
     def from_mapping(cls,raw):
@@ -51,7 +52,11 @@ class ModelPricing:
         return cls(**raw)
 
     def to_mapping(self):
-        return {item.name:format(getattr(self,item.name),'f') for item in fields(self)}
+        return {
+            "input_usd_per_million": format(self.input_usd_per_million, "f"),
+            "cached_input_usd_per_million": format(self.cached_input_usd_per_million, "f"),
+            "output_usd_per_million": format(self.output_usd_per_million, "f"),
+        }
 
     def quote(self, *, input_tokens, output_tokens, cached_tokens=0, cache_write_tokens=0):
         counts = (input_tokens,output_tokens,cached_tokens,cache_write_tokens)

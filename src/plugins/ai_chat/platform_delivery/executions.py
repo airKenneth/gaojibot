@@ -302,7 +302,7 @@ class ExecutionLifecycle:
                         cached_tokens=trace.cached_tokens, turn_id=turn_id,
                         occurred_at=now, transaction_cursor=cursor,
                     )
-                pending = list(getattr(self.platform, "pending_media", ()) or ())
+                pending = list(self.platform.pending_media or ()) if self.platform is not None else []
                 if silent or self.platform is None:
                     cursor.execute("UPDATE platform_turn_executions SET checkpoint_json=NULL,state='handed_off',plan_id=NULL,handed_off_at=%s,updated_at=%s WHERE execution_id=%s",
                                    (now, now, self.handle.execution_id))

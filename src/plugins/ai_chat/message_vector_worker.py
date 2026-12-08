@@ -20,8 +20,8 @@ _MESSAGE_VECTOR_PURGE_INTERVAL_SECONDS = 180
 
 def build_worker(runtime,token):
     app = runtime.application
-    if app is None or not getattr(app.settings,'semantic_enabled',False):return None
-    if getattr(app,'semantic_recall',None) is None or getattr(app,'model_billing',None) is None:
+    if app is None or not app.settings.semantic_enabled:return None
+    if app.semantic_recall is None or app.model_billing is None:
         raise RuntimeError('semantic_provider_or_accounting_unavailable')
     return MessageVectorWorker(runtime,token)
 

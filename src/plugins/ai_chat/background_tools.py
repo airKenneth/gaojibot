@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import httpx
 from jsonschema import Draft202012Validator
@@ -15,6 +16,9 @@ from .platform_types import ActorKey, InboundMessage, PlatformFeatures
 from .tools import neutral_registry_for
 from .tools.background import definition
 from .tools.state import ToolContext, TurnState
+
+if TYPE_CHECKING:
+    from .runtime import AppContext
 
 # Bound GitHub API relay requests; write timeouts still produce an unknown outcome.
 _GITHUB_API_TIMEOUT_SECONDS = 30
@@ -29,9 +33,12 @@ def workspace_owner(endpoint):
 class BackgroundPlatform:
     features = PlatformFeatures()
     progress_enabled = stream_enabled = False
+    recall_own_message = None
 
     def __init__(self, endpoint):
         self.endpoint, self.account = endpoint, endpoint.account
+        self.execution = self.media_session = self.application_services = self.progress = None
+        self.pending_media = []
 
 
 ASK_MAIN = definition(
@@ -121,7 +128,7 @@ VM_ACTION_TOOLS = (
 )
 
 
-def build_shared_context(app, endpoint, *, inbound=None):
+def build_shared_context(app: AppContext, endpoint, *, inbound=None):
     if inbound is None:
         actor = (
             ActorKey(endpoint.account, 'c2c_user', '', endpoint.native_conversation_id)
@@ -142,7 +149,7 @@ def build_shared_context(app, endpoint, *, inbound=None):
             reply_credential=None,
         )
     capabilities = {'self', 'context'}
-    if getattr(app.settings, 'search_enabled', True):
+    if app.settings.search_enabled:
         capabilities.add('web')
     context = ToolContext(
         SimpleNamespace(context=app),

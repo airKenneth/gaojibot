@@ -6,10 +6,10 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any
 from collections.abc import Mapping
 from urllib.parse import urlparse
 
+from .config import Settings
 from .model_pricing import ModelPricing
 
 
@@ -302,14 +302,14 @@ class ModelCatalog:
     @classmethod
     def from_settings(
         cls,
-        settings: Any,
+        settings: Settings,
         *,
         environ: Mapping[str, str] | None = None,
     ) -> ModelCatalog:
         environment = os.environ if environ is None else environ
-        raw = str(getattr(settings, "model_profiles_json", "") or "").strip()
+        raw = str(settings.model_profiles_json or "").strip()
         default_name = str(
-            getattr(settings, "model_default_profile", "deepseek") or "deepseek"
+            settings.model_default_profile or "deepseek"
         ).strip()
         if raw:
             return cls.from_json(
@@ -318,7 +318,7 @@ class ModelCatalog:
                 environ=environment,
             )
 
-        legacy_model = str(getattr(settings, "deepseek_model", "deepseek-chat"))
+        legacy_model = str(settings.deepseek_model)
         legacy_aliases = ["default", "ds"]
         if legacy_model == "deepseek-v4-flash":
             legacy_aliases.append("flash")
@@ -330,11 +330,11 @@ class ModelCatalog:
             protocol="openai-chat",
             model=legacy_model,
             base_url=str(
-                getattr(settings, "deepseek_base_url", "https://api.deepseek.com")
+                settings.deepseek_base_url
             ).rstrip("/"),
-            api_key=str(getattr(settings, "deepseek_api_key", "")),
+            api_key=str(settings.deepseek_api_key),
             api_key_env="DEEPSEEK_API_KEY",
-            thinking=str(getattr(settings, "deepseek_thinking", "disabled")),
+            thinking=str(settings.deepseek_thinking),
             aliases=tuple(legacy_aliases),
             capabilities=ModelCapabilities.defaults_for("openai-chat"),
         )

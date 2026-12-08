@@ -10,6 +10,7 @@ import shlex
 from pathlib import PurePosixPath
 
 from .billing_context import drain
+from .config import Settings
 
 HOST = '10.0.2.2'
 DEADLINE_NOTE = '[到点停了，下面是做到一半的]'
@@ -51,14 +52,14 @@ def parse_model_chain(value: str) -> list[str]:
 class BackgroundModelSettings:
     """The background model chain and effort, changed from the console."""
 
-    def __init__(self, preferences, settings):
+    def __init__(self, preferences, settings: Settings):
         self.preferences, self.settings = preferences, settings
 
     def chain(self) -> list[str]:
         raw = self.preferences.get_explicit('background:models') or self.preferences.get_explicit('background:model')
         if raw:
             return parse_model_chain(raw)
-        models = getattr(self.settings, 'background_models', None)
+        models = self.settings.background_models
         if models:
             return list(models)
         return [self.settings.background_model]

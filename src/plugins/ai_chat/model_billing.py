@@ -4,11 +4,14 @@ Only trusted host factories construct sources. The caller performs admission
 before begin; finish records a receipt even after cancellation/revocation. No
 request body, response text, URL, API key or VM-reported count is persisted.
 """
+from __future__ import annotations
+
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import json
 import secrets
 import time
+from typing import TYPE_CHECKING
 
 from .billing_context import BillingContext, billing_scope
 from .billing_sources import metadata
@@ -16,6 +19,8 @@ from . import daily_budgets
 from .model_pricing import ModelPricing
 from .model_usage import TokenUsage
 from .platform_types import ActorKey,EndpointKey
+if TYPE_CHECKING:
+    from .runtime import AppContext
 
 
 @dataclass(frozen=True)
@@ -36,8 +41,8 @@ class BillingSource:
             raise ValueError('billing_actor_endpoint_mismatch')
 
 
-def scoped(app,endpoint,purpose,actor=None,*,current=None,**links):
-    store = getattr(app,'model_billing',None)
+def scoped(app: AppContext,endpoint,purpose,actor=None,*,current=None,**links):
+    store = app.model_billing
     if store is None:return nullcontext()
     return billing_scope(BillingContext(store,BillingSource(endpoint,purpose,actor,**links),app.db_call,current))
 

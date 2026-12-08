@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 import unittest
 
 from src.plugins.ai_chat.conversation_scope import ConversationScope
@@ -29,6 +30,9 @@ class _FakeMessage:
 class _FakeLedger:
     def __init__(self, rows):
         self._rows = list(rows)
+        self._connection = SimpleNamespace(
+            execute=lambda *_args: SimpleNamespace(fetchall=lambda: [])
+        )
 
     def history(self, scope, *, limit=120, newest=True, **kwargs):
         rows = sorted(self._rows, key=lambda r: r.canonical_message_id, reverse=newest)
@@ -88,10 +92,8 @@ class StatusLineTests(unittest.TestCase):
             def execute(self, *_args):
                 raise RuntimeError("TEST_TRIGGER_QUERY_FAILURE")
 
-        class Ledger(_FakeLedger):
-            _connection = BrokenConnection()
-
-        ledger = Ledger([_FakeMessage(1, "inbound", 1000, "gaoji 谢谢", prompt_text="gaoji 谢谢")])
+        ledger = _FakeLedger([_FakeMessage(1, "inbound", 1000, "gaoji 谢谢", prompt_text="gaoji 谢谢")])
+        ledger._connection = BrokenConnection()
         with self.assertLogs("src.plugins.ai_chat.status_line", level="WARNING") as captured:
             result = compute_status_line(ledger, self.scope, now=1020)
         self.assertIn("被夸了 1 次", result)
@@ -138,6 +140,8 @@ class StatusLineTests(unittest.TestCase):
                 _FakeMessage(2, "inbound", 1950, "谢谢 gaoji", reply_to_canonical_message_id=1, prompt_text="谢谢 gaoji"),
             ]),
             conversations=_Store(),
+            turn_journal=None,
+            self_files=None,
         )
         tail, memory, extra = turn_window(app, inbound, SimpleNamespace(max_input_tokens=128_000))
         self.assertEqual(memory, "")

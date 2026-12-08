@@ -38,7 +38,7 @@ class VideoSession:
             return True
         self.resolver = LedgerMediaResolver(endpoint=inbound.endpoint,requester=inbound.actor,
             ledger=app.message_ledger,db_call=app.db_call,current=admitted,scope=inbound.scope)
-        self.tools = (RECORD,ANALYZE) if getattr(app.settings,'video_profile','') else (RECORD,)
+        self.tools = (RECORD,ANALYZE) if app.settings.video_profile else (RECORD,)
 
     async def source(self, handle):
         match = re.fullmatch(r'(video|file)#([1-9][0-9]*)\.([0-9]+)',str(handle))
@@ -97,7 +97,7 @@ class VideoSession:
 
     async def analyze(self, source, arguments):
         from .background_tools import workspace_owner
-        name = getattr(self.app.settings,'video_profile','')
+        name = self.app.settings.video_profile
         if not name:
             raise ValueError('video_not_configured_use_frames')
         profile = self.app.model_catalog.resolve(name)

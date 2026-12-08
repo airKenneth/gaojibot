@@ -186,6 +186,7 @@ class MediaLibrary:
         self.llm_gateway = llm_gateway
         self.vision_profile_name = vision_profile.strip()
         self.semantic_recall = semantic_recall
+        self.official_caption_worker: Any = None
         self.max_source_bytes = max(int(max_source_bytes), 1024)
         self.max_vision_bytes = max(int(max_vision_bytes), 1024)
         self.prepare_threshold_bytes = max(int(prepare_threshold_bytes), 0)
@@ -309,7 +310,7 @@ class MediaLibrary:
                 (
                     now,
                     now,
-                    getattr(self, 'official_caption_worker', None) is not None,
+                    self.official_caption_worker is not None,
                     min(self.batch_size, self.worker_concurrency),
                     now + self.lease_seconds,
                     self.worker_id,

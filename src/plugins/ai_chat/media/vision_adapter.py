@@ -9,6 +9,7 @@ import asyncio
 import copy
 
 from src.plugins.ai_chat.execution_control import guarded_wait
+from src.plugins.ai_chat.message_ir import MediaNode
 from src.plugins.ai_chat.model_budget import active_model_budget
 from src.plugins.ai_chat.vision_worker import VisionWorker
 from .types import ExternalText, MediaDenied, bounded_text
@@ -33,7 +34,7 @@ class VisionAdapter:
         self.worker, self.timeout = worker, timeout
 
     async def recognize(self, source, *, resolver, fetcher):
-        if getattr(source.node, 'media_kind', None) not in {'image', 'sticker'}:
+        if not isinstance(source.node, MediaNode) or source.node.media_kind not in {'image', 'sticker'}:
             raise MediaDenied('image_reference_required')
         budget = active_model_budget()
         if budget is None or not callable(budget.before_request):

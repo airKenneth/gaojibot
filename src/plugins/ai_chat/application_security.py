@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from src.bot_security.store import SecurityError, SecurityStore
 from src.qq_official.credentials import verify_private_file, CredentialError
+from .config import Settings
 
 
 def read_console_secret(path):
@@ -24,8 +25,8 @@ def read_console_secret(path):
         if fd is not None:os.close(fd)
 
 
-def build_console_store(settings,database):
-    path=str(getattr(settings,'admin_secret_file','') or '')
+def build_console_store(settings: Settings,database):
+    path=str(settings.admin_secret_file or '')
     if not path:return None
     if database is None:raise SecurityError('console_storage_unavailable')
     return SecurityStore(database,read_console_secret(path))
