@@ -131,7 +131,7 @@ class DurableJobWorker:
                         retry_delay = self.poll_seconds
                         next_claim = loop.time() + (0 if jobs else self.poll_seconds)
                         pending.update(
-                            asyncio.create_task(self._execute(job), name=f"durable-job:{job.job_id}")
+                            asyncio.create_task(self._execute(job), name=f"durable-job:{job.job_id}")  # noqa: TID251  # run_forever retains, observes, and cancels/gathers pending jobs
                             for job in jobs
                         )
                 if pending:
@@ -177,12 +177,12 @@ class DurableJobWorker:
             )
             self.logger.error(f"Durable job {job.handle} has no handler: {job.kind}")
             return
-        handler_task = asyncio.create_task(
+        handler_task = asyncio.create_task(  # noqa: TID251  # _execute awaits the handler so cancellation and its result/errors propagate here
             self._invoke(handler, job),
             name=f"durable-job-handler:{job.job_id}",
         )
         self._running[job.job_id] = handler_task
-        heartbeat = asyncio.create_task(
+        heartbeat = asyncio.create_task(  # noqa: TID251  # _execute cancels and awaits the lease heartbeat in finally
             self._heartbeat(job, handler_task),
             name=f"durable-job-heartbeat:{job.job_id}",
         )

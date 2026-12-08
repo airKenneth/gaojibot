@@ -1,11 +1,25 @@
 import asyncio
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from src.plugins.ai_chat.admin_api.realtime import AdminEventBroker
+from src.plugins.ai_chat.admin_api.realtime import AdminEventBroker, AdminRealtimeMonitor
+from src.plugins.ai_chat.lifecycle import BackgroundTaskSupervisor
 
 
 class AdminEventTests(unittest.IsolatedAsyncioTestCase):
+    async def test_realtime_monitor_is_owned_by_application_supervisor(self):
+        supervisor = BackgroundTaskSupervisor(Mock())
+        monitor = AdminRealtimeMonitor(
+            SimpleNamespace(background_tasks=supervisor), AdminEventBroker()
+        )
+        monitor.start()
+        task = monitor._task
+        self.assertIsNotNone(task)
+        await task
+        self.assertIsNone(monitor._task)
+        self.assertEqual(await supervisor.stop_all(), 0)
+
     async def test_slow_subscriber_keeps_every_resource_and_only_one_wakeup(self):
         revisions = {'budgets': 5}
         broker = AdminEventBroker(revisions.copy)

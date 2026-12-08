@@ -78,7 +78,7 @@ class OfficialObservability:
         if self._closed:raise RuntimeError('official_observability_closed')
         if self._task is None:
             await self.sample()
-            self._task=asyncio.create_task(self._run())
+            self._task=asyncio.create_task(self._run())  # noqa: TID251  # close cancels and gathers the owned observer loop
 
     async def close(self):
         self._closed=True

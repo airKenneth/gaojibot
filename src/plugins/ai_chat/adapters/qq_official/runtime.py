@@ -163,7 +163,7 @@ class OfficialRuntime:
         async with self._lifecycle_lock:
             # Constructor calls may acquire database resources in a thread.
             # Finish assigning their results before cancellation can close them.
-            initialization = asyncio.create_task(self._initialize())
+            initialization = asyncio.create_task(self._initialize())  # noqa: TID251  # start shields initialization and drains it before stopping resources on cancellation
             try:
                 return await asyncio.shield(initialization)
             except asyncio.CancelledError:
@@ -460,7 +460,7 @@ class OfficialRuntime:
                         if active_by_endpoint.get(source.endpoint) is active_state:
                             active_by_endpoint.pop(source.endpoint, None)
 
-                task = asyncio.create_task(run_chat_actor())
+                task = asyncio.create_task(run_chat_actor())  # noqa: TID251  # active_turns owns this actor; _run cancels and gathers all active turns
                 active_turns.add(task)
                 task.add_done_callback(active_turns.discard)
                 return
@@ -475,7 +475,7 @@ class OfficialRuntime:
                 except Exception as error:
                     frames = [(frame.name, frame.lineno) for frame in traceback.extract_tb(error.__traceback__)[-4:]]
                     self.logger.warning(f'QQ turn error={type(error).__name__} frames={frames}')
-            task = asyncio.create_task(run())
+            task = asyncio.create_task(run())  # noqa: TID251  # active_turns owns this turn; _run cancels and gathers all active turns
             active_turns.add(task)
             task.add_done_callback(active_turns.discard)
 
@@ -655,16 +655,16 @@ class OfficialRuntime:
             vector_worker = await self._optional_feature('semantic',build_vector_worker,self,token)
             self.state, self.reason = "running", "receiving_events"
             interrupted = await self._calls(self._recover_interrupted_turns, token)
-            tasks = [asyncio.create_task(gateway.run(on_dispatch)), asyncio.create_task(probe_account()),
-                     asyncio.create_task(monitor())]
+            tasks = [asyncio.create_task(gateway.run(on_dispatch)), asyncio.create_task(probe_account()),  # noqa: TID251  # _run races account loops and cancels/gathers every task in finally
+                     asyncio.create_task(monitor())]  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if background.proactive is not None:
-                tasks.append(asyncio.create_task(attention_worker()))
+                tasks.append(asyncio.create_task(attention_worker()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if self.sender is not None:
-                tasks.append(asyncio.create_task(self.sender.run()))
+                tasks.append(asyncio.create_task(self.sender.run()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if agent_worker is not None:
-                tasks.append(asyncio.create_task(agent_worker.run_forever()))
+                tasks.append(asyncio.create_task(agent_worker.run_forever()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if vector_worker is not None:
-                tasks.append(asyncio.create_task(vector_worker.run()))
+                tasks.append(asyncio.create_task(vector_worker.run()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             try:
                 done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for finished in done:

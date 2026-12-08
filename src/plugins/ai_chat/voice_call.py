@@ -129,8 +129,8 @@ class VoiceCall:
 
     async def listen(self, ws):
         context = await self.app.db_call(call_context, self.app, self.source)
-        incoming = asyncio.create_task(ws.receive())
-        reply = asyncio.create_task(self.greet(ws))
+        incoming = asyncio.create_task(ws.receive())  # noqa: TID251  # listen races receive against reply and cancels/gathers it in finally
+        reply = asyncio.create_task(self.greet(ws))  # noqa: TID251  # listen races greeting against receive and observes/cancels it in the loop
         turn = 0
         try:
             while True:
@@ -153,14 +153,14 @@ class VoiceCall:
                 if event.get('bytes') is not None:
                     turn += 1
                     self.turns.append({'role': 'user', 'content': [audio_part(event['bytes'])]})
-                    reply = asyncio.create_task(self.reply(ws, context, turn))
+                    reply = asyncio.create_task(self.reply(ws, context, turn))  # noqa: TID251  # listen observes reply completion and cancels/gathers it before the next turn
                 elif json.loads(event['text']) == {'type': 'interrupt'}:
                     # Synthesis can already be done while playback is still queued on the phone.
                     if self.turns and self.turns[-1]['role'] == 'assistant':
                         self.turns.pop()
                 else:
                     raise VoiceError('未知通话操作')
-                incoming = asyncio.create_task(ws.receive())
+                incoming = asyncio.create_task(ws.receive())  # noqa: TID251  # listen awaits the next event and cancels/gathers it in finally
         finally:
             tasks = [incoming, reply] if reply else [incoming]
             for task in tasks:

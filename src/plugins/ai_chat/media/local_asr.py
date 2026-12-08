@@ -64,7 +64,7 @@ async def _process(argv, current, timeout):
         if process.returncode:
             raise MediaDenied('asr_process_failed')
         return bytes(value)
-    task = asyncio.create_task(read())
+    task = asyncio.create_task(read())  # noqa: TID251  # _process awaits the read result and cancels/drains it in finally
     try:
         async with asyncio.timeout(timeout):
             while not task.done():

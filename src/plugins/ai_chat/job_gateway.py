@@ -194,7 +194,7 @@ class _ModelRequest:
                             observer = getattr(request.state,'model_usage',None)
                             if observer is not None:receipt.observe(observer.finish())
                             await receipt.finish()
-            if receipt is not None:await drain(asyncio.create_task(cleanup()))
+            if receipt is not None:await drain(asyncio.create_task(cleanup()))  # noqa: TID251  # request cleanup drains billing finalization before returning
             else:await cleanup()
 
 
@@ -264,7 +264,7 @@ class JobGateway:
                         app.router.routes.append(Route(path,_ModelRequest(self,self.vm_handler,vm_only=True,write=write),methods=[method]))
                 self.http = _Server(uvicorn.Config(app, host='127.0.0.1', port=self.port, log_level='warning',
                                                    access_log=False, lifespan='off'))
-                self.http_task = asyncio.create_task(self.http.serve())
+                self.http_task = asyncio.create_task(self.http.serve())  # noqa: TID251  # JobGateway retains it, checks startup completion, and gathers it in close
             while not self.http.started:
                 if self.http_task.done():
                     self.http_task.result()
@@ -583,7 +583,7 @@ class JobGateway:
         name = payload['name']
 
         async def events():
-            task = asyncio.create_task(session.execute_tool(name, arguments))
+            task = asyncio.create_task(session.execute_tool(name, arguments))  # noqa: TID251  # events streams completion and cancels/drains the tool on disconnect
             try:
                 while not task.done():
                     await asyncio.wait({task}, timeout=self.tool_heartbeat_seconds)

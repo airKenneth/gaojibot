@@ -113,7 +113,9 @@ class AdminRealtimeMonitor:
 
     def start(self) -> None:
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._run())
+            self._task = self.services.background_tasks.spawn(
+                "admin-realtime-monitor", self._run()
+            )
 
     async def _run(self) -> None:
         database_counters: dict[str, tuple[int, int, int]] | None = None

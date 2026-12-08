@@ -94,7 +94,7 @@ class Broker:
                 await process.stdin.drain()
             process.stdin.close()
 
-        pipes = [asyncio.create_task(io) for io in (feed(), drain(process.stdout), drain(process.stderr))]
+        pipes = [asyncio.create_task(io) for io in (feed(), drain(process.stdout), drain(process.stderr))]  # noqa: TID251  # _run gathers all pipes and cancels/drains them on failure
         try:
             async with asyncio.timeout(timeout):
                 _, out, err = await asyncio.gather(*pipes)

@@ -133,7 +133,7 @@ class OfficialSender(SenderPump):
             except (TimeoutError, asyncio.CancelledError) as caught:
                 log.info('QQ send mode=%s seconds=%.2f result=unknown code=timeout', mode, self.clock() - started)
                 error = QQAPIError('transport_ambiguous', stage='send')
-                await drain(asyncio.create_task(self._calls(self.outbox.fail, self.token, delivery_id,
+                await drain(asyncio.create_task(self._calls(self.outbox.fail, self.token, delivery_id,  # noqa: TID251  # _send drains the exact settlement call before returning or re-raising
                     'possibly_not_sent', reservation=reservation, error=error)))
                 if isinstance(caught, asyncio.CancelledError):
                     raise
@@ -144,7 +144,7 @@ class OfficialSender(SenderPump):
             log.info('QQ send mode=%s seconds=%.2f result=%s code=%s', mode, elapsed,
                 error.category if error else 'accepted', error.code if error else 0)
             if error is None:
-                return await drain(asyncio.create_task(self._record(reservation, response)))
+                return await drain(asyncio.create_task(self._record(reservation, response)))  # noqa: TID251  # _send drains receipt capture and finalization before returning
             if error.accepted is not False:
                 return await self._calls(self.outbox.fail, self.token, delivery_id,
                     'possibly_not_sent', reservation=reservation, error=error)

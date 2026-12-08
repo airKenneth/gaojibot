@@ -114,7 +114,7 @@ async def mirror(viewer, cdp, width, height):
     await send('Emulation.setDeviceMetricsOverride', {'width': width, 'height': height,
                                                       'deviceScaleFactor': 0, 'mobile': False})
     await send('Page.startScreencast', {'format': 'jpeg', 'quality': 75})
-    tasks = [asyncio.create_task(pump()) for pump in (frames, input_events)]
+    tasks = [asyncio.create_task(pump()) for pump in (frames, input_events)]  # noqa: TID251  # mirror awaits the first pump and cancels/gathers both in finally
     try:
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:

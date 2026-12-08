@@ -265,8 +265,8 @@ class GatewayConnection:
             await self._socket.close()
 
     async def _pause(self, delay: float) -> None:
-        sleeper = asyncio.create_task(self.sleep(max(0.0, delay)))
-        stopper = asyncio.create_task(self._stop.wait())
+        sleeper = asyncio.create_task(self.sleep(max(0.0, delay)))  # noqa: TID251  # _pause races delay against stop and cancels/gathers both tasks
+        stopper = asyncio.create_task(self._stop.wait())  # noqa: TID251  # _pause races stop against delay and cancels/gathers both tasks
         try:
             await asyncio.wait((sleeper, stopper), return_when=asyncio.FIRST_COMPLETED)
             if sleeper.done():
@@ -278,8 +278,8 @@ class GatewayConnection:
             await asyncio.gather(sleeper, stopper, return_exceptions=True)
 
     async def _hello(self, socket) -> dict:
-        receiver = asyncio.create_task(socket.receive())
-        timer = asyncio.create_task(self.sleep(self.hello_timeout))
+        receiver = asyncio.create_task(socket.receive())  # noqa: TID251  # _hello races socket receive against timeout and cancels/gathers both
+        timer = asyncio.create_task(self.sleep(self.hello_timeout))  # noqa: TID251  # _hello cancels and gathers this timer after the race
         try:
             done, _ = await asyncio.wait((receiver, timer), return_when=asyncio.FIRST_COMPLETED)
             if receiver not in done:
@@ -397,8 +397,8 @@ class GatewayConnection:
             self._established.set()
 
     async def _ready_watchdog(self) -> None:
-        timer = asyncio.create_task(self.sleep(self.hello_timeout))
-        established = asyncio.create_task(self._established.wait())
+        timer = asyncio.create_task(self.sleep(self.hello_timeout))  # noqa: TID251  # _ready_watchdog cancels and gathers this timeout after the race
+        established = asyncio.create_task(self._established.wait())  # noqa: TID251  # _ready_watchdog cancels and gathers this waiter after the race
         try:
             await asyncio.wait((timer, established), return_when=asyncio.FIRST_COMPLETED)
             if not self._established.is_set():
@@ -474,11 +474,11 @@ class GatewayConnection:
                 self._established.clear()
                 queue = asyncio.Queue(maxsize=self.max_dispatch_queue)
                 self._dispatch_queue = queue
-                worker = asyncio.create_task(self._dispatch_worker(queue, on_dispatch))
+                worker = asyncio.create_task(self._dispatch_worker(queue, on_dispatch))  # noqa: TID251  # _session observes first failure and cancels/gathers all session tasks
                 self._dispatch_task = worker
-                heartbeat = asyncio.create_task(self._heartbeat(socket, interval / 1000))
-                receiver = asyncio.create_task(self._receive(socket, queue))
-                watchdog = asyncio.create_task(self._ready_watchdog())
+                heartbeat = asyncio.create_task(self._heartbeat(socket, interval / 1000))  # noqa: TID251  # _session races loops then cancels/gathers all session tasks
+                receiver = asyncio.create_task(self._receive(socket, queue))  # noqa: TID251  # _session races loops then cancels/gathers all session tasks
+                watchdog = asyncio.create_task(self._ready_watchdog())  # noqa: TID251  # _session races loops then cancels/gathers all session tasks
                 tasks = (worker, receiver, heartbeat, watchdog)
                 failure = None
                 try:

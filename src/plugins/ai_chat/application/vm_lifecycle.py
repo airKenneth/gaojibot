@@ -117,7 +117,7 @@ class VMLifecycle:
             return {'ok': False, 'error': 'units_wake_rate_limited', 'said': '唤醒过于频繁，已限流。'}
         recent.append(now)
         self.wake_timestamps[endpoint.key] = recent
-        task = asyncio.create_task(self._run_wake(endpoint, clean, unit=unit))
+        task = asyncio.create_task(self._run_wake(endpoint, clean, unit=unit))  # noqa: TID251  # wake_tasks owns this task; close cancels and gathers it
         self.wake_tasks.add(task)
         task.add_done_callback(self.wake_tasks.discard)
         return {'ok': True, 'accepted': True}
@@ -191,7 +191,7 @@ class VMLifecycle:
 
     async def start(self):
         self.app.gateway_router.register_lifecycle(self.lease.account_key, self)
-        self.restoring = asyncio.create_task(self.restore())
+        self.restoring = asyncio.create_task(self.restore())  # noqa: TID251  # close cancels and gathers the restore task
 
     async def restore(self):
         try:

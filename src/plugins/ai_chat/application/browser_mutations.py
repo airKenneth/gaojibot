@@ -74,7 +74,7 @@ async def mutate(browser, endpoint, *, authorize, key, action, domain='', expect
                 await browser.calls(browser.check,endpoint,authorize,route)
                 dispatched = True
                 executable = '/opt/gaoji-tools/bin/python' if action=='logout' else '/usr/bin/python3'
-                pending = asyncio.create_task(browser.manager._guest_exec(sid,executable,['-I','-c',script(request)],timeout=35))
+                pending = asyncio.create_task(browser.manager._guest_exec(sid,executable,['-I','-c',script(request)],timeout=35))  # noqa: TID251  # command polls, awaits, and cancels/gathers this exact dispatch task
                 try:
                     while not pending.done():
                         await browser.calls(browser.check,endpoint,authorize,route)

@@ -145,8 +145,8 @@ class VMReads:
         from ..model_billing import scoped
 
         with scoped(self.app, request.state.channel.identity.endpoint, "semantic_index", current=request.state.channel.current):
-            work = asyncio.create_task(handler.implementation(turn, arguments))
-        closed = asyncio.create_task(disconnected())
+            work = asyncio.create_task(handler.implementation(turn, arguments))  # noqa: TID251  # execute races work against disconnect and cancels/gathers both below
+        closed = asyncio.create_task(disconnected())  # noqa: TID251  # execute races disconnect against work and cancels/gathers both below
         try:
             await asyncio.wait((work, closed), return_when=asyncio.FIRST_COMPLETED)
             if closed.done():
@@ -216,7 +216,7 @@ class VMHTTP:
     async def _export_bounded(self, scope, path: str, cap: int) -> bytes:
         current = scope.identity
         await scope.current()
-        pending = asyncio.create_task(
+        pending = asyncio.create_task(  # noqa: TID251  # _export_bounded polls this request and cancels/gathers it in finally
             self.manager.export_artifact(workspace_owner(current.endpoint), current.sandbox_id, path, file_only=True, max_bytes=cap)
         )
         try:

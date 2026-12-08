@@ -57,7 +57,7 @@ class RequestReceipt:
             self.call_id = await self.context.calls(self.context.store.begin,self.context.source,self.profile)
         # Even if admission is cancelled while its DB thread commits, retain
         # the exact call_id so the caller's finally can finish it as unknown.
-        await drain(asyncio.create_task(begin()))
+        await drain(asyncio.create_task(begin()))  # noqa: TID251  # start drains this transaction even if admission is cancelled
         if self.context.current is not None:await self.context.current()
 
     def observe(self,usage):
@@ -67,7 +67,7 @@ class RequestReceipt:
     async def finish(self):
         if self.call_id is None:return
         if self.finished is None:
-            self.finished = asyncio.create_task(self.context.calls(self.context.store.finish,self.call_id,self.usage))
+            self.finished = asyncio.create_task(self.context.calls(self.context.store.finish,self.call_id,self.usage))  # noqa: TID251  # finish drains this receipt update before returning
         await drain(self.finished)
 
 
@@ -95,5 +95,5 @@ class BilledStream:
                     result = close()
                     if inspect.isawaitable(result):await result
             finally:await self.receipt.finish()
-        if self.closing is None:self.closing = asyncio.create_task(finish())
+        if self.closing is None:self.closing = asyncio.create_task(finish())  # noqa: TID251  # close drains the single stream/accounting cleanup in this method
         await drain(self.closing)

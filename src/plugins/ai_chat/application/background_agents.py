@@ -381,7 +381,7 @@ class BackgroundAgents:
                     self.app.logger.exception('Background result %s could not be delivered', key)
         for row in await self.calls(self.store.pending_results, self.token.account_key):
             if row['job_id'] not in self.results:
-                self.results[row['job_id']] = asyncio.create_task(present(self, row))
+                self.results[row['job_id']] = asyncio.create_task(present(self, row))  # noqa: TID251  # reconcile observes task results; close cancels/gathers all retained deliveries
 
     async def close(self):
         if self.vm_lifecycle is not None:

@@ -88,7 +88,7 @@ class VMAPIAuthority:
                 scope = self.scopes[identity] = RequestScope(source={'endpoint_key':current.endpoint.key},
                     current=check,caller_ref=current.caller_ref,identity=current,generation=generation)
             if self.monitor is None:
-                self.monitor = asyncio.create_task(self._monitor())
+                self.monitor = asyncio.create_task(self._monitor())  # noqa: TID251  # VMAPIAuthority.close cancels and gathers its monitor
             return scope
         except VMDenied as error:
             raise HTTPException(error.status,str(error)) from None

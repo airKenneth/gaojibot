@@ -111,7 +111,7 @@ async def build_owned_context(builder, *args, **kwargs):
         context = builder(*args, **kwargs, _construction=resources)
         await resources.close_retired()
     except BaseException:
-        cleanup = asyncio.create_task(resources.aclose())
+        cleanup = asyncio.create_task(resources.aclose())  # noqa: TID251  # build_owned_context shields until cleanup completes before re-raising
         cancelled = None
         while not cleanup.done():
             try:

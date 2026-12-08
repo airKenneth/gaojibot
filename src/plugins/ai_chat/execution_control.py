@@ -12,7 +12,7 @@ from .billing_context import drain
 
 
 async def guarded_wait(awaitable, current, *, timeout=45, interval=0.2):
-    task = asyncio.create_task(awaitable)
+    task = asyncio.create_task(awaitable)  # noqa: TID251  # guarded_wait returns its result or cancels/drains it in finally
     try:
         async with asyncio.timeout(timeout):
             while True:

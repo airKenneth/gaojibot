@@ -68,7 +68,7 @@ class BrowserRuntime:
             script = ("import base64,json;from pathlib import Path;scope={'__name__':'browser_state'};"
                 "exec(compile(base64.b64decode("+repr(payload)+"),'<browser-state>','exec'),scope);"
                 "print(json.dumps(dict(scope['domains'](),boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip())))")
-            pending = asyncio.create_task(self.manager._guest_exec(sid,'/usr/bin/python3',['-I','-S','-c',script],timeout=10))
+            pending = asyncio.create_task(self.manager._guest_exec(sid,'/usr/bin/python3',['-I','-S','-c',script],timeout=10))  # noqa: TID251  # inspect polls then awaits pending and cancels/gathers it in finally
             try:
                 while not pending.done():
                     await self.calls(self.check,endpoint,authorize,route)

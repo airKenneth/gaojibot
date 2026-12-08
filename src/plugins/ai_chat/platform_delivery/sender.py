@@ -93,7 +93,7 @@ class SenderPump:
             return self._tasks[delivery_id]
         if not self._slots.send.acquire(blocking=False):
             return None
-        task = self._tasks[delivery_id] = asyncio.create_task(self._deliver(delivery_id))
+        task = self._tasks[delivery_id] = asyncio.create_task(self._deliver(delivery_id))  # noqa: TID251  # _tasks owns each send; _finished observes errors and stop cancels/gathers them
         task.add_done_callback(partial(self._finished, delivery_id))
         return task
 
@@ -127,7 +127,7 @@ class SenderPump:
                 if delivery_id in self._unrecorded:
                     raise
                 try:
-                    await drain(asyncio.create_task(self._calls(self.outbox.settle_send_error, self.token, delivery_id)))
+                    await drain(asyncio.create_task(self._calls(self.outbox.settle_send_error, self.token, delivery_id)))  # noqa: TID251  # _deliver drains settlement before propagating the original send error
                 except Exception as settlement:
                     self._halt()
                     log.error('%s send settlement failed delivery=%s: %s', self.account.platform, delivery_id, type(settlement).__name__)

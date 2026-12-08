@@ -63,7 +63,7 @@ class MessageVectorWorker:
         except asyncio.CancelledError:
             # Generic workers defer cancellation. This single-attempt original
             # index job must instead remain terminal, after billing is drained.
-            await drain(asyncio.create_task(self.runtime._calls(self.runtime.jobs.mark_failed,
+            await drain(asyncio.create_task(self.runtime._calls(self.runtime.jobs.mark_failed,  # noqa: TID251  # execute drains this terminal settlement before re-raising cancellation
                 job.job_id,job.lease_owner,'semantic_interrupted_unknown',retryable=False,lease_generation=job.lease_generation)))
             raise
 
@@ -75,7 +75,7 @@ class MessageVectorWorker:
             await asyncio.sleep(5)
 
     async def run(self):
-        tasks = [asyncio.create_task(self.poll()),asyncio.create_task(self.worker.run_forever())]
+        tasks = [asyncio.create_task(self.poll()),asyncio.create_task(self.worker.run_forever())]  # noqa: TID251  # run races both loops and cancels/gathers them in finally
         try:
             done,_ = await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
             for task in done:await task

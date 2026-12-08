@@ -169,8 +169,8 @@ class DiscordRuntime:
             checkpoint = await self._calls(self.store.checkpoint, self._token)
             self.gateway = self.gateway_factory(self.loaded.token, session=checkpoint, on_session=self._session)
             await self.sender.recover()
-            self._task = asyncio.create_task(self._serve())
-            waiter = asyncio.create_task(self.ready.wait())
+            self._task = asyncio.create_task(self._serve())  # noqa: TID251  # start retains the service task; stop cancels and gathers it
+            waiter = asyncio.create_task(self.ready.wait())  # noqa: TID251  # start races readiness against service exit and cancels/gathers this waiter
             try:
                 async with asyncio.timeout(30):
                     done, _ = await asyncio.wait((waiter, self._task), return_when=asyncio.FIRST_COMPLETED)

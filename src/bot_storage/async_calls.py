@@ -32,7 +32,7 @@ class DatabaseCalls:
         async with self._slots:
             if self._closed:
                 raise RuntimeError("Database calls are closed")
-            work = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
+            work = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))  # noqa: TID251  # shielded and drained here because cancelling a database write cannot stop its thread
             self._pending.add(work)
             try:
                 return await asyncio.shield(work)

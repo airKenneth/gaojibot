@@ -155,9 +155,9 @@ class GatewayConnection:
                         "properties": {"os": sys.platform, "browser": "gaoji", "device": "gaoji"},
                     }})
                 queue = asyncio.Queue(maxsize=64)
-                self._worker = asyncio.create_task(self._dispatch(queue, on_dispatch))
-                tasks = (self._worker, asyncio.create_task(self._receive(ws, queue, interval)),
-                         asyncio.create_task(self._heartbeat(ws, interval)))
+                self._worker = asyncio.create_task(self._dispatch(queue, on_dispatch))  # noqa: TID251  # _connect awaits the first completed worker and cancels/drains the race group in finally
+                tasks = (self._worker, asyncio.create_task(self._receive(ws, queue, interval)),  # noqa: TID251  # _connect awaits the first completed worker and cancels/drains the race group in finally
+                         asyncio.create_task(self._heartbeat(ws, interval)))  # noqa: TID251  # _connect cancels and gathers every race task in finally
                 try:
                     done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                     for task in tasks:

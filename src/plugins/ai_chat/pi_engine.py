@@ -484,7 +484,7 @@ class PiEngine:
         remaining = max(0, deadline - self.clock())
         if not remaining:
             return False
-        task = asyncio.create_task(self.gateway.start())
+        task = asyncio.create_task(self.gateway.start())  # noqa: TID251  # _start_gateway awaits the result or cancels/drains it at its deadline
         try:
             done, _ = await asyncio.wait({task}, timeout=remaining)
             if task in done:
@@ -565,7 +565,7 @@ class PiEngine:
                 async def _do_stop():
                     with contextlib.suppress(Exception):
                         await asyncio.wait_for(self.guest_exec(vm, stop_script(job_id)), STOP_TIMEOUT)
-                stop_task = asyncio.create_task(_do_stop())
+                stop_task = asyncio.create_task(_do_stop())  # noqa: TID251  # stop_unit retains and drains the stop request
             await drain(stop_task)
 
         async def sync_steers():
@@ -651,7 +651,7 @@ class PiEngine:
                         final_state = recheck
                         return False
 
-        work = asyncio.create_task(drive())
+        work = asyncio.create_task(drive())  # noqa: TID251  # __call__ awaits work or cancels/drains it on deadline or caller cancellation
         try:
             done, _ = await asyncio.wait({work}, timeout=max(0, row['deadline_at'] - self.clock()))
             if work not in done:
@@ -679,7 +679,7 @@ class PiEngine:
             user_cancelled = True
             if is_cancelled is not None:
                 with contextlib.suppress(Exception):
-                    user_cancelled = bool(await drain(asyncio.create_task(is_cancelled())))
+                    user_cancelled = bool(await drain(asyncio.create_task(is_cancelled())))  # noqa: TID251  # __call__ drains the cancellation check before propagating cancellation
             if user_cancelled:
                 await stop_unit()
             if token is not None:
