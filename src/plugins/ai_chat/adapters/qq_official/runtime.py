@@ -350,7 +350,7 @@ class OfficialRuntime:
                         delay = self.retry_seconds
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001  # supervisor reports the original while callers receive a fixed safe diagnostic
             # Supervisor logs its exception; only a fixed safe diagnostic leaves.
             raise RuntimeError("Official ingress lifecycle failed") from None
 
