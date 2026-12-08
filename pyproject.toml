@@ -43,6 +43,7 @@ package = false
 [dependency-groups]
 dev = [
     "basedpyright>=1.40.2",
+    "import-linter>=2.17",
     "ruff>=0.14,<1",
 ]
 
@@ -368,3 +369,23 @@ typeCheckingMode = "standard"
 strict = ["src/bot_storage", "src/plugins/ai_chat/agent_loop.py"]
 pythonVersion = "3.12"
 baselineFile = ".basedpyright/baseline.json"
+
+[tool.importlinter]
+root_package = "src"
+
+[[tool.importlinter.contracts]]
+name = "bot_storage has no platform dependencies"
+type = "forbidden"
+source_modules = ["src.bot_storage"]
+forbidden_modules = ["src.plugins", "src.qq_official", "src.discord_api"]
+
+[[tool.importlinter.contracts]]
+name = "QQ and Discord adapters are independent"
+type = "independence"
+modules = ["src.plugins.ai_chat.adapters.qq_official", "src.plugins.ai_chat.adapters.discord"]
+
+[[tool.importlinter.contracts]]
+name = "agent_loop has no platform dependencies"
+type = "forbidden"
+source_modules = ["src.plugins.ai_chat.agent_loop"]
+forbidden_modules = ["src.plugins.ai_chat.adapters", "src.qq_official", "src.discord_api"]
