@@ -6,6 +6,7 @@ health at a point in time, never authority to execute or send.
 from __future__ import annotations
 
 import asyncio
+import logging
 from copy import deepcopy
 import time
 from fastapi.responses import JSONResponse
@@ -48,7 +49,9 @@ class OfficialObservability:
             host=account.services.host
             raw=host.download_status() if host is not None else {}
             if type(raw) is not dict:raw={}
-        except Exception:raw={}
+        except Exception as error:  # noqa: BLE001  # report unavailable host status and retain the degraded snapshot
+            logging.getLogger(__name__).warning('Official host status download failed error=%s', type(error).__name__)
+            raw={}
         return {key:raw.get(key) is True for key in keys}
 
     async def details(self,*,section,limit=20,cursor=None):
@@ -59,7 +62,8 @@ class OfficialObservability:
             reader=OfficialDetails(runtime,clock=self.clock)
             result=await runtime._calls(reader.read,section=section,limit=limit,cursor=cursor)
         except DetailsUnavailable:raise
-        except Exception:raise DetailsUnavailable() from None
+        except Exception:  # noqa: BLE001  # hide arbitrary store failures behind the fixed diagnostics error
+            raise DetailsUnavailable() from None
         if runtime is not self.account.adapter or self._closed:raise DetailsUnavailable()
         return result
 
@@ -105,7 +109,9 @@ class OfficialObservability:
             token=getattr(runtime,'_token',None)
             if token is not None:
                 try:value=await runtime._calls(self._read,runtime,token,now)
-                except Exception:value=_disabled(now,True,'diagnostics_unavailable')
+                except Exception as error:  # noqa: BLE001  # report failed health sampling and publish a degraded snapshot
+                    logging.getLogger(__name__).warning('Official health sample failed error=%s', type(error).__name__)
+                    value=_disabled(now,True,'diagnostics_unavailable')
             else:value['reason']='lease_unavailable';value['state']='degraded'
             # Replacement/stop during the query cannot produce a healthy result.
             if runtime is not self.account.adapter or token is not getattr(runtime,'_token',None):
