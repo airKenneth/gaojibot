@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 from typing import Any
 
 
@@ -53,7 +54,7 @@ class ConstructionResources:
                 # Keep ownership so complete construction rollback can retry
                 # cleanup under its shield on the same event loop.
                 raise
-            except Exception:
+            except Exception:  # noqa: BLE001  # a failed optional close is recorded before construction rollback continues
                 self._failed()
             self.forget(resource)
 
@@ -64,8 +65,8 @@ class ConstructionResources:
     def _failed(self) -> None:
         try:
             self.logger.warning("Application construction cleanup failed.")
-        except Exception:
-            pass
+        except Exception:  # report failure of the injected logger through the standard logger
+            logging.getLogger(__name__).exception("Application cleanup logger failed.")
 
     def close_one(self, resource) -> None:
         # Existing synchronous soft-failure cleanup, retaining its exception
@@ -86,7 +87,7 @@ class ConstructionResources:
                 continue
             try:
                 resource.close()
-            except BaseException:
+            except BaseException:  # noqa: BLE001  # record cleanup failure and continue closing remaining synchronous resources
                 self._failed()
         self._resources = list(reversed(pending))
 
@@ -97,7 +98,7 @@ class ConstructionResources:
                 result = resource.close()
                 if inspect.isawaitable(result):
                     await result
-            except BaseException:
+            except BaseException:  # noqa: BLE001  # record cleanup failure without replacing the construction failure
                 # We are already unwinding a construction failure. Cleanup of
                 # one resource cannot replace the original control exception or
                 # skip the remaining resources, especially the shared pool.

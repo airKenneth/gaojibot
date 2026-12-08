@@ -67,6 +67,27 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(dict(os.environ),original)
 
 class OwnedConstructionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cleanup_and_logger_failures_are_reported_without_masking_original(self):
+        original = RuntimeError('TEST_PRIMARY_FAILURE')
+
+        class BrokenLogger:
+            def warning(self, *_args, **_kwargs):
+                raise RuntimeError('TEST_LOGGER_FAILURE')
+
+        class Resource:
+            async def close(self):
+                raise RuntimeError('TEST_CLEANUP_FAILURE')
+
+        def build(*args, _construction, **kwargs):
+            _construction.own(Resource())
+            raise original
+
+        with self.assertLogs('src.plugins.ai_chat.application_construction', level='ERROR') as captured:
+            with self.assertRaises(RuntimeError) as result:
+                await build_owned_context(build, logger=BrokenLogger())
+        self.assertIs(result.exception, original)
+        self.assertTrue(any('Application cleanup logger failed' in line for line in captured.output))
+
     async def test_rollback_closes_on_same_loop_and_preserves_original_error(self):
         loop=asyncio.get_running_loop();seen=[];failure=ValueError('PRIVATE_FAILURE')
         class Resource:
