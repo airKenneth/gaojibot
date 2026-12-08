@@ -65,7 +65,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(fake.wait_ready(), 5)
         except TimeoutError:
             self.fail(f'gateway not ready: {runtime.status()} {self.logger.mock_calls}')
-        await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")
+        await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'")
         self.assertIsNotNone(runtime.sender)
         return runtime
 
@@ -100,7 +100,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(runtime.status()["turn_execution_connected"])
             self.assertTrue(runtime.status()["durable_sender_connected"])
             source = await self.incoming(fake)
-            inbound = (await self.wait_db("""SELECT canonical_message_id,dispatch_job_id FROM qq_official_inbound_events
+            inbound = (await self.wait_db("""SELECT canonical_message_id,dispatch_job_id FROM platform_inbound_events
                 WHERE native_message_id=? AND status='processed'""", (source,)))[0]
             endpoint = EndpointKey(runtime.loaded.account, "private", "TEST_RUNTIME_OWNER")
             turn = await runtime._calls(journal.start_turn, endpoint.scope,
@@ -137,9 +137,9 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sent['payload']['msg_id'], 'TEST_BIND_CREATE')
             code = re.search(r'群绑定码：([0-9]{6})', sent['payload']['content']).group(1)
             self.assertTrue((await asyncio.to_thread(self.query,
-                'SELECT owner_link_code_hmac FROM qq_official_accounts WHERE owner_link_code_hmac IS NOT NULL'))[0]['owner_link_code_hmac'])
+                'SELECT owner_link_code_hmac FROM platform_accounts WHERE owner_link_code_hmac IS NOT NULL'))[0]['owner_link_code_hmac'])
             for table in ('delivery_plans', 'deliveries', 'delivery_attempts', 'delivery_receipts',
-                          'messages', 'qq_official_inbound_events'):
+                          'messages', 'platform_inbound_events'):
                 rows = await asyncio.to_thread(self.query, 'SELECT * FROM ' + table)
                 self.assertNotIn(code, json.dumps(rows, default=str), table)
             self.assertNotIn(code, repr(self.logger.mock_calls) + repr(runtime.status()))
@@ -148,7 +148,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 'author': {'member_openid': 'TEST_BIND_MEMBER'}, 'content': code,
                 'timestamp': datetime.now(timezone.utc).isoformat(),
             })
-            bound = (await self.wait_db("SELECT control_decision_code FROM qq_official_inbound_events WHERE native_message_id='TEST_GROUP_BIND'"))[0]
+            bound = (await self.wait_db("SELECT control_decision_code FROM platform_inbound_events WHERE native_message_id='TEST_GROUP_BIND'"))[0]
             self.assertEqual(bound['control_decision_code'], 'confirmed')
             endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_BIND_GROUP')
             member = ActorKey(runtime.loaded.account, 'group_member', 'TEST_BIND_GROUP', 'TEST_BIND_MEMBER')
@@ -161,10 +161,10 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 'author': {'member_openid': 'TEST_BIND_MEMBER'}, 'content': '/绑定群 ' + code,
                 'timestamp': datetime.now(timezone.utc).isoformat(),
             })
-            replay = (await self.wait_db("SELECT control_decision_code FROM qq_official_inbound_events WHERE native_message_id='TEST_BIND_REPLAY'"))[0]
+            replay = (await self.wait_db("SELECT control_decision_code FROM platform_inbound_events WHERE native_message_id='TEST_BIND_REPLAY'"))[0]
             self.assertEqual(replay['control_decision_code'], 'invalid')
             self.assertNotIn(code, json.dumps(await asyncio.to_thread(self.query,
-                'SELECT * FROM qq_official_inbound_events'), default=str))
+                'SELECT * FROM platform_inbound_events'), default=str))
             await runtime.stop()
 
     async def test_owner_code_never_bypasses_the_process_send_limit(self):
@@ -174,7 +174,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             runtime = await self.open_runtime(fake)
             with slots:
                 await self.incoming(fake, 'TEST_FULL', '/绑定群')
-                await self.wait_db("""SELECT 1 FROM qq_official_inbound_events e JOIN qq_official_accounts a USING(account_key)
+                await self.wait_db("""SELECT 1 FROM platform_inbound_events e JOIN platform_accounts a USING(account_key)
                     WHERE e.native_message_id='TEST_FULL' AND e.control_decision_code='owner_code_issued'
                       AND a.owner_link_code_hmac IS NULL""")
                 self.assertFalse(fake.received)
@@ -191,7 +191,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 'author': {'member_openid': 'TEST_MEMBER'}, 'content': '/绑定群',
                 'timestamp': datetime.now(timezone.utc).isoformat(),
             })
-            receipt = (await self.wait_db("SELECT control_decision_code,payload_json FROM qq_official_inbound_events WHERE native_message_id='TEST_BIND_GUIDE'"))[0]
+            receipt = (await self.wait_db("SELECT control_decision_code,payload_json FROM platform_inbound_events WHERE native_message_id='TEST_BIND_GUIDE'"))[0]
             self.assertEqual(receipt, {'control_decision_code': 'guide', 'payload_json': None})
             await self.eventually(lambda: any(item['kind'] == 'group' for item in fake.received))
             payload = next(item['payload'] for item in fake.received if item['kind'] == 'group')
@@ -207,7 +207,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with verified_ready_platform() as fake:
             first = await self.open_runtime(fake)
             source = await self.incoming(fake)
-            await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=? AND status='processed'", (source,))
+            await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status='processed'", (source,))
             entered, release = threading.Event(), threading.Event()
             self.addCleanup(release.set)
             original = first.outbox.capture_receipt
@@ -251,7 +251,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await runtime.start())
             await asyncio.wait_for(fake.wait_ready(),5)
             source=await self.incoming(fake)
-            await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=? AND status='processed'",(source,))
+            await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status='processed'",(source,))
             plan=await self.enqueue(runtime,source)
             await self.wait_db("SELECT delivery_id FROM deliveries WHERE delivery_id=? AND status='committed'",(plan.delivery_ids[0],))
             self.assertEqual(len(fake.received),1)

@@ -91,7 +91,7 @@ def enqueue_plan(cursor, *, token, requester, logical_key, source_scope_key, exp
             or not isinstance(source_native_message_id, str)
             or len(source_native_message_id.encode()) > 256):
         raise OutboxInvariantError("invalid_delivery_namespace")
-    endpoint_row = cursor.execute("""SELECT * FROM qq_official_endpoints
+    endpoint_row = cursor.execute("""SELECT * FROM platform_endpoints
         WHERE account_key=? AND endpoint_key=? FOR UPDATE""", (token.account_key, endpoint.key)).fetchone()
     if endpoint_row is None or EndpointKey.parse(endpoint_row["endpoint_key"]) != endpoint:
         raise OutboxInvariantError("delivery_endpoint_unavailable")
@@ -409,7 +409,7 @@ class OutboxStore:
                            "attempt_id": attempt["attempt_id"], "receipt_id": receipt_id,
                            "time_source": "receipt_observed", **metadata}, transaction_cursor=cursor)
             canonical = stored.canonical_message_id
-            cursor.execute("""INSERT INTO qq_official_messages
+            cursor.execute("""INSERT INTO platform_messages
                 (message_id,account_key,endpoint_key,native_message_id,canonical_message_id,direction,ref_msg_idx,created_at)
                 VALUES (?,?,?,?,?,'outbound',?,?) ON CONFLICT(endpoint_key,native_message_id) DO NOTHING""",
                 (secrets.token_hex(16), token.account_key, endpoint.key, native, canonical, quoted_index, now))

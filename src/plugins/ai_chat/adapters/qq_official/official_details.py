@@ -73,7 +73,7 @@ class OfficialDetails:
             c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
             c.execute("SET LOCAL statement_timeout = '1000ms'")
             checkpoint=c.execute('''SELECT session_id,durable_seq,fencing_epoch,pause_reason,updated_at
-                FROM qq_official_accounts WHERE account_key=?''',(self.account,)).fetchone()
+                FROM platform_accounts WHERE account_key=?''',(self.account,)).fetchone()
             if checkpoint is None:raise DetailsUnavailable()
             health=getattr(getattr(self.runtime,'_gateway',None),'health',{})
             health=health if type(health) is dict else {}
@@ -91,7 +91,7 @@ class OfficialDetails:
         rows=c.execute('''SELECT * FROM (
             SELECT execution_id AS identity,endpoint_key,requester_actor_key,state,execution_kind,result_status,
                 reason_code,deadline_at,deadline_at AS result_deadline_at,created_at,updated_at,plan_id,journal_turn_id
-            FROM qq_official_turn_executions WHERE account_key=? AND created_at<=?
+            FROM platform_turn_executions WHERE account_key=? AND created_at<=?
             UNION ALL
             SELECT job_id::text AS identity,endpoint_key,actor_key AS requester_actor_key,state,'agent' AS execution_kind,
                 state AS result_status,'' AS reason_code,deadline_at,NULL::bigint AS result_deadline_at,
@@ -136,7 +136,7 @@ class OfficialDetails:
 
     def _bindings(self,c,as_of,count,offset):
         rows=c.execute('''SELECT endpoint_key,kind,binding_state,membership_state,generation,route_epoch,
-            capability_revision,updated_at FROM qq_official_endpoints WHERE account_key=? AND created_at<=?
+            capability_revision,updated_at FROM platform_endpoints WHERE account_key=? AND created_at<=?
             ORDER BY created_at DESC,endpoint_key DESC LIMIT ? OFFSET ?''',
             (self.account,as_of,count,offset)).fetchall()
         return [{'ref':self._ref('endpoint',r['endpoint_key']),'kind':finite(r['kind'],('group','private'),'other'),

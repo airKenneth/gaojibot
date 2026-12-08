@@ -119,7 +119,7 @@ class TurnCheckpointRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     log.seek(0)
                 return {'children': [(p.pid, p.returncode) for p in processes],
                     'logs': [log.read()[-12000:] for log in logs],
-                    'executions': self.query('SELECT execution_id,state,reason_code,journal_turn_id,plan_id FROM qq_official_turn_executions'),
+                    'executions': self.query('SELECT execution_id,state,reason_code,journal_turn_id,plan_id FROM platform_turn_executions'),
                     'turns': self.query('SELECT turn_id,status,final_text FROM agent_turns'),
                     'events': self.query('SELECT loop_sequence,tool_name,state,result_json FROM turn_journal_events ORDER BY event_id'),
                     'deliveries': self.query('SELECT purpose,status,body_json FROM deliveries')}
@@ -134,7 +134,7 @@ class TurnCheckpointRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(marker, b'TEST_EFFECT_PERSISTED\n', diagnostics())
                     await self.wait_db("SELECT delivery_id FROM deliveries WHERE purpose='progress' AND status='committed'", timeout=20)
                     self.assertEqual(len(self.query('SELECT * FROM delivery_receipts WHERE applied_at IS NOT NULL')), 1)
-                    before = self.query('SELECT execution_id,journal_turn_id,state,job_lease_generation FROM qq_official_turn_executions')
+                    before = self.query('SELECT execution_id,journal_turn_id,state,job_lease_generation FROM platform_turn_executions')
                     self.assertEqual(len(before), 1, diagnostics())
                     self.assertEqual(before[0]['state'], 'executing')
                     journal = before[0]['journal_turn_id']
@@ -160,13 +160,13 @@ class TurnCheckpointRecoveryTests(unittest.IsolatedAsyncioTestCase):
                         second = await start(fake, 'second')
                         try:
                             await asyncio.wait_for(waiting.wait(), 20)
-                            self.assertEqual(before, self.query('SELECT execution_id,journal_turn_id,state,job_lease_generation FROM qq_official_turn_executions'))
+                            self.assertEqual(before, self.query('SELECT execution_id,journal_turn_id,state,job_lease_generation FROM platform_turn_executions'))
                             self.assertEqual(len(fake.received), 1)
                         finally:
                             release.set()
                         self.assertIn(await asyncio.wait_for(fake.wait_ready(), 20), (2, 6))
                     try:
-                        outcome = await self.wait_db("""SELECT x.state,x.reason_code,d.status FROM qq_official_turn_executions x
+                        outcome = await self.wait_db("""SELECT x.state,x.reason_code,d.status FROM platform_turn_executions x
                             LEFT JOIN deliveries d ON d.plan_id=x.plan_id AND d.purpose='final'
                             WHERE x.state IN ('cancelled','needs_attention') OR d.status='committed'""", timeout=40)
                     except TimeoutError:
@@ -177,7 +177,7 @@ class TurnCheckpointRecoveryTests(unittest.IsolatedAsyncioTestCase):
                                            predicate=lambda rows: len(rows) >= 3, timeout=20)
                     except TimeoutError:
                         self.fail('TEST recovery did not commit all tool effects: ' + repr(diagnostics()))
-                    after = self.query('SELECT execution_id,journal_turn_id,state,plan_id,job_lease_generation,checkpoint_json FROM qq_official_turn_executions')
+                    after = self.query('SELECT execution_id,journal_turn_id,state,plan_id,job_lease_generation,checkpoint_json FROM platform_turn_executions')
                     self.assertGreater(after[0]['job_lease_generation'], before[0]['job_lease_generation'])
                     self.assertIsNone(after[0]['checkpoint_json'])
                     self.assertEqual(len(after), 1, diagnostics())

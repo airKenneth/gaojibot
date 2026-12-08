@@ -45,11 +45,11 @@ class OutboxFixture(unittest.TestCase):
 
     def provision(self, endpoint):
         with self.tx() as cursor:
-            cursor.execute("""INSERT INTO qq_official_accounts
+            cursor.execute("""INSERT INTO platform_accounts
                 (account_key,platform,enabled,gateway_state,created_at,updated_at)
                 VALUES (?,?,TRUE,'idle',?,?) ON CONFLICT DO NOTHING""",
                 (endpoint.account.key, endpoint.account.platform, self.now, self.now))
-            cursor.execute("""INSERT INTO qq_official_endpoints
+            cursor.execute("""INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,
                  binding_state,membership_state,proactive_state,created_at,updated_at)
                 VALUES (?,?,?,?,?,'active','present','denied',?,?)""",

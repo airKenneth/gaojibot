@@ -40,9 +40,9 @@ class InboxSeamTests(QQOfficialIngestTests):
         with patch.object(qq_inbox, '_record_index', fail_after_index):
             with self.assertRaisesRegex(RuntimeError, 'TEST_QQ_EVIDENCE_FAILURE'):
                 self.process(inbox_id)
-        for table in ('messages', 'qq_official_messages', 'qq_official_message_indexes'):
+        for table in ('messages', 'platform_messages', 'qq_official_message_indexes'):
             self.assertEqual(self.count(table), 0)
-        row, = self.query('SELECT status,canonical_message_id,turn_text FROM qq_official_inbound_events WHERE inbox_id=?',
+        row, = self.query('SELECT status,canonical_message_id,turn_text FROM platform_inbound_events WHERE inbox_id=?',
                          (inbox_id,))
         self.assertEqual((row['status'], row['canonical_message_id'], row['turn_text']), ('pending', None, None))
         self.assertEqual(self.process(inbox_id).status, 'processed')
@@ -65,20 +65,20 @@ class InboxSeamTests(QQOfficialIngestTests):
 
         def fail_after_index(cursor, *args):
             record_index(cursor, *args)
-            self.assertEqual(cursor.execute('SELECT durable_seq FROM qq_official_accounts').fetchone()['durable_seq'], 0)
+            self.assertEqual(cursor.execute('SELECT durable_seq FROM platform_accounts').fetchone()['durable_seq'], 0)
             raise RuntimeError('TEST_QQ_EVIDENCE_FAILURE')
 
         with patch.object(qq_inbox, '_record_index', fail_after_index):
             with self.assertRaisesRegex(RuntimeError, 'TEST_QQ_EVIDENCE_FAILURE'):
                 store.accept(frame, token=self.token, session_id=session)
-        for table in ('messages', 'qq_official_messages', 'qq_official_message_indexes',
-                      'qq_official_inbound_events', 'qq_official_inbound_dedup'):
+        for table in ('messages', 'platform_messages', 'qq_official_message_indexes',
+                      'platform_inbound_events', 'platform_inbound_dedup'):
             self.assertEqual(self.count(table), 0)
-        self.assertEqual(self.count('qq_official_gateway_receipts'), 1)
-        self.assertEqual(self.query('SELECT durable_seq FROM qq_official_accounts')[0]['durable_seq'], 0)
+        self.assertEqual(self.count('platform_gateway_receipts'), 1)
+        self.assertEqual(self.query('SELECT durable_seq FROM platform_accounts')[0]['durable_seq'], 0)
         result = store.accept(frame, token=self.token, session_id=session)
         self.assertEqual(result.ingested.status, 'processed')
-        self.assertEqual(self.query('SELECT durable_seq FROM qq_official_accounts')[0]['durable_seq'], 1)
+        self.assertEqual(self.query('SELECT durable_seq FROM platform_accounts')[0]['durable_seq'], 1)
 
     def test_shared_dedup_keeps_qq_source_check_before_late_at_update(self):
         store = qq_inbox.OfficialInboxStore(
@@ -87,7 +87,7 @@ class InboxSeamTests(QQOfficialIngestTests):
         self.addCleanup(store.close)
         inbox_id = self.seed()
         self.process(inbox_id)
-        row, = self.query('SELECT * FROM qq_official_inbound_events WHERE inbox_id=?', (inbox_id,))
+        row, = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (inbox_id,))
         aliases = store._aliases(self.account, self.endpoint, 'TEST_LATE_EVENT', row['native_message_id'])
         with store.transaction() as cursor:
             store._save_aliases(cursor, self.account, aliases[1:], inbox_id, NOW)
@@ -97,9 +97,9 @@ class InboxSeamTests(QQOfficialIngestTests):
         def require_source(cursor, source_id, **kwargs):
             self.assertEqual(source_id, inbox_id)
             self.assertEqual(kwargs, {'endpoint': self.endpoint, 'actor': actor, 'operation': 'ingest'})
-            self.assertFalse(cursor.execute('SELECT trigger_requested FROM qq_official_inbound_events WHERE inbox_id=?',
+            self.assertFalse(cursor.execute('SELECT trigger_requested FROM platform_inbound_events WHERE inbox_id=?',
                                            (inbox_id,)).fetchone()['trigger_requested'])
-            self.assertEqual(cursor.execute('SELECT COUNT(*) AS n FROM qq_official_inbound_dedup').fetchone()['n'], 2)
+            self.assertEqual(cursor.execute('SELECT COUNT(*) AS n FROM platform_inbound_dedup').fetchone()['n'], 2)
             raise MigrationDenied('TEST_SOURCE_DENIED')
 
         store.source_authority = SimpleNamespace(require_inbox=require_source)
@@ -111,5 +111,5 @@ class InboxSeamTests(QQOfficialIngestTests):
                 admission=store.admitted, require_source=store._require_source,
             )
         self.assertEqual((result.disposition, result.reason), ('duplicate', 'migration_route_unavailable'))
-        after, = self.query('SELECT * FROM qq_official_inbound_events WHERE inbox_id=?', (inbox_id,))
+        after, = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (inbox_id,))
         self.assertEqual(dict(after), dict(row))

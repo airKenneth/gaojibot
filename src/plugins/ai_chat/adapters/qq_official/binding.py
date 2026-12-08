@@ -119,7 +119,7 @@ class BindingReducer:
         self._guard(cursor, lease_token, context.endpoint.account)
         if context.endpoint.kind != "private" or self.authority.configured_owner(context.actor) is None:
             return BindingDecision("denied", "只有已配置的 owner 可以申请群绑定码。")
-        endpoint = cursor.execute("""SELECT membership_state,binding_state FROM qq_official_endpoints
+        endpoint = cursor.execute("""SELECT membership_state,binding_state FROM platform_endpoints
             WHERE endpoint_key=? AND account_key=? FOR UPDATE""",
             (context.endpoint.key, context.endpoint.account.key)).fetchone()
         if endpoint is None or endpoint['membership_state'] != 'present' or endpoint['binding_state'] == 'revoked':
@@ -129,7 +129,7 @@ class BindingReducer:
         code = f"{secrets.randbelow(1_000_000):06d}"
         code_hmac = self._owner_code_hash(context.endpoint.account, context.actor.key,
                                           lease_token.epoch, expires_at, code)
-        cursor.execute("""UPDATE qq_official_accounts SET owner_link_actor_key=?,owner_link_code_hmac=?,
+        cursor.execute("""UPDATE platform_accounts SET owner_link_actor_key=?,owner_link_code_hmac=?,
             owner_link_expires_at=?,owner_link_epoch=?,updated_at=? WHERE account_key=?""",
             (context.actor.key, code_hmac, expires_at, lease_token.epoch, now, context.endpoint.account.key))
         audit(cursor, account=context.endpoint.account, action="owner-code.issued",
@@ -146,12 +146,12 @@ class BindingReducer:
             return BindingDecision("invalid", "群绑定码无效或已失效。")
         account = context.endpoint.account
         row = cursor.execute("""SELECT owner_link_actor_key,owner_link_code_hmac,
-            owner_link_expires_at,owner_link_epoch FROM qq_official_accounts
+            owner_link_expires_at,owner_link_epoch FROM platform_accounts
             WHERE account_key=? FOR UPDATE""", (account.key,)).fetchone()
         if row["owner_link_code_hmac"] is None:
             return BindingDecision("invalid", "群绑定码无效或已失效。")
         now = int(self.clock())
-        cursor.execute("""UPDATE qq_official_accounts SET owner_link_actor_key=NULL,
+        cursor.execute("""UPDATE platform_accounts SET owner_link_actor_key=NULL,
             owner_link_code_hmac=NULL,owner_link_expires_at=NULL,owner_link_epoch=NULL,updated_at=?
             WHERE account_key=? AND owner_link_code_hmac=? AND owner_link_epoch=?""",
             (now, account.key, row["owner_link_code_hmac"], row["owner_link_epoch"]))
@@ -162,7 +162,7 @@ class BindingReducer:
                 or self.authority.configured_owner(owner) is None
                 or not hmac.compare_digest(row["owner_link_code_hmac"], expected)):
             return BindingDecision("invalid", "群绑定码无效或已失效。")
-        endpoint = cursor.execute("""SELECT * FROM qq_official_endpoints
+        endpoint = cursor.execute("""SELECT * FROM platform_endpoints
             WHERE endpoint_key=? AND account_key=? FOR UPDATE""",
             (context.endpoint.key, account.key)).fetchone()
         if (endpoint is None or endpoint["membership_state"] != "present"
@@ -208,13 +208,13 @@ class BindingReducer:
 
     def cancel_owner_code(self, cursor, *, account: AccountKey, code_hmac: str, lease_token) -> None:
         self._guard(cursor, lease_token, account)
-        cursor.execute("""UPDATE qq_official_accounts SET owner_link_actor_key=NULL,
+        cursor.execute("""UPDATE platform_accounts SET owner_link_actor_key=NULL,
             owner_link_code_hmac=NULL,owner_link_expires_at=NULL,owner_link_epoch=NULL
             WHERE account_key=? AND owner_link_code_hmac=?""", (account.key, code_hmac))
 
 
 def control_authorized(cursor, inbox_id, endpoint, actor):
-    row = cursor.execute("SELECT 1 FROM qq_official_inbound_events WHERE inbox_id=? AND endpoint_key=? AND control_actor_key=? AND reason_code='binding_control' AND status='processed'",
+    row = cursor.execute("SELECT 1 FROM platform_inbound_events WHERE inbox_id=? AND endpoint_key=? AND control_actor_key=? AND reason_code='binding_control' AND status='processed'",
         (inbox_id, endpoint.key, actor.key)).fetchone()
     return row is not None
 

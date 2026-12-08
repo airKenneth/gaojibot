@@ -59,7 +59,7 @@ class _LeaseFixture(unittest.TestCase):
 
     def provision(self, account, *, enabled=True, state="idle"):
         with self.tx() as cursor:
-            cursor.execute("""INSERT INTO qq_official_accounts
+            cursor.execute("""INSERT INTO platform_accounts
                 (account_key,platform,enabled,gateway_state,created_at,updated_at) VALUES (?,?,?,?,?,?)""",
                 (account.key, account.platform, enabled, state, 100, 100))
 
@@ -84,7 +84,7 @@ class LeaseTests(_LeaseFixture):
 
     def test_competition_release_and_epoch_increment_preserve_checkpoint(self):
         with self.tx() as cursor:
-            cursor.execute("UPDATE qq_official_accounts SET session_id=?,durable_seq=7 WHERE account_key=?",
+            cursor.execute("UPDATE platform_accounts SET session_id=?,durable_seq=7 WHERE account_key=?",
                            ("TEST_SESSION", self.account.key))
         first, second = self.lease(), self.lease()
         token = first.acquire()
@@ -101,7 +101,7 @@ class LeaseTests(_LeaseFixture):
         replacement = second.acquire()
         self.assertEqual(replacement.epoch, 2)
         with self.tx() as cursor:
-            row = cursor.execute("SELECT session_id,durable_seq FROM qq_official_accounts WHERE account_key=?",
+            row = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=?",
                                  (self.account.key,)).fetchone()
         self.assertEqual((row["session_id"], row["durable_seq"]), ("TEST_SESSION", 7))
 
@@ -125,9 +125,9 @@ class LeaseTests(_LeaseFixture):
         self.addCleanup(clean)
         with psycopg.connect(self.database.dsn) as connection:
             connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(other_schema)))
-            connection.execute(sql.SQL("CREATE TABLE {}.qq_official_accounts (LIKE {}.qq_official_accounts INCLUDING ALL)")
+            connection.execute(sql.SQL("CREATE TABLE {}.platform_accounts (LIKE {}.platform_accounts INCLUDING ALL)")
                                .format(sql.Identifier(other_schema), sql.Identifier(self.database.schema)))
-            connection.execute(sql.SQL("""INSERT INTO {}.qq_official_accounts
+            connection.execute(sql.SQL("""INSERT INTO {}.platform_accounts
                 (account_key,platform,enabled,gateway_state,created_at,updated_at) VALUES (%s,%s,TRUE,'idle',100,100)""")
                 .format(sql.Identifier(other_schema)), (self.account.key, self.account.platform))
         first = self.lease()
@@ -147,7 +147,7 @@ class LeaseTests(_LeaseFixture):
         with self.assertRaisesRegex(LeaseUnavailable, "not enabled"):
             self.lease(replace(self.account, app_id="TEST_ABSENT")).acquire()
         with self.tx() as cursor:
-            rows = cursor.execute("SELECT fencing_epoch,holder_id FROM qq_official_accounts").fetchall()
+            rows = cursor.execute("SELECT fencing_epoch,holder_id FROM platform_accounts").fetchall()
             self.assertTrue(all(row["fencing_epoch"] == 0 and row["holder_id"] is None for row in rows))
 
     def test_copied_token_cannot_become_a_live_fence(self):
@@ -190,13 +190,13 @@ class LeaseTests(_LeaseFixture):
         lease = self.lease()
         token = lease.acquire()
         with self.tx() as cursor:
-            cursor.execute("UPDATE qq_official_accounts SET gateway_state='paused',pause_reason='auth' WHERE account_key=?",
+            cursor.execute("UPDATE platform_accounts SET gateway_state='paused',pause_reason='auth' WHERE account_key=?",
                            (self.account.key,))
         with self.tx() as cursor, self.assertRaises(LeaseLost):
             assert_epoch(cursor, token)
         lease.close()
         with self.tx() as cursor:
-            row = cursor.execute("SELECT gateway_state,holder_id FROM qq_official_accounts WHERE account_key=?",
+            row = cursor.execute("SELECT gateway_state,holder_id FROM platform_accounts WHERE account_key=?",
                                  (self.account.key,)).fetchone()
         self.assertEqual(row["gateway_state"], "paused")
         self.assertIsNone(row["holder_id"])
@@ -227,7 +227,7 @@ class LeaseTests(_LeaseFixture):
                     monitor.execute("SET lock_timeout = '150ms'")
                     # A non-key UPDATE must block too (FOR KEY SHARE would be insufficient).
                     with self.assertRaises(psycopg.errors.LockNotAvailable):
-                        monitor.execute(sql.SQL('UPDATE {}.qq_official_accounts SET fencing_epoch=fencing_epoch+1 WHERE account_key=%s')
+                        monitor.execute(sql.SQL('UPDATE {}.platform_accounts SET fencing_epoch=fencing_epoch+1 WHERE account_key=%s')
                                         .format(sql.Identifier(self.database.schema)), (self.account.key,))
                     self.assertTrue(monitor.execute('SELECT pg_terminate_backend(%s,1000)', (token.backend_pid,)).fetchone()[0])
                     takeover = pool.submit(successor.acquire)
@@ -264,7 +264,7 @@ class LeaseTests(_LeaseFixture):
         group = EndpointKey(self.account, 'group', 'TEST_GROUP')
         with tx() as cursor:
             for endpoint in (private, group):
-                cursor.execute('''INSERT INTO qq_official_endpoints(endpoint_key,account_key,kind,native_conversation_id,
+                cursor.execute('''INSERT INTO platform_endpoints(endpoint_key,account_key,kind,native_conversation_id,
                     canonical_scope_key,membership_state,created_at,updated_at) VALUES (?,?,?,?,?,'present',1,1)''',
                     (endpoint.key, self.account.key, endpoint.kind, endpoint.native_conversation_id, endpoint.scope.key))
         owner = BindingContext(private, ActorKey(self.account,'c2c_user','','TEST_OWNER'), 'TEST_PRIVATE_RECEIPT', 101)
@@ -289,7 +289,7 @@ class LeaseTests(_LeaseFixture):
             def resume_after_disconnect():
                 lease._connection.close()
                 return store.unpause(self.account)
-            self.assertTrue(behind_reader(resume_after_disconnect, lock='UPDATE qq_official_accounts'))
+            self.assertTrue(behind_reader(resume_after_disconnect, lock='UPDATE platform_accounts'))
             lease = self.lease()
             token = lease.acquire()
             behind_reader(lease.close, lock='UPDATE ')
@@ -360,12 +360,12 @@ class LeaseMigrationTests(_LeaseFixture):
         other = replace(self.account, app_id="TEST_OTHER")
         self.provision(other)
         with self.tx() as cursor:
-            cursor.execute("""INSERT INTO qq_official_endpoints
+            cursor.execute("""INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,created_at,updated_at)
                 VALUES (?,?,?,?,?,?,?)""", (endpoint.key, self.account.key, "group", "TEST_GROUP", endpoint.scope.key, 100, 100))
         for account, native_id in ((other, "TEST_MSG"), (self.account, "")):
             with self.assertRaises(DatabaseError) as error, self.tx() as cursor:
-                cursor.execute("""INSERT INTO qq_official_messages
+                cursor.execute("""INSERT INTO platform_messages
                     (message_id,account_key,endpoint_key,native_message_id,direction,created_at)
                     VALUES (?,?,?,?,?,?)""", ("test-message", account.key, endpoint.key, native_id, "inbound", 100))
             self.assertIsInstance(error.exception.__cause__,
@@ -374,18 +374,18 @@ class LeaseMigrationTests(_LeaseFixture):
     def test_multiple_replies_can_share_reference_and_index_ambiguity_is_recordable(self):
         endpoint = EndpointKey(self.account, "group", "TEST_GROUP")
         with self.tx() as cursor:
-            cursor.execute("""INSERT INTO qq_official_endpoints
+            cursor.execute("""INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,created_at,updated_at)
                 VALUES (?,?,?,?,?,?,?)""", (endpoint.key, self.account.key, "group", "TEST_GROUP", endpoint.scope.key, 100, 100))
             for msg in ("TEST_ONE", "TEST_TWO"):
-                cursor.execute("""INSERT INTO qq_official_messages
+                cursor.execute("""INSERT INTO platform_messages
                     (message_id,account_key,endpoint_key,native_message_id,direction,msg_idx,ref_msg_idx,created_at)
                     VALUES (?,?,?,?,?,?,?,?)""", (msg, self.account.key, endpoint.key, msg, "inbound", "same", "target", 100))
             cursor.execute("""INSERT INTO qq_official_message_indexes
                 (endpoint_key,account_key,index_kind,index_value,native_message_id,created_at,updated_at)
                 VALUES (?,?,?,?,?,?,?)""", (endpoint.key, self.account.key, "msg_idx", "same", "TEST_ONE", 100, 100))
             cursor.execute("UPDATE qq_official_message_indexes SET ambiguous=TRUE WHERE endpoint_key=?", (endpoint.key,))
-            self.assertEqual(cursor.execute("SELECT COUNT(*) AS n FROM qq_official_messages").fetchone()["n"], 2)
+            self.assertEqual(cursor.execute("SELECT COUNT(*) AS n FROM platform_messages").fetchone()["n"], 2)
             self.assertTrue(cursor.execute("SELECT ambiguous FROM qq_official_message_indexes").fetchone()["ambiguous"])
 
 

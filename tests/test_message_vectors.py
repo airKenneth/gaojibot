@@ -101,7 +101,7 @@ class MessageVectorTests(OutboxFixture):
             change(cursor,self.endpoint,'start',now=self.now+1,actor=self.actor.key,authorized=True)
         with self.assertRaises(PermissionError):self.catalog.current(job)
         self.assertEqual(len(self.catalog.enqueue(self.endpoint)),1)  # Fresh backfill, not the old task.
-        self.query('UPDATE qq_official_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.endpoint.key,))
         with self.assertRaises(PermissionError):self.catalog.current(job)
 
     def test_private_admission_and_actual_account_are_rechecked(self):
@@ -119,9 +119,9 @@ class MessageVectorTests(OutboxFixture):
         message = self.message(); self.catalog.enqueue(self.endpoint); old = self.claim()
         reader = EndpointKey(self.account,'group','TEST_NEW_READER'); self.provision(reader)
         unused = EndpointKey(self.account,'group','TEST_UNUSED_HISTORY').scope
-        self.query('UPDATE qq_official_endpoints SET canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?',
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?',
             (unused.key,self.endpoint.key))
-        self.query('UPDATE qq_official_endpoints SET canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?',
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?',
             (self.endpoint.scope.key,reader.key))
         with self.assertRaises(PermissionError):self.catalog.current(old)
         self.assertEqual(len(self.catalog.enqueue(reader)),1)
@@ -165,7 +165,7 @@ class MessageVectorTests(OutboxFixture):
     def test_endpoint_generation_change_requires_new_job(self):
         self.message(); self.catalog.enqueue(self.endpoint); job = self.claim()
         _,document = self.catalog.current(job)
-        self.query('UPDATE qq_official_endpoints SET generation=generation+1 WHERE endpoint_key=?',(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET generation=generation+1 WHERE endpoint_key=?',(self.endpoint.key,))
         with self.assertRaisesRegex(PermissionError,'semantic_job_source_changed'):
             self.catalog.save(job,document,self.vector)
         self.assertEqual(len(self.catalog.enqueue(self.endpoint)),1)

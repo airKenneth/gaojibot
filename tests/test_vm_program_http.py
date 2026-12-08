@@ -34,7 +34,7 @@ class VMProgramHTTPTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         with self.tx() as cursor:
             observe_ready(cursor, self.token, {'op': 0, 't': 'READY', 'd': {'session_id': 'TEST_SESSION',
                 'user': {'id': 'TEST_BOT', 'bot': True}}}, self.now)
-        self.query("UPDATE qq_official_endpoints SET proactive_state='unknown'")
+        self.query("UPDATE platform_endpoints SET proactive_state='unknown'")
         self.fake = FakePlatform(clock=lambda: self.now)
         self.fake.app_id = self.account.app_id
         await self.fake.start()

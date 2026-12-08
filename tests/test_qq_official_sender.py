@@ -44,7 +44,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
             observe_ready(cursor, self.token, {"op": 0, "t": "READY", "d": {
                 "session_id": "TEST_SESSION", "user": {"id": "TEST_REAL_BOT", "bot": True}}}, self.now)
         self.inbound()
-        self.query("UPDATE qq_official_endpoints SET proactive_state='unknown'")
+        self.query("UPDATE platform_endpoints SET proactive_state='unknown'")
         self.fake = FakePlatform(clock=lambda: self.now)
         self.fake.app_id = self.account.app_id
         await self.fake.start()
@@ -124,7 +124,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
     def inbound(self, endpoint=None, message='TEST_SOURCE'):
         endpoint = endpoint or self.endpoint
         import secrets
-        self.query("""INSERT INTO qq_official_inbound_events
+        self.query("""INSERT INTO platform_inbound_events
             (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,native_message_id,
              status,echo_state,received_at,created_at,updated_at)
             VALUES (?,?,?,1,1,?,?,'processed','not_echo',?,?,?)""",
@@ -266,7 +266,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
             encoded = json.dumps([*identity, index], ensure_ascii=False, sort_keys=True, separators=(',', ':'))
             self.assertEqual(part['idempotency_key'], 'qqd1:' + hashlib.sha256(encoded.encode()).hexdigest())
 
-        self.query("UPDATE qq_official_endpoints SET proactive_state='denied'")
+        self.query("UPDATE platform_endpoints SET proactive_state='denied'")
         reservation = self.outbox.prepare(self.token, ref.delivery_ids[0], send_mode='passive',
                                            msg_id='TEST_SOURCE', msg_seq=1)
         response = await self.rest.send_message('group', 'TEST_GROUP', reservation.payload())
@@ -302,7 +302,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, 'committed')
         self.assertNotIn('msg_id', self.fake.received[0]['payload'])
         self.assertEqual(self.attempts()[0]['send_mode'], 'proactive')
-        self.assertEqual(self.query('SELECT proactive_state FROM qq_official_endpoints WHERE endpoint_key=?',
+        self.assertEqual(self.query('SELECT proactive_state FROM platform_endpoints WHERE endpoint_key=?',
             (self.endpoint.key,))[0]['proactive_state'], 'allowed')
         self.assertEqual(len(self.query("SELECT * FROM messages WHERE direction='outbound'")), 1)
         self.assertEqual(len(self.query('SELECT * FROM qq_official_message_indexes')), 1)
@@ -356,7 +356,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         result = await self.sender.send_delivery(self.enqueue('private-fifth',endpoint=endpoint,actor=actor))
         self.assertEqual(result.status,'failed')
         self.now += 300
-        self.query("UPDATE qq_official_endpoints SET proactive_state='denied'")
+        self.query("UPDATE platform_endpoints SET proactive_state='denied'")
         result = await self.sender.send_delivery(self.enqueue('expired'))
         self.assertEqual(result.reason,'proactive_disabled_no_reply_window')
 
@@ -410,7 +410,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
             return await original(kind,target,payload,**kwargs)
         other=EndpointKey(self.account,'group','TEST_OTHER')
         self.provision(other)
-        self.query("UPDATE qq_official_endpoints SET proactive_state='unknown'")
+        self.query("UPDATE platform_endpoints SET proactive_state='unknown'")
         self.fake.proactive_allowed[('group','TEST_OTHER')]=True
         actor=ActorKey(self.account,'group_member','TEST_OTHER','TEST_MEMBER')
         with patch.object(self.rest,'send_message',side_effect=slow):

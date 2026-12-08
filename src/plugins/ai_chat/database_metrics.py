@@ -43,8 +43,8 @@ class DatabaseHealthMetrics:
         for row in self._rows('pg_stat_user_tables', '''
             SELECT relname, n_dead_tup, n_dead_tup::float8 / greatest(n_live_tup, 1)
             FROM pg_catalog.pg_stat_user_tables WHERE schemaname = current_schema()
-            AND relname IN ('durable_jobs', 'qq_official_accounts', 'scope_leases',
-                            'qq_official_turn_executions', 'qq_official_vm_sessions')'''):
+            AND relname IN ('durable_jobs', 'platform_accounts', 'scope_leases',
+                            'platform_turn_executions', 'platform_vm_sessions')'''):
             dead.add_metric([row[0]], row[1])
             ratio.add_metric([row[0]], row[2])
 

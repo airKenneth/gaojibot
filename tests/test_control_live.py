@@ -31,7 +31,7 @@ class LiveControlTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCas
                 await self.complete('TEST_STOP')
                 await asyncio.wait_for(cancelled.wait(),1)
                 await self.emit(fake,native='TEST_PAUSED',content='TEST do not reply')
-                await self.wait_db("SELECT canonical_message_id FROM qq_official_inbound_events WHERE native_message_id='TEST_PAUSED' AND status='processed'")
+                await self.wait_db("SELECT canonical_message_id FROM platform_inbound_events WHERE native_message_id='TEST_PAUSED' AND status='processed'")
                 await self.emit(fake,native='TEST_HELP',content='/help')
                 await self.complete('TEST_HELP')
                 self.assertEqual(len(calls),1)
@@ -77,7 +77,7 @@ class LiveControlTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCas
                 self.assertEqual(len(fake.received),count)
                 if not resume_before:
                     await self.emit(fake,native='TEST_PAUSED',content='TEST still paused')
-                    await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_PAUSED' AND status='processed'")
+                    await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_PAUSED' AND status='processed'")
                     await self.emit(fake,native='TEST_START',content='/start')
                     await self.complete('TEST_START')
                 await self.emit(fake,native='TEST_AFTER_RESTART',content='TEST new request')
@@ -128,7 +128,7 @@ class LiveControlTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCas
                 await self.emit(fake, native='TEST_BUSY', content='那个')
                 await asyncio.wait_for(entered.wait(), 5)
                 await self.emit(fake, native='TEST_PENDING_MID', content='补充一句')
-                await self.wait_db("SELECT canonical_message_id FROM qq_official_inbound_events WHERE native_message_id='TEST_PENDING_MID' AND status='processed'")
+                await self.wait_db("SELECT canonical_message_id FROM platform_inbound_events WHERE native_message_id='TEST_PENDING_MID' AND status='processed'")
                 await self.emit(fake, native='TEST_STOP', content='/stop')
                 await self.complete('TEST_STOP')
                 await self.emit(fake, native='TEST_START', content='/start')
@@ -136,7 +136,7 @@ class LiveControlTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCas
                 await self.emit(fake, native='TEST_AFTER_START', content='TEST fresh request')
                 await self.complete('TEST_AFTER_START')
                 self.assertEqual(len(calls), 2)
-                self.assertFalse(self.query("SELECT * FROM qq_official_turn_executions x JOIN qq_official_inbound_events i USING(inbox_id) WHERE i.native_message_id='TEST_PENDING_MID'"))
+                self.assertFalse(self.query("SELECT * FROM platform_turn_executions x JOIN platform_inbound_events i USING(inbox_id) WHERE i.native_message_id='TEST_PENDING_MID'"))
                 await runtime.stop()
 
 

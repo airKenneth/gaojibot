@@ -112,7 +112,7 @@ class VMLifecycleTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         self.manager.conversation_lifecycle = replacement
         await self.lifecycle.close()
         self.assertIs(self.manager.conversation_lifecycle,replacement)
-        self.assertIsNone(self.query('SELECT revoked_at FROM qq_official_vm_sessions')[0]['revoked_at'])
+        self.assertIsNone(self.query('SELECT revoked_at FROM platform_vm_sessions')[0]['revoked_at'])
         self.assertEqual((await self.client.get(self.url)).status_code,401)
 
 

@@ -58,37 +58,37 @@ class PlatformStorageMigrationTests(unittest.TestCase):
 
     @staticmethod
     def foreign_keys(db):
-        return db.execute("""SELECT c.relname,k.conname,pg_get_constraintdef(k.oid)
+        return db.execute("""SELECT k.conrelid,k.conname,k.confrelid,k.conkey,k.confkey
             FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid
             WHERE k.contype='f' AND c.relnamespace=current_schema()::regnamespace
-            ORDER BY c.relname,k.conname""").fetchall()
+            ORDER BY k.conrelid,k.conname""").fetchall()
 
     def test_upgrade_preserves_rows_and_foreign_keys(self):
         with fixture.connect(self.schema) as db:
-            account, = db.execute('SELECT row_to_json(a) FROM qq_official_accounts a').fetchone()
+            account, = db.execute('SELECT row_to_json(a) FROM platform_accounts a').fetchone()
             self.assertEqual(account.pop('platform'), 'qq-official')
             self.assertIsNone(account.pop('gateway_resume_url'))
             self.assertEqual([(account,)], self.before_accounts)
-            self.assertEqual(db.execute('SELECT row_to_json(e) FROM qq_official_endpoints e').fetchall(), self.before_endpoints)
+            self.assertEqual(db.execute('SELECT row_to_json(e) FROM platform_endpoints e').fetchall(), self.before_endpoints)
             self.assertEqual(db.execute('SELECT row_to_json(d) FROM deliveries d ORDER BY delivery_id').fetchall(), self.before_deliveries)
             self.assertEqual(db.execute('SELECT row_to_json(p) FROM delivery_plans p').fetchall(), self.before_plans)
             self.assertEqual(db.execute('SELECT row_to_json(a) FROM delivery_attempts a').fetchall(), self.before_attempts)
             self.assertEqual(db.execute('SELECT row_to_json(r) FROM delivery_receipts r').fetchall(), self.before_receipts)
             self.assertEqual(self.foreign_keys(db), self.before_fks)
-            self.assertEqual(db.execute("SELECT is_nullable FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='qq_official_accounts' AND column_name='platform'").fetchone(), ('NO',))
+            self.assertEqual(db.execute("SELECT is_nullable FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='platform_accounts' AND column_name='platform'").fetchone(), ('NO',))
 
     def test_discord_ordinary_inbox_and_downgrade_refusal(self):
         account = AccountKey('discord', 'TEST_DISCORD_APP', 'test')
         endpoint = EndpointKey(account, 'private', 'TEST_CHANNEL')
         with fixture.connect(self.schema) as db:
-            db.execute("""INSERT INTO qq_official_accounts
+            db.execute("""INSERT INTO platform_accounts
                 (account_key,platform,created_at,updated_at) VALUES (%s,%s,10,10)""",
                 (account.key, account.platform))
-            db.execute("""INSERT INTO qq_official_endpoints
+            db.execute("""INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,created_at,updated_at)
                 VALUES (%s,%s,%s,%s,%s,10,10)""",
                 (endpoint.key, account.key, endpoint.kind, endpoint.native_conversation_id, endpoint.scope.key))
-            db.execute("""INSERT INTO qq_official_inbound_events
+            db.execute("""INSERT INTO platform_inbound_events
                 (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,
                  native_message_id,received_at,created_at,updated_at)
                 VALUES ('TEST_INBOX',%s,%s,1,1,'MESSAGE_CREATE','TEST_MESSAGE',10,10,10)""",
@@ -96,8 +96,8 @@ class PlatformStorageMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'non_qq_accounts'):
             fixture.migrate(self.schema, '0138_turn_tail_cuts', downgrade=True)
         with fixture.connect(self.schema) as db:
-            self.assertEqual(db.execute('SELECT version_num FROM alembic_version').fetchone(), ('0139_platform_storage',))
-            self.assertEqual(db.execute("SELECT count(*) FROM qq_official_inbound_events WHERE inbox_id='TEST_INBOX'").fetchone(), (1,))
+            self.assertEqual(db.execute('SELECT version_num FROM alembic_version').fetchone(), ('0140_platform_table_names',))
+            self.assertEqual(db.execute("SELECT count(*) FROM platform_inbound_events WHERE inbox_id='TEST_INBOX'").fetchone(), (1,))
 
     def test_orphaned_discord_scope_refuses_downgrade(self):
         account = AccountKey('discord', 'TEST_DISCORD_APP', 'test')
@@ -108,7 +108,7 @@ class PlatformStorageMigrationTests(unittest.TestCase):
             fixture.migrate(self.schema, '0138_turn_tail_cuts', downgrade=True)
         with fixture.connect(self.schema) as db:
             self.assertEqual(db.execute('SELECT scope_key FROM conversation_settings').fetchone(), (endpoint.scope.key,))
-            self.assertEqual(db.execute('SELECT version_num FROM alembic_version').fetchone(), ('0139_platform_storage',))
+            self.assertEqual(db.execute('SELECT version_num FROM alembic_version').fetchone(), ('0140_platform_table_names',))
 
     def test_non_qq_target_is_not_paired_to_account_but_refuses_downgrade(self):
         with fixture.connect(self.schema) as db:

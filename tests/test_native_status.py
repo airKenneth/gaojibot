@@ -28,7 +28,7 @@ class StatusFixture(unittest.IsolatedAsyncioTestCase):
         if usage is not None:store.finish(call,usage)
 
     def build(self,text='/status',*,enabled=True):
-        self.f.query('UPDATE qq_official_inbound_events SET turn_text=?,turn_text_version=1 WHERE inbox_id=?',(text,self.f.inbox))
+        self.f.query('UPDATE platform_inbound_events SET turn_text=?,turn_text_version=1 WHERE inbox_id=?',(text,self.f.inbox))
         app = SimpleNamespace(settings=SimpleNamespace(sandbox_operations_owners=()), running_tasks=self.tasks,model_preferences=object(),reasoning_preferences=object(),usage_store=None,
             model_billing=ModelBilling(self.f.database) if enabled else None)
         runtime = SimpleNamespace(services=AccountServices(),store=SimpleNamespace(admitted=self.f.admission,clock=lambda:self.f.now,
@@ -53,11 +53,11 @@ class StatusFixture(unittest.IsolatedAsyncioTestCase):
     def foreign_bill(self,kind='group'):
         other = EndpointKey(self.f.account,kind,'TEST_OTHER_COST')
         with self.f.tx() as cursor:
-            cursor.execute('''INSERT INTO qq_official_endpoints(endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,
+            cursor.execute('''INSERT INTO platform_endpoints(endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,
                 binding_state,membership_state,created_at,updated_at) VALUES (?,?,?,?,?,'revoked','absent',1,1)''',
                 (other.key,self.f.account.key,kind,other.native_conversation_id,other.scope.key))
             # A history alias must not import another endpoint's usage.
-            cursor.execute('UPDATE qq_official_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',
+            cursor.execute('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',
                 (other.scope.key,self.f.endpoint.key))
         self.bill(endpoint=other,usage=TokenUsage(12345678,0,0,0))
 
@@ -128,7 +128,7 @@ class NativeStatusTests(StatusFixture):
         # read executes. The lifecycle must check again, not trust admission.
         async def calls(function,*args,**kwargs):
             if function.__name__=='read':
-                self.f.query('UPDATE qq_official_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.f.endpoint.key,))
+                self.f.query('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.f.endpoint.key,))
             return await self.calls(function,*args,**kwargs)
         self.native_runtime._calls = calls
         with patch('src.plugins.ai_chat.adapters.qq_official.status_commands.windows') as read:

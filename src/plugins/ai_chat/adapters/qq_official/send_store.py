@@ -51,7 +51,7 @@ def _context_projection(cursor, delivery):
     if (digest(plan["manifest_json"]) != plan["manifest_digest"]
             or set(control) != {"kind", "control_id"} or not isinstance(control["control_id"], str)):
         raise OutboxInvariantError("control_projection_integrity_conflict")
-    decision = cursor.execute("""SELECT control_action FROM qq_official_inbound_events
+    decision = cursor.execute("""SELECT control_action FROM platform_inbound_events
         WHERE inbox_id=? AND account_key=? AND endpoint_key=? AND control_actor_key=?""",
         (control["control_id"], delivery["account_key"], delivery["endpoint_key"], delivery["requester_actor_key"])).fetchone()
     if decision is None or decision["control_action"] != "whoami":
@@ -154,7 +154,7 @@ class OfficialSendStore(OutboxStore):
 
     def latest_inbound(self, endpoint):
         with self.deliveries.transaction() as cursor:
-            return cursor.execute("""SELECT native_message_id,received_at FROM qq_official_inbound_events
+            return cursor.execute("""SELECT native_message_id,received_at FROM platform_inbound_events
                 WHERE endpoint_key=? AND native_message_id IS NOT NULL
                 AND event_type IN ('GROUP_AT_MESSAGE_CREATE','GROUP_MESSAGE_CREATE','C2C_MESSAGE_CREATE')
                 AND echo_state='not_echo' AND status NOT IN ('quarantined','revoked')
@@ -172,19 +172,19 @@ class OfficialSendStore(OutboxStore):
 
     def route(self, endpoint):
         with self.deliveries.transaction() as cursor:
-            return cursor.execute("SELECT * FROM qq_official_endpoints WHERE endpoint_key=?", (endpoint.key,)).fetchone()
+            return cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=?", (endpoint.key,)).fetchone()
 
     def allow_proactive(self, token, endpoint):
         with self.deliveries.transaction() as cursor:
             assert_epoch(cursor, token)
-            cursor.execute("""UPDATE qq_official_endpoints SET proactive_state='allowed',updated_at=?
+            cursor.execute("""UPDATE platform_endpoints SET proactive_state='allowed',updated_at=?
                 WHERE endpoint_key=? AND account_key=? AND proactive_state='unknown'""",
                 (int(self.clock()), endpoint.key, token.account_key))
 
     def deny_proactive(self, token, endpoint):
         with self.deliveries.transaction() as cursor:
             assert_epoch(cursor, token)
-            cursor.execute("UPDATE qq_official_endpoints SET proactive_state='denied',updated_at=? WHERE endpoint_key=?",
+            cursor.execute("UPDATE platform_endpoints SET proactive_state='denied',updated_at=? WHERE endpoint_key=?",
                 (int(self.clock()), endpoint.key))
 
     def _conversation_permitted(self, cursor, row, token):
@@ -207,7 +207,7 @@ class OfficialSendStore(OutboxStore):
             meta = json.loads(plan['manifest_json']).get('job_request')
             if meta is not None and not delivery_current(cursor, row, meta):
                 return False
-        command = cursor.execute("SELECT 1 FROM qq_official_turn_executions WHERE plan_id=? AND execution_kind='command'",
+        command = cursor.execute("SELECT 1 FROM platform_turn_executions WHERE plan_id=? AND execution_kind='command'",
             (row["plan_id"],)).fetchone() is not None
         return plan is not None and permitted(cursor, EndpointKey.parse(row["endpoint_key"]),
             canonical=row["source_canonical_message_id"], generation=plan["conversation_generation"], commands=command)
@@ -227,7 +227,7 @@ class OfficialSendStore(OutboxStore):
             return self._finish(cursor, token, row, 'cancelled', 'retired_ephemeral_delivery', now)
         endpoint = EndpointKey.parse(row["endpoint_key"])
         actor = ActorKey.parse(row["requester_actor_key"])
-        route = cursor.execute("SELECT * FROM qq_official_endpoints WHERE endpoint_key=?", (endpoint.key,)).fetchone()
+        route = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=?", (endpoint.key,)).fetchone()
         return endpoint, actor, route
 
     def _prepare_authorized(self, cursor, token, row, endpoint, actor, route):
@@ -266,6 +266,6 @@ class OfficialSendStore(OutboxStore):
     def _receipt_effects(self, cursor, *, token, endpoint, attempt, receipt, canonical, now):
         _record_reference(cursor, endpoint, receipt["native_message_id"], canonical, receipt["ref_idx"], now)
         if attempt["send_mode"] == "proactive" and endpoint.kind == "group":
-            cursor.execute("""UPDATE qq_official_endpoints SET proactive_state='allowed',updated_at=?
+            cursor.execute("""UPDATE platform_endpoints SET proactive_state='allowed',updated_at=?
                 WHERE endpoint_key=? AND account_key=? AND proactive_state='unknown'""",
                 (now, endpoint.key, token.account_key))

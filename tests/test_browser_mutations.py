@@ -136,7 +136,7 @@ class BrowserMutationTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         self.perform.side_effect = pending
         task = asyncio.create_task(self.mutate())
         await asyncio.wait_for(started.wait(),3)
-        self.query('UPDATE qq_official_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.endpoint.key,))
         with self.assertRaises(BrowserActionUnknown):
             await asyncio.wait_for(task,3)
         self.assertTrue(ended.is_set()); self.assertFalse(self.browser.active)

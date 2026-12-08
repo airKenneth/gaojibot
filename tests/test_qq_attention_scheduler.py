@@ -27,15 +27,15 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True)))
         self.assertTrue(await runtime.start())
         await asyncio.wait_for(fake.wait_ready(),5)
-        await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")
+        await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'")
         await fake.emit('GROUP_AT_MESSAGE_CREATE',{'id':'TEST_SETUP','content':'setup',
             'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_GROUP',
             'author':{'member_openid':'TEST_MEMBER_A'},
             'mentions':[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]})
-        await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_SETUP'")
+        await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_SETUP'")
         ep=EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
         with runtime.store.transaction() as c:
-            c.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",(ep.key,))
+            c.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(ep.key,))
         proactive=runtime.services.background_service.proactive
         manual_glance=proactive.glance
         proactive.glance=AsyncMock(return_value=None)  # only disable the runtime's worker
@@ -48,7 +48,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             'group_openid':'TEST_GROUP','author':{'member_openid':author,'username':author}}
         if mention:data['mentions']=[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]
         await fake.emit('GROUP_AT_MESSAGE_CREATE' if mention else 'GROUP_MESSAGE_CREATE',data)
-        return (await self.wait_db('''SELECT inbox_id,canonical_message_id FROM qq_official_inbound_events
+        return (await self.wait_db('''SELECT inbox_id,canonical_message_id FROM platform_inbound_events
             WHERE native_message_id=? AND status='processed' ''',(native,)))[0]
 
     @staticmethod
@@ -82,7 +82,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
                     event=await self.emit(fake,f'TEST_REASON_{i}','TEST group conversation question')
                     now[0]+=4
                     with runtime.store.transaction() as c:
-                        c.execute('UPDATE qq_official_endpoints SET attention_next_at=? WHERE endpoint_key=?',(now[0],ep.key))
+                        c.execute('UPDATE platform_endpoints SET attention_next_at=? WHERE endpoint_key=?',(now[0],ep.key))
                     if i == 1:
                         with patch.object(p, 'send_policy', AsyncMock(side_effect=PermissionError('TEST_PRIVATE_FAILURE'))):
                             await manual()
@@ -110,24 +110,24 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
                 'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_OTHER_GROUP',
                 'author':{'member_openid':'TEST_MEMBER_A'},
                 'mentions':[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]})
-            await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_OTHER_SETUP'")
+            await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_OTHER_SETUP'")
             other=EndpointKey(runtime.loaded.account,'group','TEST_OTHER_GROUP')
             with runtime.store.transaction() as c:
-                c.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",(other.key,))
+                c.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(other.key,))
             for i in range(25):
                 await fake.emit('GROUP_MESSAGE_CREATE',{'id':f'TEST_OTHER_{i}',
                     'content':f'other group {i} question',
                     'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_OTHER_GROUP',
                     'author':{'member_openid':'TEST_MEMBER_A'}})
-                await self.wait_db('''SELECT inbox_id FROM qq_official_inbound_events
+                await self.wait_db('''SELECT inbox_id FROM platform_inbound_events
                     WHERE native_message_id=? AND status='processed' ''',(f'TEST_OTHER_{i}',))
                 await self.emit(fake,f'TEST_M{i}',f'topic {i:02d} question',
                     author='TEST_MEMBER_A' if i%2 else 'TEST_MEMBER_B')
             await self.emit(fake,'TEST_TRAILING','hi',author='TEST_MEMBER_A')
             with runtime.store.transaction() as c:
-                c.execute('''UPDATE qq_official_endpoints SET attention_cursor=attention_end,
+                c.execute('''UPDATE platform_endpoints SET attention_cursor=attention_end,
                     attention_next_at=NULL WHERE endpoint_key=?''',(other.key,))
-            pending=self.query('SELECT attention_cursor,attention_end FROM qq_official_endpoints WHERE endpoint_key=?',(ep.key,))[0]
+            pending=self.query('SELECT attention_cursor,attention_end FROM platform_endpoints WHERE endpoint_key=?',(ep.key,))[0]
             # Canonical IDs are global: 25 interleaved other-group messages
             # mean ID subtraction by 20 would lose half this batch.
             self.assertGreater(pending['attention_end']-pending['attention_cursor'],20)
@@ -146,7 +146,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             self.assertEqual(len(seen[0]['history']),6)
             self.assertEqual((await manual()),None)
             self.assertEqual(len(self.query('SELECT * FROM qq_official_proactive_observations')),1)
-            self.assertEqual(self.query('SELECT attention_cursor FROM qq_official_endpoints WHERE endpoint_key=?',
+            self.assertEqual(self.query('SELECT attention_cursor FROM platform_endpoints WHERE endpoint_key=?',
                 (ep.key,))[0]['attention_cursor'],pending['attention_end'])
             await runtime.stop()
 
@@ -176,10 +176,10 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             runtime,p,manual,ep,now=await self.setup_group(fake)
             p.scorer=AsyncMock(return_value=ProactiveDecision('silent',''))
             with runtime.store.transaction() as c:
-                c.execute('UPDATE qq_official_endpoints SET attention_activity_at=? WHERE endpoint_key=?',
+                c.execute('UPDATE platform_endpoints SET attention_activity_at=? WHERE endpoint_key=?',
                     (now[0]-100,ep.key))
             await self.emit(fake,'TEST_SPARSE','sparse topic')
-            row=self.query('SELECT attention_next_at FROM qq_official_endpoints WHERE endpoint_key=?',(ep.key,))[0]
+            row=self.query('SELECT attention_next_at FROM platform_endpoints WHERE endpoint_key=?',(ep.key,))[0]
             self.assertLessEqual(row['attention_next_at']-now[0],21)  # before 30s source expiry
             now[0]=row['attention_next_at']+31
             await manual()
@@ -187,10 +187,10 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             self.assertEqual(len(self.query('SELECT * FROM qq_official_proactive_observations')),0)
             now[0]=int(runtime.store.clock())
             with runtime.store.transaction() as c:
-                c.execute('UPDATE qq_official_endpoints SET attention_activity_at=? WHERE endpoint_key=?',
+                c.execute('UPDATE platform_endpoints SET attention_activity_at=? WHERE endpoint_key=?',
                     (now[0]-601,ep.key))
             await self.emit(fake,'TEST_AFTER_LULL','new topic')
-            row=self.query('SELECT attention_next_at FROM qq_official_endpoints WHERE endpoint_key=?',(ep.key,))[0]
+            row=self.query('SELECT attention_next_at FROM platform_endpoints WHERE endpoint_key=?',(ep.key,))[0]
             self.assertLessEqual(row['attention_next_at']-now[0],4)
             now[0]+=4
             await manual()
@@ -215,7 +215,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             now[0]+=4
             with patch('src.plugins.ai_chat.adapters.qq_official.proactive_ingress.snapshot',return_value=None):
                 self.assertIsNone(p.claim_due())
-            row=self.query('SELECT attention_cursor,attention_end FROM qq_official_endpoints WHERE endpoint_key=?',
+            row=self.query('SELECT attention_cursor,attention_end FROM platform_endpoints WHERE endpoint_key=?',
                 (ep.key,))[0]
             self.assertLess(row['attention_cursor'],row['attention_end'])
             self.assertIsNotNone(p.claim_due())
@@ -226,10 +226,10 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             runtime,p,manual,ep,now=await self.setup_group(fake)
             await self.emit(fake,'TEST_DUE_1','first group question')
             with runtime.store.transaction() as c:
-                c.execute('UPDATE qq_official_endpoints SET attention_next_at=? WHERE endpoint_key=?',
+                c.execute('UPDATE platform_endpoints SET attention_next_at=? WHERE endpoint_key=?',
                     (now[0]-1,ep.key))
             await self.emit(fake,'TEST_DUE_2','second group question')
-            state=self.query('SELECT attention_next_at FROM qq_official_endpoints WHERE endpoint_key=?',
+            state=self.query('SELECT attention_next_at FROM platform_endpoints WHERE endpoint_key=?',
                 (ep.key,))[0]
             self.assertEqual(state['attention_next_at'],now[0]-1)
             claimed=p.claim_due()
@@ -238,10 +238,10 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             # The claimed group is idle; its future hint must not strand a new
             # source behind that hint, even if the old due time has passed.
             with runtime.store.transaction() as c:
-                c.execute('UPDATE qq_official_endpoints SET attention_next_at=? WHERE endpoint_key=?',
+                c.execute('UPDATE platform_endpoints SET attention_next_at=? WHERE endpoint_key=?',
                     (now[0]+400,ep.key))
             await self.emit(fake,'TEST_DUE_3','third group question')
-            fresh=self.query('SELECT attention_next_at FROM qq_official_endpoints WHERE endpoint_key=?',
+            fresh=self.query('SELECT attention_next_at FROM platform_endpoints WHERE endpoint_key=?',
                 (ep.key,))[0]['attention_next_at']
             self.assertLessEqual(fresh-now[0],20)
             await runtime.stop()
@@ -255,7 +255,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             self.assertIsNotNone(source)
             await self.emit(fake,'TEST_DIRECT','@bot answer',mention=True)
             with self.assertRaises(MigrationDenied):p._current(source)
-            state=self.query('SELECT attention_cursor,attention_end,attention_next_at FROM qq_official_endpoints WHERE endpoint_key=?',
+            state=self.query('SELECT attention_cursor,attention_end,attention_next_at FROM platform_endpoints WHERE endpoint_key=?',
                 (ep.key,))[0]
             self.assertEqual(state['attention_cursor'],state['attention_end'])
             self.assertIsNone(state['attention_next_at'])
@@ -263,7 +263,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             with runtime.store.transaction() as c:
                 record_group_activity(c,ep,old['canonical_message_id'],int(runtime.store.clock()),direct=True)
             state=self.query('''SELECT attention_cursor,attention_end,attention_next_at,attention_suppressed_through
-                FROM qq_official_endpoints WHERE endpoint_key=?''',(ep.key,))[0]
+                FROM platform_endpoints WHERE endpoint_key=?''',(ep.key,))[0]
             self.assertLess(state['attention_cursor'],state['attention_end'])
             self.assertEqual(state['attention_end'],newer['canonical_message_id'])
             self.assertIsNotNone(state['attention_next_at'])

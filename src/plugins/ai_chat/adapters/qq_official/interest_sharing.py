@@ -58,7 +58,7 @@ class InterestSharing:
         return self.reader(self.state_dir, now=now)
 
     def allowed(self, c, inbox, ep, now, *, queued=False):
-        physical = c.execute('SELECT interest_after_lull FROM qq_official_endpoints WHERE endpoint_key=?', (ep.key,)).fetchone()
+        physical = c.execute('SELECT interest_after_lull FROM platform_endpoints WHERE endpoint_key=?', (ep.key,)).fetchone()
         limit, quiet = proactive_attention(c, ep)
         return (snapshot(c, ep)['interest_sharing_enabled'] and limit and not in_quiet_utc(quiet, now)
             and physical['interest_after_lull']==inbox['canonical_message_id']

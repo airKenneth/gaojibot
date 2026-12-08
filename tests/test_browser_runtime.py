@@ -57,11 +57,11 @@ class BrowserRuntimeTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(args[2][:3],['-I','-S','-c']); self.assertIn('base64',args[2][3])
         compile(args[2][3],'<guest-browser-read>','exec')
         other = EndpointKey(self.account,'group','TEST_OTHER'); self.provision(other)
-        self.query("UPDATE qq_official_endpoints SET binding_state='revoked' WHERE endpoint_key=?",(self.endpoint.key,))
-        self.query('UPDATE qq_official_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(self.endpoint.scope.key,other.key))
+        self.query("UPDATE platform_endpoints SET binding_state='revoked' WHERE endpoint_key=?",(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(self.endpoint.scope.key,other.key))
         self.assertEqual((await self.snapshot(other))['state'],'missing')
-        self.query("UPDATE qq_official_endpoints SET canonical_scope_key=? WHERE endpoint_key=?",(other.scope.key,other.key))
-        self.query("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",(self.endpoint.key,))
+        self.query("UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?",(other.scope.key,other.key))
+        self.query("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(self.endpoint.key,))
         async def callback(inbound,request):
             return await self.browser.command(inbound,request,authorize=self.authorize)
         inbound = SimpleNamespace(endpoint=self.endpoint)
@@ -99,7 +99,7 @@ class BrowserRuntimeTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
             if changed=='permission':
                 self.allowed = False
             else:
-                self.query('UPDATE qq_official_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.endpoint.key,))
+                self.query('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(self.endpoint.key,))
             with self.assertRaises(PermissionError):
                 await asyncio.wait_for(task,3)
             self.assertTrue(ended.is_set()); self.assertFalse(self.browser.active)

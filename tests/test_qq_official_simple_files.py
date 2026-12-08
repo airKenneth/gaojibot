@@ -200,7 +200,7 @@ class FileDeliveryTests(ExecutionFixture, unittest.IsolatedAsyncioTestCase):
         with self.tx() as c:
             observe_ready(c, self.token, {"op": 0, "t": "READY", "d": {
                 "session_id": "TEST_SESSION", "user": {"id": "TEST_BOT", "bot": True}}}, self.now)
-            c.execute("UPDATE qq_official_endpoints SET proactive_state='unknown'")
+            c.execute("UPDATE platform_endpoints SET proactive_state='unknown'")
         self.handle = self.claim().handle
         self.turn_id = self.begin(self.handle)
         fake = self.fake = FileMediaFake()

@@ -80,10 +80,10 @@ class RecallMessageTests(unittest.IsolatedAsyncioTestCase):
             async with verified_ready_platform() as fake:
                 runtime = await self.open_runtime(fake, app)
                 await self.emit(fake, native="TEST_R_INIT", content="init", group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_R_INIT'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_R_INIT'")
                 endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
 
                 # Turn 1: Bot sends TEST_SENT_1
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {

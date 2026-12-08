@@ -84,7 +84,7 @@ class ModelBilling:
             if job is None or (job['endpoint_key'],job['actor_key'])!=(source.endpoint.key,source.actor.key if source.actor else None):
                 raise ValueError('billing_job_source_mismatch')
         if source.turn_id is not None:
-            turn = cursor.execute('SELECT endpoint_key,requester_actor_key FROM qq_official_turn_executions WHERE journal_turn_id=?',
+            turn = cursor.execute('SELECT endpoint_key,requester_actor_key FROM platform_turn_executions WHERE journal_turn_id=?',
                 (source.turn_id,)).fetchone()
             if turn is None or (turn['endpoint_key'],turn['requester_actor_key'])!=(source.endpoint.key,source.actor.key if source.actor else None):
                 raise ValueError('billing_turn_source_mismatch')
@@ -105,7 +105,7 @@ class ModelBilling:
             endpoint = EndpointKey.parse(origin['endpoint_key'])
             # Account precedes receipt/day locks, matching native config/admission.
             # Even a previously-disabled budget may be enabled during this receipt.
-            cursor.execute('SELECT account_key FROM qq_official_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
+            cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
             row = cursor.execute('SELECT * FROM model_usage_calls WHERE call_id=? FOR UPDATE',(call_id,)).fetchone()
             if row['finished_at'] is not None:return False
             pricing = ModelPricing.from_mapping(json.loads(row['pricing_json'])) if row['pricing_json'] else None

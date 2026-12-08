@@ -36,7 +36,7 @@ def _current_reply(cursor, handle: ExecutionHandle, message):
     expected = message["reply_to_native_message_id"]
     if not expected:
         return None
-    source = cursor.execute("""SELECT ref_msg_idx FROM qq_official_messages
+    source = cursor.execute("""SELECT ref_msg_idx FROM platform_messages
         WHERE account_key=? AND endpoint_key=? AND native_message_id=?
           AND canonical_message_id=? AND direction='inbound'""",
         (handle.endpoint.account.key, handle.endpoint.key, message["native_message_id"],
@@ -45,7 +45,7 @@ def _current_reply(cursor, handle: ExecutionHandle, message):
         return None
     targets = cursor.execute("""SELECT i.native_message_id,i.canonical_message_id,i.ambiguous,
         q.canonical_message_id AS mapped_id,m.source_endpoint_key,m.native_message_id AS ledger_native
-        FROM qq_official_message_indexes i LEFT JOIN qq_official_messages q
+        FROM qq_official_message_indexes i LEFT JOIN platform_messages q
           ON q.account_key=i.account_key AND q.endpoint_key=i.endpoint_key AND q.native_message_id=i.native_message_id
         LEFT JOIN messages m ON m.canonical_message_id=i.canonical_message_id
         WHERE i.account_key=? AND i.endpoint_key=? AND i.index_value=? AND i.index_kind IN ('msg_idx','ref_idx')""",
@@ -121,7 +121,7 @@ class OfficialTurnConsumer(TurnConsumer):
                     continue
                 row = cursor.execute(
                     """SELECT i.canonical_message_id, i.trigger_requested
-                       FROM qq_official_inbound_events i
+                       FROM platform_inbound_events i
                        WHERE i.inbox_id=? AND i.account_key=? AND i.endpoint_key=?""",
                     (item_inbox, self.token.account_key, handle.endpoint.key),
                 ).fetchone()
@@ -237,7 +237,7 @@ def build_turn_consumer(runtime, token, app):
         endpoint = EndpointKey(scope.account, scope.kind, scope.native_conversation_id)
         with runtime.deliveries.transaction() as cursor:
             assert_epoch(cursor, token)
-            row = cursor.execute("SELECT binding_state,membership_state FROM qq_official_endpoints WHERE endpoint_key=?",
+            row = cursor.execute("SELECT binding_state,membership_state FROM platform_endpoints WHERE endpoint_key=?",
                                  (endpoint.key,)).fetchone()
             return bool(row and row["membership_state"] == "present"
                         and (row["binding_state"] == "active" if endpoint.kind == "group"

@@ -124,13 +124,13 @@ class OfficialObservability:
                   SELECT 1 FROM pg_catalog.pg_locks l WHERE l.locktype='advisory' AND l.granted
                     AND l.pid=a.lock_backend_pid AND l.classid::bigint=? AND l.objid::bigint=? AND l.objsubid=1
                     AND l.database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()))) AS current
-                FROM qq_official_accounts a WHERE a.account_key=?''',
+                FROM platform_accounts a WHERE a.account_key=?''',
                 (token.epoch,token.holder_id,token.backend_pid,high,low,token.account_key)).fetchone()
             current=(lease is not None and lease['current'] is True and lease['enabled'] is True
                 and lease['gateway_state']!='paused' and _locally_current(token))
             value['lease']={'current':current,'checked_at':now}
-            for domain,table,column in (('inbox','qq_official_inbound_events','status'),
-                    ('execution','qq_official_turn_executions','state'), ('delivery','deliveries','status')):
+            for domain,table,column in (('inbox','platform_inbound_events','status'),
+                    ('execution','platform_turn_executions','state'), ('delivery','deliveries','status')):
                 rows=c.execute(f'SELECT {column} AS state,COUNT(*) AS n FROM {table} WHERE account_key=? GROUP BY {column}',
                                (token.account_key,)).fetchall()
                 value[domain]={r['state']:_count(r['n']) for r in rows if r['state'] in SAFE_STATES[domain]}

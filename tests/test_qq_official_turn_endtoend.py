@@ -73,7 +73,7 @@ class OfficialTurnFixture:
             application=app, ledger=app.message_ledger, journal=app.turn_journal)
         self.assertTrue(await runtime.start())
         await asyncio.wait_for(fake.wait_ready(), 5)
-        await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")
+        await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'")
         self.assertTrue(runtime.status()["turn_execution_connected"])
         return runtime
 
@@ -91,7 +91,7 @@ class OfficialTurnFixture:
 
     async def complete(self, native, *, timeout=5):
         return await self.wait_db("""SELECT x.execution_id,x.state,x.journal_turn_id,x.plan_id,d.status
-            FROM qq_official_inbound_events i JOIN qq_official_turn_executions x ON x.inbox_id=i.inbox_id
+            FROM platform_inbound_events i JOIN platform_turn_executions x ON x.inbox_id=i.inbox_id
             JOIN deliveries d ON d.plan_id=x.plan_id
             WHERE i.native_message_id=? AND d.status='committed'""", (native,), timeout=timeout)
 
@@ -161,7 +161,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 self.assertEqual(model.await_count, 2)
                 self.assertEqual([part['payload']['markdown']['content'] for part in fake.received], ['TEST recovered reply'])
                 self.assertEqual(self.query('SELECT status FROM agent_turns'), [{'status': 'succeeded'}])
-                self.assertEqual(self.query('SELECT execution_revision FROM qq_official_turn_executions'), [{'execution_revision': 2}])
+                self.assertEqual(self.query('SELECT execution_revision FROM platform_turn_executions'), [{'execution_revision': 2}])
                 await runtime.stop()
 
     async def test_committed_stream_fragment_gets_one_notice_not_another_answer(self):
@@ -240,10 +240,10 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
             async with verified_ready_platform() as fake:
                 runtime=await self.open_runtime(fake,app)
                 await self.emit(fake,native='TEST_BATCH_UNBOUND',content='TEST setup',group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_BATCH_UNBOUND'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_BATCH_UNBOUND'")
                 endpoint=EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
                 await self.emit(fake,native='TEST_BATCH_0',content='那个',group=True)
                 await asyncio.wait_for(first_entered.wait(), 5)
                 await self.emit(fake,native='TEST_BATCH_1',content='明天的会',group=True)
@@ -256,7 +256,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                     self.assertIn(text,messages)
                 self.assertNotIn('（主人）',json.dumps(calls[1]['messages'][1:],ensure_ascii=False))
                 self.assertEqual(len(fake.received),1)
-                self.assertEqual(len(self.query('SELECT * FROM qq_official_turn_executions')),1)
+                self.assertEqual(len(self.query('SELECT * FROM platform_turn_executions')),1)
                 await runtime.stop()
 
     async def test_proactive_debounces_and_limits_conversation_to_eight_per_hour(self):
@@ -279,12 +279,12 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                     background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True)))
                 self.assertTrue(await runtime.start())
                 await asyncio.wait_for(fake.wait_ready(),5)
-                await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")
+                await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'")
                 await self.emit(fake,native='TEST_PROACTIVE_SETUP',content='TEST setup',group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_PROACTIVE_SETUP'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_PROACTIVE_SETUP'")
                 endpoint=EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
                 fake.proactive_allowed[('group','TEST_GROUP')]=True
                 await runtime.sender.refresh_bound_groups()
                 async def emit(index):
@@ -303,7 +303,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                     await self.wait_db("SELECT count(*) AS count FROM qq_official_proactive_observations WHERE state='queued'",
                         predicate=lambda rows:rows[0]['count']==index+1)
                 await emit(8)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_PASSIVE_8'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_PASSIVE_8'")
                 await asyncio.sleep(.4)
                 self.assertEqual(model.call_count,9)
                 self.assertEqual(len(self.query("SELECT inbox_id FROM qq_official_proactive_observations WHERE state='queued' AND decision_reason='可以提供具体帮助'")),8)
@@ -331,7 +331,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                     background_factory=background_factory(proactive_configuration=ProactiveConfiguration(enabled=True)))
                 self.assertTrue(await runtime.start())
                 await asyncio.wait_for(fake.wait_ready(),5)
-                await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")
+                await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'")
                 groups=['TEST_GROUP','TEST_GROUP_B']
                 for group in groups:
                     await fake.emit('GROUP_AT_MESSAGE_CREATE',{
@@ -339,10 +339,10 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                         'timestamp':datetime.now(timezone.utc).isoformat(),
                         'group_openid':group,'author':{'member_openid':'TEST_MEMBER'},
                         'mentions':[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]})
-                    await self.wait_db('SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=?',('TEST_SETUP_'+group,))
+                    await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=?',('TEST_SETUP_'+group,))
                     ep=EndpointKey(runtime.loaded.account,'group',group)
                     with runtime.store.transaction() as cursor:
-                        cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",(ep.key,))
+                        cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(ep.key,))
                         change(cursor,ep,'proactive_hourly_limit',1,actor='TEST_ADMIN',now=int(runtime.store.clock()))
                     fake.proactive_allowed[('group',group)]=True
                 await runtime.sender.refresh_bound_groups()
@@ -352,7 +352,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                         'id':native,'content':'TEST conversation topic',
                         'timestamp':datetime.now(timezone.utc).isoformat(),
                         'group_openid':group,'author':{'member_openid':'TEST_MEMBER'}})
-                    return (await self.wait_db('SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=? AND status=\'processed\'',(native,),timeout=20))[0]['inbox_id']
+                    return (await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status=\'processed\'',(native,),timeout=20))[0]['inbox_id']
                 first=await topic(groups[0],0)
                 second=await topic(groups[1],0)
                 for inbox in (first,second):
@@ -389,13 +389,13 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 # Establish the synthetic group before installing its trusted
                 # test binding. An ordinary incoming message cannot bind it.
                 await self.emit(fake, native="TEST_UNBOUND", content="TEST ignored", group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_UNBOUND'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_UNBOUND'")
                 endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
 
                 def bind_fixture():
                     with runtime.store.transaction() as cursor:
                         runtime.store.epoch_guard(cursor, runtime._token)
-                        cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",
+                        cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",
                                        (endpoint.key,))
                 await runtime._calls(bind_fixture)
                 from src.plugins.ai_chat.conversation_config import change

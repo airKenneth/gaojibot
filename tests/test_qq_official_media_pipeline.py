@@ -115,7 +115,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
             file_services_factory=self.host.files_factory if images else None, background_factory=background)
         self.assertTrue(await self.runtime_instance.start())
         await asyncio.wait_for(fake.wait_ready(),5)
-        await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")
+        await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'")
         self.assertIsNotNone(self.runtime_instance.services.media_service)
         self.downloads=[]
         async def dns(host,port):return ('93.184.216.34',)
@@ -168,10 +168,10 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                 await self.complete('TEST_PRIVATE_CONTRACT')
                 await turn_fixture.OfficialTurnFixture.emit(self, fake, native='TEST_GROUP_SETUP',
                     content='TEST setup', group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_GROUP_SETUP'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_GROUP_SETUP'")
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
                 await turn_fixture.OfficialTurnFixture.emit(self, fake, native='TEST_GROUP_CONTRACT',
                     content='TEST group question', group=True)
                 await self.complete('TEST_GROUP_CONTRACT')
@@ -244,7 +244,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                 self.assertEqual(len(usage),1);self.assertGreater(usage[0]['input_tokens'],0)
                 self.assertGreater(usage[0]['output_tokens'],0)
                 self.assertTrue(any('ocr_quota_exhausted' in str(value) for value in results))
-                self.assertEqual(len(self.query('SELECT * FROM qq_official_turn_executions')),1)
+                self.assertEqual(len(self.query('SELECT * FROM platform_turn_executions')),1)
                 await runtime.stop()
 
     async def test_media_and_mid_turn_followup_render_canonical_handles_and_read_previous_image(self):
@@ -335,9 +335,9 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                         'author': {'member_openid': 'TEST_MEMBER'}})
                 await emit('TEST_INIT', 'hi')
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')
-                await self.wait_db('SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=?', ('TEST_INIT',))
+                await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=?', ('TEST_INIT',))
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
                 fake.proactive_allowed[('group', 'TEST_GROUP')] = True
                 await runtime.sender.refresh_bound_groups()
                 await emit('TEST_MISSING', 'TEST 有个好消息！')
@@ -377,7 +377,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                 self.assertEqual(len(fake.received), 1)
                 self.assertEqual(scorer.call_count, 4)
                 chat.assert_not_called()
-                self.assertFalse(self.query('SELECT execution_id FROM qq_official_turn_executions'))
+                self.assertFalse(self.query('SELECT execution_id FROM platform_turn_executions'))
                 await runtime.stop()
 
     async def test_voice_uses_native_audio_and_sends_once_per_turn(self):

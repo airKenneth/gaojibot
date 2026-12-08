@@ -84,8 +84,8 @@ class AdminBudgetTests(unittest.IsolatedAsyncioTestCase):
     async def test_history_alias_does_not_borrow_limit_or_receipts_in_admin_batch(self):
         self.bill()
         other = EndpointKey(self.account,'group','TEST_OTHER_BUDGET'); self.provision(other)
-        self.query("UPDATE qq_official_endpoints SET binding_state='revoked',membership_state='absent' WHERE endpoint_key=?",(other.key,))
-        self.query('UPDATE qq_official_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(other.scope.key,self.endpoint.key))
+        self.query("UPDATE platform_endpoints SET binding_state='revoked',membership_state='absent' WHERE endpoint_key=?",(other.key,))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(other.scope.key,self.endpoint.key))
         with self.tx() as cursor:change(cursor,other,'daily_budget_usd','999.000001',actor='TEST_NATIVE',now=self.now)
         rows = {item['endpoint_key']:item for item in (await self.view())['items']}
         self.assertIsNone(rows[self.endpoint.key]['daily_budget_usd']); self.assertEqual(rows[self.endpoint.key]['spent_usd'],'0.00132')

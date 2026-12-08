@@ -30,7 +30,7 @@ def compete(dsn, schema, index, start, release, results):
             if token is not None:
                 with store.transaction() as cursor:
                     assert_epoch(cursor, token, for_update=True)
-                    cursor.execute('UPDATE qq_official_accounts SET updated_at=? WHERE account_key=?',
+                    cursor.execute('UPDATE platform_accounts SET updated_at=? WHERE account_key=?',
                                    (100 + index, account.key))
                 owned[account.platform] = (token.epoch, token.backend_pid, lease.probe())
         results.put((os.getpid(), index, owned))
@@ -69,7 +69,7 @@ class CrossProcessLeaseTests(unittest.TestCase):
                 self.assertFalse(store.unpause(account))
                 with store.transaction() as cursor:
                     row = cursor.execute('''SELECT fencing_epoch,lock_backend_pid,updated_at
-                        FROM qq_official_accounts WHERE account_key=?''', (account.key,)).fetchone()
+                        FROM platform_accounts WHERE account_key=?''', (account.key,)).fetchone()
                 self.assertEqual((row['fencing_epoch'], row['lock_backend_pid'], row['updated_at']),
                                  (epoch, backend_pid, 100 + index))
         finally:

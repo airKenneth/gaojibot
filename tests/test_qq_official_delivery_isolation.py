@@ -42,7 +42,7 @@ class _DatabaseTests(unittest.TestCase):
 
     @staticmethod
     def insert(cursor, table, values, returning=None):
-        assert table in {"qq_official_accounts", "qq_official_endpoints", "delivery_plans", "deliveries", "delivery_attempts"}
+        assert table in {"platform_accounts", "platform_endpoints", "delivery_plans", "deliveries", "delivery_attempts"}
         statement = f"INSERT INTO {table} ({','.join(values)}) VALUES ({','.join('?' for _ in values)})"
         if returning is not None:
             statement += f" RETURNING {returning}"
@@ -69,10 +69,10 @@ class OfficialDeliveryIsolationTests(_DatabaseTests):
         actor = ActorKey(endpoint.account, "group_member", endpoint.native_conversation_id, "TEST_ACTOR_SENTINEL") if endpoint.kind == "group" else ActorKey(endpoint.account, "c2c_user", "", endpoint.native_conversation_id)
         plan_id = uuid.uuid4().hex
         with self.tx() as cursor:
-            cursor.execute("""INSERT INTO qq_official_accounts
+            cursor.execute("""INSERT INTO platform_accounts
                 (account_key,platform,enabled,gateway_state,created_at,updated_at) VALUES (?,?,TRUE,'idle',?,?)
                 ON CONFLICT(account_key) DO NOTHING""", (endpoint.account.key, endpoint.account.platform, self.now - 1000, self.now - 1000))
-            cursor.execute("""INSERT INTO qq_official_endpoints
+            cursor.execute("""INSERT INTO platform_endpoints
                 (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,created_at,updated_at)
                 VALUES (?,?,?,?,?,'active','present',?,?) ON CONFLICT(endpoint_key) DO NOTHING""",
                 (endpoint.key, endpoint.account.key, endpoint.kind, endpoint.native_conversation_id, endpoint.scope.key,

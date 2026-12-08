@@ -152,7 +152,7 @@ class OfficialTurnPlatform(TurnPlatform):
                            q.native_message_id AS q_native, q.direction AS q_direction
                     FROM messages m
                     JOIN conversations c USING (conversation_id)
-                    LEFT JOIN qq_official_messages q
+                    LEFT JOIN platform_messages q
                       ON q.canonical_message_id = m.canonical_message_id
                      AND q.account_key = ?
                      AND q.endpoint_key = ?

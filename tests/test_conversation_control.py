@@ -19,9 +19,9 @@ class ConversationControlTests(unittest.TestCase):
 
     def message(self, text, role='member', **kwargs):
         inbox = self.seed(body=text,**kwargs)
-        raw = json.loads(self.query('SELECT payload_json FROM qq_official_inbound_events WHERE inbox_id=?',(inbox,))[0]['payload_json'])
+        raw = json.loads(self.query('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=?',(inbox,))[0]['payload_json'])
         raw['d']['author']['member_role'] = role
-        self.query('UPDATE qq_official_inbound_events SET payload_json=? WHERE inbox_id=?',(json.dumps(raw),inbox))
+        self.query('UPDATE platform_inbound_events SET payload_json=? WHERE inbox_id=?',(json.dumps(raw),inbox))
         return inbox
 
     def current(self, endpoint=None):
@@ -29,7 +29,7 @@ class ConversationControlTests(unittest.TestCase):
             return controls.state(cursor,endpoint or self.endpoint)
 
     def receipt(self, inbox):
-        return self.query('SELECT conversation_control FROM qq_official_inbound_events WHERE inbox_id=?',(inbox,))[0]['conversation_control']
+        return self.query('SELECT conversation_control FROM platform_inbound_events WHERE inbox_id=?',(inbox,))[0]['conversation_control']
 
     def test_stop_records_messages_and_start_does_not_replay_old_generations(self):
         before = self.process(self.message('TEST before',mention=True))
@@ -66,10 +66,10 @@ class ConversationControlTests(unittest.TestCase):
 
     def test_forwarded_owner_role_is_not_command_authority(self):
         inbox = self.message('/stop','member')
-        raw = json.loads(self.query('SELECT payload_json FROM qq_official_inbound_events WHERE inbox_id=?',(inbox,))[0]['payload_json'])
+        raw = json.loads(self.query('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=?',(inbox,))[0]['payload_json'])
         raw['d']['author']['nickname'] = 'owner'
         raw['d']['msg_elements'] = [{'author':{'member_openid':'TEST_OTHER','member_role':'owner'},'content':'TEST forwarded'}]
-        self.query('UPDATE qq_official_inbound_events SET payload_json=? WHERE inbox_id=?',(json.dumps(raw),inbox))
+        self.query('UPDATE platform_inbound_events SET payload_json=? WHERE inbox_id=?',(json.dumps(raw),inbox))
         self.process(inbox)
         self.assertEqual(self.receipt(inbox)['status'],'denied')
         self.assertFalse(self.current()['stopped'])

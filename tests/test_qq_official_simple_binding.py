@@ -25,7 +25,7 @@ class SimpleBindingTests(unittest.TestCase):
         issued = self.issue()
         self.assertEqual(self.consume(issued.effect.code).status, 'confirmed')
         with self.tx() as cursor:
-            endpoint = cursor.execute('SELECT binding_state,canonical_scope_key FROM qq_official_endpoints WHERE endpoint_key=?',
+            endpoint = cursor.execute('SELECT binding_state,canonical_scope_key FROM platform_endpoints WHERE endpoint_key=?',
                                       (self.group.key,)).fetchone()
             self.assertEqual((endpoint['canonical_scope_key'], endpoint['binding_state']),
                              (self.group.scope.key, 'active'))

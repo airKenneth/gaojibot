@@ -88,7 +88,7 @@ class ApplicationCompetitionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(set(ready['leases']), set(both.ACCOUNTS))
                 self.assertEqual(len({token['backend_pid'] for token in ready['leases'].values()}), 2)
                 for platform, account in both.ACCOUNTS.items():
-                    row, = self.rows('SELECT fencing_epoch,lock_backend_pid FROM qq_official_accounts WHERE account_key=?',
+                    row, = self.rows('SELECT fencing_epoch,lock_backend_pid FROM platform_accounts WHERE account_key=?',
                                      (account.key,))
                     self.assertEqual(row, {'fencing_epoch': ready['leases'][platform]['epoch'],
                                            'lock_backend_pid': ready['leases'][platform]['backend_pid']})

@@ -75,15 +75,15 @@ class PlatformStorageIsolationTests(unittest.TestCase):
         account, token = self.accounts[1], self.tokens[1]
         with self.store.transaction() as cursor:
             assert_epoch(cursor, token, for_update=True)
-            cursor.execute('UPDATE qq_official_accounts SET session_id=?,durable_seq=?,gateway_resume_url=? WHERE account_key=?',
+            cursor.execute('UPDATE platform_accounts SET session_id=?,durable_seq=?,gateway_resume_url=? WHERE account_key=?',
                            ('TEST_SESSION', 42, 'https://TEST_RESUME.invalid', account.key))
         with self.assertRaisesRegex(RuntimeError, 'TEST_ROLLBACK'), self.store.transaction() as cursor:
             assert_epoch(cursor, token, for_update=True)
-            cursor.execute('UPDATE qq_official_accounts SET session_id=?,durable_seq=?,gateway_resume_url=? WHERE account_key=?',
+            cursor.execute('UPDATE platform_accounts SET session_id=?,durable_seq=?,gateway_resume_url=? WHERE account_key=?',
                            ('TEST_NEW_SESSION', 43, 'https://TEST_NEW_RESUME.invalid', account.key))
             raise RuntimeError('TEST_ROLLBACK')
         with self.store.transaction() as cursor:
-            row = cursor.execute('SELECT session_id,durable_seq,gateway_resume_url FROM qq_official_accounts WHERE account_key=?', (account.key,)).fetchone()
+            row = cursor.execute('SELECT session_id,durable_seq,gateway_resume_url FROM platform_accounts WHERE account_key=?', (account.key,)).fetchone()
             self.assertEqual((row['session_id'], row['durable_seq'], row['gateway_resume_url']),
                              ('TEST_SESSION', 42, 'https://TEST_RESUME.invalid'))
 
@@ -94,12 +94,12 @@ class PlatformStorageIsolationTests(unittest.TestCase):
         with self.store.transaction() as cursor:
             for i, endpoint in enumerate(self.endpoints):
                 inbox = 'TEST_INBOX_' + str(i)
-                cursor.execute('''INSERT INTO qq_official_inbound_events
+                cursor.execute('''INSERT INTO platform_inbound_events
                     (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,native_message_id,
                      received_at,created_at,updated_at) VALUES (?,?,?,1,1,'MESSAGE_CREATE',?,100,100,100)''',
                     (inbox, endpoint.account.key, endpoint.key, 'TEST_SAME_MESSAGE'))
                 InboxStore._save_aliases(cursor, endpoint.account, aliases[i], inbox, 100)
-            self.assertEqual(cursor.execute('SELECT count(*) FROM qq_official_inbound_dedup').fetchone()[0], 4)
+            self.assertEqual(cursor.execute('SELECT count(*) FROM platform_inbound_dedup').fetchone()[0], 4)
 
     def test_native_attempt_receipt_and_legacy_or_other_account_cannot_take_over(self):
         plan = self.enqueue(1)

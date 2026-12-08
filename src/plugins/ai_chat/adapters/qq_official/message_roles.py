@@ -4,8 +4,8 @@ from .codec import DecodedMessage, decode_message
 
 
 def source_role(cursor, endpoint, actor, canonical, *, now):
-    row = cursor.execute('''SELECT i.payload_json,i.received_at,i.native_message_id FROM qq_official_inbound_events i
-        JOIN qq_official_endpoints e ON e.endpoint_key=i.endpoint_key
+    row = cursor.execute('''SELECT i.payload_json,i.received_at,i.native_message_id FROM platform_inbound_events i
+        JOIN platform_endpoints e ON e.endpoint_key=i.endpoint_key
         JOIN messages m ON m.canonical_message_id=i.canonical_message_id
         WHERE i.account_key=? AND i.endpoint_key=? AND i.canonical_message_id=? AND m.sender_actor_key=?
           AND i.status='processed' AND i.payload_expires_at>? AND i.payload_json IS NOT NULL

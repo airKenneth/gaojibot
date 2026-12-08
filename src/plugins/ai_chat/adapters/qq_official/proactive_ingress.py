@@ -69,7 +69,7 @@ class ProactiveIngress:
 
     def _load(self,c,inbox_id,*,operation='execute'):
         assert_epoch(c,self.token)
-        inbox=c.execute('SELECT * FROM qq_official_inbound_events WHERE inbox_id=? AND account_key=?',(inbox_id,self.token.account_key)).fetchone()
+        inbox=c.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=? AND account_key=?',(inbox_id,self.token.account_key)).fetchone()
         if inbox is None:raise MigrationDenied('proactive_source_unavailable')
         ep=EndpointKey.parse(inbox['endpoint_key'])
         message=c.execute('SELECT m.*,co.scope_key FROM messages m JOIN conversations co USING(conversation_id) WHERE canonical_message_id=? AND m.canonical_message_id>=co.min_canonical_message_id',
@@ -86,7 +86,7 @@ class ProactiveIngress:
         actor=ActorKey.parse(message['sender_actor_key'])
         if getattr(self.admission,'require_inbox',None) is not None:
             self.admission.require_inbox(c,inbox_id,endpoint=ep,actor=actor,operation=operation)
-        physical=c.execute('SELECT * FROM qq_official_endpoints WHERE endpoint_key=? FOR UPDATE',(ep.key,)).fetchone()
+        physical=c.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=? FOR UPDATE',(ep.key,)).fetchone()
         if (ep.kind!='group' or not actor.matches_endpoint(ep) or actor.identity_kind=='bot' or inbox['status']!='processed'
                 or inbox['echo_state']!='not_echo' or inbox['trigger_requested'] or inbox['dispatch_job_id'] is not None
                 or inbox['turn_text_version']!=1 or not is_candidate_message(inbox['turn_text'])
@@ -97,7 +97,7 @@ class ProactiveIngress:
                 or physical['attention_suppressed_through']>=message['canonical_message_id']
                 or self.admission(c,ep,actor) is not True
                 or (peer_bots.is_bot_message(message) and peer_bots.exchange_exhausted(c,ep.key,inbox['received_at']))
-                or not c.execute('SELECT 1 FROM qq_official_gateway_receipts WHERE inbox_id=? AND account_key=?',(inbox_id,self.token.account_key)).fetchone()):
+                or not c.execute('SELECT 1 FROM platform_gateway_receipts WHERE inbox_id=? AND account_key=?',(inbox_id,self.token.account_key)).fetchone()):
             raise MigrationDenied('proactive_source_unavailable')
         return inbox,ep,actor,message,physical
 
@@ -117,7 +117,7 @@ class ProactiveIngress:
             start,end=physical['attention_cursor'],physical['attention_end']
             rows=c.execute('''SELECT i.inbox_id,i.canonical_message_id,i.received_at,i.turn_text,
                     i.trigger_requested,m.sender_display,m.reply_to_native_message_id
-                FROM qq_official_inbound_events i JOIN messages m USING(canonical_message_id)
+                FROM platform_inbound_events i JOIN messages m USING(canonical_message_id)
                 JOIN conversations c USING(conversation_id)
                 WHERE i.account_key=? AND i.endpoint_key=? AND i.status='processed'
                     AND i.echo_state='not_echo' AND i.canonical_message_id>?

@@ -53,8 +53,8 @@ class DiscordInboxTests(InboxFixture, unittest.TestCase):
         self.accept('MESSAGE_CREATE', message(mentions=[BOT]))
         self.assertEqual(len(self.rows('SELECT * FROM messages')), 1)
         self.assertEqual(len(self.rows('SELECT * FROM durable_jobs')), 1)
-        self.assertEqual([r['key_kind'] for r in self.rows('SELECT * FROM qq_official_inbound_dedup')], ['message'])
-        self.assertEqual(self.rows('SELECT native_conversation_id FROM qq_official_endpoints')[0]['native_conversation_id'], 'TEST_GUILD/TEST_CHANNEL')
+        self.assertEqual([r['key_kind'] for r in self.rows('SELECT * FROM platform_inbound_dedup')], ['message'])
+        self.assertEqual(self.rows('SELECT native_conversation_id FROM platform_endpoints')[0]['native_conversation_id'], 'TEST_GUILD/TEST_CHANNEL')
 
     def test_recorded_private_peer_is_available_after_restart(self):
         from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey
@@ -80,7 +80,7 @@ class DiscordInboxTests(InboxFixture, unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'TEST_ROLLBACK'):
                 self.accept('MESSAGE_CREATE', message(mentions=[BOT]))
         self.assertEqual(self.store.checkpoint(self.token), before)
-        for table in ('messages', 'qq_official_messages', 'qq_official_inbound_events', 'durable_jobs'):
+        for table in ('messages', 'platform_messages', 'platform_inbound_events', 'durable_jobs'):
             self.assertEqual(self.rows('SELECT * FROM ' + table), [])
         self.store.on_session(self.token, GatewaySession('TEST_BAD', 9999, 'wss://example.invalid/TEST_BAD'))
         self.assertEqual(self.store.checkpoint(self.token), before)

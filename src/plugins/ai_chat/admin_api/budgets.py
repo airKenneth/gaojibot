@@ -21,7 +21,7 @@ def create_router(context):
         connection = services.database.store_connection()
         try:
             connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-            endpoints = connection.execute('SELECT endpoint_key FROM qq_official_endpoints ORDER BY endpoint_key LIMIT 501').fetchall()
+            endpoints = connection.execute('SELECT endpoint_key FROM platform_endpoints ORDER BY endpoint_key LIMIT 501').fetchall()
             items = project(connection.cursor(),tuple(EndpointKey.parse(row['endpoint_key']) for row in endpoints[:500]),now=int(time.time()))
             version = connection.execute("SELECT version FROM admin_resource_versions WHERE resource_key='budgets'").fetchone()
             return dict(available=True,items=items,timezone='Asia/Shanghai',truncated=len(endpoints)>500,

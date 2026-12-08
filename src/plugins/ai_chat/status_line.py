@@ -27,7 +27,7 @@ def _triggered_ids(ledger, message_ids: list[int]) -> set[int]:
     try:
         placeholders = ",".join("?" for _ in message_ids)
         rows = ledger._connection.execute(
-            f"SELECT canonical_message_id FROM qq_official_inbound_events "
+            f"SELECT canonical_message_id FROM platform_inbound_events "
             f"WHERE canonical_message_id IN ({placeholders}) AND trigger_requested = TRUE",
             tuple(message_ids),
         ).fetchall()

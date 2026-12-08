@@ -65,7 +65,7 @@ class DiscordBillingTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         self.accept('MESSAGE_CREATE', message())
         self.history = EndpointKey(self.account, 'group', 'TEST_HISTORY/TEST_CHANNEL')
         with self.store.transaction() as cursor:
-            cursor.execute('UPDATE qq_official_endpoints SET canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?',
+            cursor.execute('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?',
                            (self.history.scope.key, self.endpoint.key))
         self.accepted = self.accept('MESSAGE_CREATE', message(id='TEST_JOB_SOURCE', content='', attachments=[{
             'id': 'TEST_VIDEO', 'filename': 'TEST_VIDEO.mp4', 'size': 100, 'content_type': 'video/mp4',
@@ -78,8 +78,8 @@ class DiscordBillingTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
             services=SimpleNamespace(file_service=None))
         self.service = background_agents(runtime, self.token, self.app)
         self.addAsyncCleanup(self.service.close)
-        event, = self.rows('SELECT * FROM qq_official_inbound_events WHERE inbox_id=?', (self.accepted.inbox_id,))
-        route, = self.rows('SELECT * FROM qq_official_endpoints WHERE endpoint_key=?', (self.endpoint.key,))
+        event, = self.rows('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (self.accepted.inbox_id,))
+        route, = self.rows('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (self.endpoint.key,))
         source = dict(account_key=self.account.key, endpoint_key=self.endpoint.key,
             actor_key=self.actor.key, scope_key=self.history.scope.key, source_execution_id=None,
             canonical_message_id=event['canonical_message_id'], native_message_id=event['native_message_id'],

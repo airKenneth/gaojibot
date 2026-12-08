@@ -32,7 +32,7 @@ class OfficialTurnRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 journal = self.query("SELECT status,final_text FROM agent_turns")
                 self.assertEqual(len(journal), 1)
                 self.assertEqual(journal[0]["status"], "crashed")
-                evidence = self.query("SELECT result_body_json,reason_code FROM qq_official_turn_executions")
+                evidence = self.query("SELECT result_body_json,reason_code FROM platform_turn_executions")
                 evidence += self.query("SELECT result_json,last_error FROM durable_jobs")
                 serialized = json.dumps([journal, evidence, fake.received, str(self.logger.mock_calls)], default=str)
                 self.assertNotIn(secret, serialized)
@@ -53,7 +53,7 @@ class OfficialTurnRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 runtime = await self.open_runtime(fake, app)
                 await self.emit(fake, native='TEST_NONRESUMABLE', content='TEST question')
                 await asyncio.wait_for(started.wait(), 5)
-                self.assertEqual(self.query('SELECT checkpoint_json FROM qq_official_turn_executions'),
+                self.assertEqual(self.query('SELECT checkpoint_json FROM platform_turn_executions'),
                                  [{'checkpoint_json': None}])
                 await runtime.stop()
                 restarted = await self.open_runtime(fake, app)

@@ -65,7 +65,7 @@ def usage_for_actor(cursor, inbound):
         COALESCE(SUM(t.input_tokens),0) AS input_tokens,
         COALESCE(SUM(t.output_tokens),0) AS output_tokens,
         COALESCE(SUM(t.total_tokens),0) AS total_tokens
-        FROM qq_official_turn_executions x JOIN agent_turns t ON t.turn_id=x.journal_turn_id
+        FROM platform_turn_executions x JOIN agent_turns t ON t.turn_id=x.journal_turn_id
         JOIN turn_visibility v ON v.scope_key=t.scope_key
         WHERE x.account_key=? AND x.endpoint_key=? AND x.requester_actor_key=?
           AND t.turn_ordinal>=v.min_turn_ordinal AND t.status<>'running'""",

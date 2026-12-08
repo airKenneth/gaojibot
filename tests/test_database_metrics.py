@@ -48,8 +48,8 @@ class DatabaseHealthTests(unittest.IsolatedAsyncioTestCase):
                                ('gaoji_db_dead_tuple_ratio', stats['n_dead_tup'] / stats['n_live_tup'])]:
             self.assertEqual(self.sample(name, {'table': 'durable_jobs'}), expected)
             tables = {s.labels['table'] for metric in self.registry.collect() for s in metric.samples if s.name == name}
-            self.assertEqual(tables, {'durable_jobs', 'qq_official_accounts', 'scope_leases',
-                                      'qq_official_turn_executions', 'qq_official_vm_sessions'})
+            self.assertEqual(tables, {'durable_jobs', 'platform_accounts', 'scope_leases',
+                                      'platform_turn_executions', 'platform_vm_sessions'})
         family = {'family': 'qq_official.semantic'}
         self.assertEqual(self.sample('gaoji_durable_jobs_pending', family), 2)
         self.assertIsNone(self.sample('gaoji_durable_jobs_pending', {'family': 'media.index_stickers'}))

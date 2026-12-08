@@ -21,7 +21,7 @@ class IdentityUpdate:
 
 
 def snapshot(cursor, account):
-    row = cursor.execute('SELECT bot_native_id,bot_identity_source,bot_identity_revision FROM qq_official_accounts WHERE account_key=?',
+    row = cursor.execute('SELECT bot_native_id,bot_identity_source,bot_identity_revision FROM platform_accounts WHERE account_key=?',
         (account.key,)).fetchone()
     if row is None or not row['bot_native_id']:
         return None
@@ -39,7 +39,7 @@ def observe_identity(cursor, token, native_id, now, source):
         return IdentityUpdate('verified' if current else 'unknown', revision, False, 'identity_missing')
     changed = current is None or current.bot_actor.native_user_id != identity
     revision += int(changed)
-    cursor.execute('''UPDATE qq_official_accounts SET bot_native_id=?,bot_identity_source=?,
+    cursor.execute('''UPDATE platform_accounts SET bot_native_id=?,bot_identity_source=?,
         bot_identity_verified_at=?,bot_identity_revision=?,bot_identity_contract='{}',updated_at=? WHERE account_key=?''',
         (identity, source, now, revision, now, account.key))
     return IdentityUpdate('verified', revision, changed, 'identity_updated' if changed else 'identity_unchanged')

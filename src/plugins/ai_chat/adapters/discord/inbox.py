@@ -25,7 +25,7 @@ class DiscordInbox(InboxStore):
     def admitted(self, cursor, endpoint, actor=None):
         if not self.identity.admitted(endpoint, actor):
             return False
-        row = cursor.execute("""SELECT binding_state,membership_state FROM qq_official_endpoints
+        row = cursor.execute("""SELECT binding_state,membership_state FROM platform_endpoints
             WHERE account_key=? AND endpoint_key=?""", (endpoint.account.key, endpoint.key)).fetchone()
         return bool(row and row['binding_state'] == 'active' and row['membership_state'] == 'present')
 
@@ -34,7 +34,7 @@ class DiscordInbox(InboxStore):
             self.epoch_guard(cursor, token)
             rows = cursor.execute('''SELECT DISTINCT ON (m.source_endpoint_key)
                 m.source_endpoint_key,m.sender_actor_key FROM messages m
-                JOIN qq_official_endpoints e ON e.endpoint_key=m.source_endpoint_key
+                JOIN platform_endpoints e ON e.endpoint_key=m.source_endpoint_key
                 WHERE e.account_key=? AND e.kind='private' AND e.binding_state='active'
                     AND e.membership_state='present' AND m.direction='inbound'
                 ORDER BY m.source_endpoint_key,m.canonical_message_id''', (token.account_key,)).fetchall()
@@ -44,7 +44,7 @@ class DiscordInbox(InboxStore):
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token)
             row = cursor.execute("""SELECT session_id,durable_seq,gateway_resume_url
-                FROM qq_official_accounts WHERE account_key=?""", (token.account_key,)).fetchone()
+                FROM platform_accounts WHERE account_key=?""", (token.account_key,)).fetchone()
             return GatewaySession(row['session_id'], row['durable_seq'], row['gateway_resume_url']) if row['session_id'] else None
 
     def on_session(self, token, session):
@@ -53,7 +53,7 @@ class DiscordInbox(InboxStore):
             return
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token, for_update=True)
-            cursor.execute("""UPDATE qq_official_accounts SET session_id=NULL,durable_seq=NULL,
+            cursor.execute("""UPDATE platform_accounts SET session_id=NULL,durable_seq=NULL,
                 gateway_resume_url=NULL,gateway_state='connecting',updated_at=? WHERE account_key=?""",
                 (int(self.clock()), token.account_key))
 
@@ -65,7 +65,7 @@ class DiscordInbox(InboxStore):
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token, for_update=True)
             row = cursor.execute("""SELECT session_id,durable_seq,gateway_resume_url
-                FROM qq_official_accounts WHERE account_key=?""", (account.key,)).fetchone()
+                FROM platform_accounts WHERE account_key=?""", (account.key,)).fetchone()
             if isinstance(event.data, Ready):
                 if event.data.user.id != self.identity.bot_user_id:
                     raise IngressError('discord_ready_identity_mismatch')
@@ -74,18 +74,18 @@ class DiscordInbox(InboxStore):
                 session, url = row['session_id'], row['gateway_resume_url']
             if not session:
                 raise IngressError('discord_session_missing')
-            prior = cursor.execute("""SELECT inbox_id FROM qq_official_gateway_receipts
+            prior = cursor.execute("""SELECT inbox_id FROM platform_gateway_receipts
                 WHERE account_key=? AND session_id=? AND seq=?""", (account.key, session, event.seq)).fetchone()
             if prior is not None:
                 return Acceptance('duplicate', prior['inbox_id'], 'duplicate_sequence')
             if row['session_id'] == session and row['durable_seq'] is not None and event.seq <= row['durable_seq']:
                 raise IngressError('discord_sequence_regressed')
             result = self._message(cursor, event, decoded, token, now) if decoded else Acceptance('skipped')
-            cursor.execute("""INSERT INTO qq_official_gateway_receipts
+            cursor.execute("""INSERT INTO platform_gateway_receipts
                 (account_key,session_id,seq,event_type,disposition,inbox_id,received_at)
                 VALUES (?,?,?,?,?,?,?)""", (account.key, session, event.seq, event.event_type,
                                             result.disposition, result.inbox_id, now))
-            cursor.execute("""UPDATE qq_official_accounts SET session_id=?,durable_seq=?,gateway_resume_url=?,
+            cursor.execute("""UPDATE platform_accounts SET session_id=?,durable_seq=?,gateway_resume_url=?,
                 gateway_state='active',updated_at=? WHERE account_key=?""", (session, event.seq, url, now, account.key))
             return result
 
@@ -94,7 +94,7 @@ class DiscordInbox(InboxStore):
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token)
             rows = cursor.execute("""SELECT DISTINCT ON (q.endpoint_key) q.endpoint_key,q.native_message_id
-                FROM qq_official_messages q JOIN qq_official_endpoints e ON e.endpoint_key=q.endpoint_key
+                FROM platform_messages q JOIN platform_endpoints e ON e.endpoint_key=q.endpoint_key
                 WHERE q.account_key=? AND e.binding_state='active' AND e.membership_state='present'
                 ORDER BY q.endpoint_key,q.canonical_message_id DESC,q.native_message_id DESC""",
                 (token.account_key,)).fetchall()
@@ -115,7 +115,7 @@ class DiscordInbox(InboxStore):
         row = self._endpoint(cursor, endpoint, now)
         if row['binding_state'] == 'unbound':
             activate_route(cursor, endpoint, now)
-            row = cursor.execute('SELECT * FROM qq_official_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
+            row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
         if not self.admitted(cursor, endpoint, decoded.actor):
             return Acceptance('skipped', reason='not_admitted')
         aliases = self._aliases(account, endpoint, None, decoded.native_message_id)
@@ -146,7 +146,7 @@ class DiscordInbox(InboxStore):
     @staticmethod
     def _ledger_values(cursor, decoded, scope_key):
         reference = decoded.reply_to_native_message_id
-        target = cursor.execute("""SELECT q.native_message_id,q.direction FROM qq_official_messages q
+        target = cursor.execute("""SELECT q.native_message_id,q.direction FROM platform_messages q
             JOIN messages m ON m.canonical_message_id=q.canonical_message_id
             JOIN conversations c USING(conversation_id)
             WHERE q.account_key=? AND q.endpoint_key=? AND q.native_message_id=?
@@ -157,7 +157,7 @@ class DiscordInbox(InboxStore):
             'raw_event': {'source': 'discord', 'sender_is_bot': decoded.sender_is_bot}}
 
     def source_role(self, cursor, endpoint, actor, canonical, *, now):
-        row = cursor.execute("""SELECT payload_json FROM qq_official_inbound_events
+        row = cursor.execute("""SELECT payload_json FROM platform_inbound_events
             WHERE account_key=? AND endpoint_key=? AND canonical_message_id=? AND status='processed'
             AND payload_expires_at>?""", (endpoint.account.key, endpoint.key, canonical, now)).fetchone()
         if row is None or row['payload_json'] is None:

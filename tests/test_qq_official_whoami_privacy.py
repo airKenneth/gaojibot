@@ -30,6 +30,6 @@ class WhoamiTests(unittest.IsolatedAsyncioTestCase):
                 sent = self.query("SELECT * FROM messages WHERE direction='outbound' ORDER BY canonical_message_id DESC LIMIT 1")[0]
                 self.assertNotIn(expected, sent['body_json'])
                 self.assertIn('身份查询已回复', sent['rendered_text'])
-            self.assertEqual(self.query('SELECT * FROM qq_official_turn_executions'), [])
+            self.assertEqual(self.query('SELECT * FROM platform_turn_executions'), [])
         finally:
             await runtime.stop()

@@ -122,17 +122,17 @@ class VMCredentialTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(self.token_file(),str(error.exception))
         with self.assertRaises(PermissionError):
             self.store.authenticate(self.token_file())
-        self.assertIsNotNone(self.query('SELECT revoked_at FROM qq_official_vm_sessions')[0]['revoked_at'])
+        self.assertIsNotNone(self.query('SELECT revoked_at FROM platform_vm_sessions')[0]['revoked_at'])
 
     async def test_cancelled_install_is_revoked(self):
         self.cancel_install = True
         with self.assertRaises(asyncio.CancelledError):
             await self.prepare()
-        self.assertIsNotNone(self.query('SELECT revoked_at FROM qq_official_vm_sessions')[0]['revoked_at'])
+        self.assertIsNotNone(self.query('SELECT revoked_at FROM platform_vm_sessions')[0]['revoked_at'])
 
     async def test_stale_cleanup_and_deleted_row_never_revalidate_an_old_source(self):
         old = await self.prepare()
-        self.query('DELETE FROM qq_official_vm_sessions')
+        self.query('DELETE FROM platform_vm_sessions')
         new = await self.prepare()
         self.assertEqual(old.token_generation,new.token_generation)
         self.assertNotEqual(old.token_hash,new.token_hash)

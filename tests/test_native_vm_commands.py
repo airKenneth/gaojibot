@@ -23,7 +23,7 @@ class NativeVMCommandTests(unittest.IsolatedAsyncioTestCase):
             'msg_elements':[{'author':{'member_role':'owner'},'content':'TEST untrusted grant'}]}}
         if not private:
             raw['d']['group_openid'] = self.f.endpoint.native_conversation_id
-        self.f.query('UPDATE qq_official_inbound_events SET payload_json=?,payload_expires_at=? WHERE inbox_id=?',
+        self.f.query('UPDATE platform_inbound_events SET payload_json=?,payload_expires_at=? WHERE inbox_id=?',
             (json.dumps(raw),self.f.now+86400,self.f.inbox))
         invoked = []
         async def command(inbound,parsed,*,authorize,key=None):
@@ -37,10 +37,10 @@ class NativeVMCommandTests(unittest.IsolatedAsyncioTestCase):
                 if parsed.name=='logout':
                     self.assertEqual(key,row['execution_id'])
                     if role=='admin' and not owner:
-                        cursor.execute('UPDATE qq_official_inbound_events SET payload_json=NULL WHERE inbox_id=?',(self.f.inbox,))
+                        cursor.execute('UPDATE platform_inbound_events SET payload_json=NULL WHERE inbox_id=?',(self.f.inbox,))
                         with self.assertRaises(PermissionError):
                             authorize(cursor)
-                        cursor.execute('UPDATE qq_official_inbound_events SET payload_json=? WHERE inbox_id=?',(json.dumps(raw),self.f.inbox))
+                        cursor.execute('UPDATE platform_inbound_events SET payload_json=? WHERE inbox_id=?',(json.dumps(raw),self.f.inbox))
                 self.assertEqual(row['state'],'executing')
                 original = self.f.now
                 self.f.now = row['deadline_at']
@@ -49,10 +49,10 @@ class NativeVMCommandTests(unittest.IsolatedAsyncioTestCase):
                         authorize(cursor)
                 finally:
                     self.f.now = original
-                cursor.execute('UPDATE qq_official_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(inbound.endpoint.key,))
+                cursor.execute('UPDATE platform_endpoints SET route_epoch=route_epoch+1 WHERE endpoint_key=?',(inbound.endpoint.key,))
                 with self.assertRaises(executions.LifecycleError):
                     authorize(cursor)
-                cursor.execute('UPDATE qq_official_endpoints SET route_epoch=route_epoch-1 WHERE endpoint_key=?',(inbound.endpoint.key,))
+                cursor.execute('UPDATE platform_endpoints SET route_epoch=route_epoch-1 WHERE endpoint_key=?',(inbound.endpoint.key,))
                 authorize(cursor)
             self.assertEqual(parsed.name,text[1:].split()[0])
             return CommandResult('ok','TEST verified native command')
@@ -73,7 +73,7 @@ class NativeVMCommandTests(unittest.IsolatedAsyncioTestCase):
             loaded=SimpleNamespace(account=self.f.account,credentials=object(),delivery=SimpleNamespace(turn_policy=lambda:None)))
         with patch('src.plugins.ai_chat.application.turn_consumer.PlatformChatService'),patch('src.plugins.ai_chat.application.turn_consumer.build_platform_chat_orchestrator',return_value=self.orchestrator):
             consumer = turns.build_turn_consumer(runtime,self.f.token,app)
-        self.f.query('UPDATE qq_official_inbound_events SET turn_text=?,turn_text_version=1 WHERE inbox_id=?',(text,self.f.inbox))
+        self.f.query('UPDATE platform_inbound_events SET turn_text=?,turn_text_version=1 WHERE inbox_id=?',(text,self.f.inbox))
         self.assertEqual(await consumer(self.f.job),{'status':'handed_off'})
         if failures:
             raise failures[0]

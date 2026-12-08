@@ -24,7 +24,7 @@ def create_router(context):
         try:
             connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
             endpoints = connection.execute('''SELECT endpoint_key,kind,binding_state,membership_state
-                FROM qq_official_endpoints ORDER BY endpoint_key LIMIT 500''').fetchall()
+                FROM platform_endpoints ORDER BY endpoint_key LIMIT 500''').fetchall()
             scopes = tuple(EndpointKey.parse(row['endpoint_key']).scope.key for row in endpoints)
             settings = {row['scope_key']:row for row in connection.execute(
                 'SELECT scope_key,stopped,stop_generation,proactive_enabled,proactive_generation FROM conversation_settings WHERE scope_key IN ('+
@@ -53,7 +53,7 @@ def create_router(context):
         connection = services.database.store_connection()
         cursor = connection.cursor()
         try:
-            cursor.execute('SELECT account_key FROM qq_official_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
+            cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
             def operation():
                 return state(cursor,endpoint),change(cursor,endpoint,selection.action,now=int(time.time()),
                     actor=mutation_info.actor,authorized=True)

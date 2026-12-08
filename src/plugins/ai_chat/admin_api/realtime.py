@@ -64,14 +64,14 @@ class AdminEventBroker:
 
 
 _DATABASE_RESOURCE_MAP: dict[str, tuple[str, ...]] = {
-    "qq_official_accounts": ("qq-official",),
-    "qq_official_endpoints": ("qq-official", "conversations", "budgets", "browser"),
+    "platform_accounts": ("qq-official",),
+    "platform_endpoints": ("qq-official", "conversations", "budgets", "browser"),
     "conversation_settings": ("conversations", "budgets", "media"),
     "conversation_budget_days": ("budgets",),
     "model_usage_calls": ("usage", "budgets"),
     "delivery_receipts": ("qq-official",),
-    "qq_official_inbound_events": ("qq-official",),
-    "qq_official_turn_executions": ("qq-official",),
+    "platform_inbound_events": ("qq-official",),
+    "platform_turn_executions": ("qq-official",),
     "conversations": ("groups",),
     "principals": ("groups",),
     "principal_identities": ("groups",),

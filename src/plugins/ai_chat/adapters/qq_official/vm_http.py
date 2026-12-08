@@ -60,7 +60,7 @@ def vm_delivery_denial(cursor, *, token, delivery, admission) -> str | None:
     if author is None or delivery["requester_actor_key"] != author.bot_actor.key:
         return "vm_source_unavailable"
     session = cursor.execute(
-        """SELECT 1 FROM qq_official_vm_sessions
+        """SELECT 1 FROM platform_vm_sessions
         WHERE endpoint_key=? AND sandbox_id=? AND token_generation=? AND revoked_at IS NULL""",
         (endpoint.key, meta.get("sandbox_id"), meta.get("token_generation")),
     ).fetchone()

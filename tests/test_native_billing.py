@@ -48,11 +48,11 @@ class NativeBillingTests(unittest.IsolatedAsyncioTestCase):
                 await self.emit(fake,native='TEST_BILL_PRIVATE',content='TEST question')
                 first = (await self.complete('TEST_BILL_PRIVATE'))[0]
                 await self.emit(fake,native='TEST_BILL_SETUP',content='TEST setup',group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_BILL_SETUP'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_BILL_SETUP'")
                 endpoint = EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 history = EndpointKey(runtime.loaded.account,'group','TEST_HISTORY')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active',canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?",
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active',canonical_scope_key=?,route_epoch=route_epoch+1 WHERE endpoint_key=?",
                         (history.scope.key,endpoint.key))
                 await self.emit(fake,native='TEST_BILL_GROUP',content='TEST question',group=True)
                 second = (await self.complete('TEST_BILL_GROUP'))[0]
@@ -75,10 +75,10 @@ class NativeBillingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await runtime.start())
                 await fake.wait_ready()
                 await self.emit(fake,native='TEST_PROACTIVE_BILL_SETUP',content='TEST setup',group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_PROACTIVE_BILL_SETUP'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_PROACTIVE_BILL_SETUP'")
                 endpoint = EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
                 from datetime import datetime,timezone
                 await fake.emit('GROUP_MESSAGE_CREATE',{'id':'TEST_PROACTIVE_COST','content':'TEST conversation topic worth considering',
                     'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_GROUP','author':{'member_openid':'TEST_MEMBER'}})

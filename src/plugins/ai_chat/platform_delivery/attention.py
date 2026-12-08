@@ -9,7 +9,7 @@ def record_group_activity(cursor, endpoint, canonical, now, *, direct):
     if endpoint.kind != 'group':return
     if direct:
         # A late @ can promote an older message while newer work is pending.
-        cursor.execute('''UPDATE qq_official_endpoints SET
+        cursor.execute('''UPDATE platform_endpoints SET
             interest_after_lull=0,
             attention_cursor=GREATEST(attention_cursor,?),
             attention_end=GREATEST(attention_end,?),
@@ -20,7 +20,7 @@ def record_group_activity(cursor, endpoint, canonical, now, *, direct):
             WHERE endpoint_key=?''',(canonical,canonical,canonical,now,canonical,endpoint.key))
         return
     row=cursor.execute('''SELECT attention_cursor,attention_end,attention_next_at,attention_activity_at
-        FROM qq_official_endpoints WHERE endpoint_key=?''',(endpoint.key,)).fetchone()
+        FROM platform_endpoints WHERE endpoint_key=?''',(endpoint.key,)).fetchone()
     gap=None if row['attention_activity_at'] is None else now-row['attention_activity_at']
     # The fresh source expires in 30s; a long idle hint cannot delay it beyond that.
     interval=HOT_LOOK_SECONDS if gap is None or gap<=15 or gap>=QUIET_LOOK_SECONDS else min(20,gap)
@@ -28,12 +28,12 @@ def record_group_activity(cursor, endpoint, canonical, now, *, direct):
     hint=row['attention_next_at']
     if hint is not None and (row['attention_end']>row['attention_cursor'] or hint>now):
         due=min(hint,due)
-    cursor.execute('''UPDATE qq_official_endpoints SET attention_end=?,attention_next_at=?,attention_activity_at=?,interest_after_lull=?
+    cursor.execute('''UPDATE platform_endpoints SET attention_end=?,attention_next_at=?,attention_activity_at=?,interest_after_lull=?
         WHERE endpoint_key=?''',(canonical,due,now,canonical if gap is not None and gap>=QUIET_LOOK_SECONDS else 0,endpoint.key))
 
 
 def due_group(cursor, account_key, now):
-    return cursor.execute('''SELECT * FROM qq_official_endpoints
+    return cursor.execute('''SELECT * FROM platform_endpoints
                 WHERE account_key=? AND kind='group' AND attention_end>attention_cursor
                     AND attention_next_at<=?
                 ORDER BY attention_next_at,endpoint_key LIMIT 1 FOR UPDATE SKIP LOCKED''',
@@ -43,5 +43,5 @@ def due_group(cursor, account_key, now):
 def advance_attention(cursor, endpoint_key, end, now, previous):
     interval=(min(QUIET_LOOK_SECONDS,max(10,(now-previous['created_at'])*2))
               if previous is not None else 10)
-    cursor.execute('''UPDATE qq_official_endpoints SET attention_cursor=?,attention_next_at=?
+    cursor.execute('''UPDATE platform_endpoints SET attention_cursor=?,attention_next_at=?
                 WHERE endpoint_key=?''',(end,now+interval,endpoint_key))

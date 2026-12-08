@@ -81,7 +81,7 @@ def refresh(cursor,endpoint,*,now):
     """
     if not isinstance(endpoint,EndpointKey):
         raise ValueError('budget_requires_physical_endpoint')
-    account = cursor.execute('SELECT fencing_epoch FROM qq_official_accounts WHERE account_key=? FOR UPDATE',
+    account = cursor.execute('SELECT fencing_epoch FROM platform_accounts WHERE account_key=? FOR UPDATE',
         (endpoint.account.key,)).fetchone()
     if account is None:raise ValueError('budget_endpoint_unavailable')
     state = read(cursor,endpoint,now=now)
@@ -91,7 +91,7 @@ def refresh(cursor,endpoint,*,now):
     if previous is not None and previous['last_blocked_generation']==state.generation:return state
     generation = state.generation+1
     if previous is None:
-        physical = cursor.execute('SELECT generation,route_epoch FROM qq_official_endpoints WHERE endpoint_key=?',
+        physical = cursor.execute('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=?',
             (endpoint.key,)).fetchone()
         if physical is None:raise ValueError('budget_endpoint_unavailable')
         cursor.execute('''INSERT INTO conversation_budget_days(scope_key,day_start,endpoint_key,account_epoch,endpoint_generation,

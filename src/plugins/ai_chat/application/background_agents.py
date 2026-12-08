@@ -138,7 +138,7 @@ class BackgroundAgents:
     def check(self, cursor, row, *, scheduled=False):
         assert_epoch(cursor, self.token)
         endpoint, actor = EndpointKey.parse(row['endpoint_key']), ActorKey.parse(row['actor_key'])
-        route = cursor.execute('SELECT * FROM qq_official_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
+        route = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
         if (endpoint.account.key != self.token.account_key or route is None
                 or route['generation'] != row['endpoint_generation'] or route['route_epoch'] != row['route_epoch']
                 or not self.runtime.store.admitted(cursor, endpoint, actor)):

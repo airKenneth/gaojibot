@@ -99,7 +99,7 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
         await app.job_gateway.start()
         self.assertTrue(await runtime.start())
         await asyncio.wait_for(self.fake.wait_ready(), 5)
-        await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'")
+        await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'")
         return runtime
 
     async def test_bound_group_file_reply_keeps_original_timeline(self):
@@ -195,7 +195,7 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
                 from src.plugins.ai_chat.conversation_scope import ConversationScope
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')
                 scope = ConversationScope('onebot-v11', 'group', '1234567')
-                self.query("INSERT INTO qq_official_endpoints (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,proactive_state,created_at,updated_at) VALUES (?,?,'group','TEST_GROUP',?,'active','present','allowed',?,?) RETURNING endpoint_key",
+                self.query("INSERT INTO platform_endpoints (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,proactive_state,created_at,updated_at) VALUES (?,?,'group','TEST_GROUP',?,'active','present','allowed',?,?) RETURNING endpoint_key",
                     (endpoint.key, endpoint.account.key, scope.key, int(time.time()), int(time.time())))
                 self.fake.proactive_allowed[('group', 'TEST_GROUP')] = True
             await self.emit(self.fake, native='TEST_FILE_SOURCE', content='TEST generate and send PDF', group=group)
@@ -277,7 +277,7 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
             runtime = await self.open(app)
             try:
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')
-                self.query("INSERT INTO qq_official_endpoints(endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,proactive_state,created_at,updated_at) VALUES (?,?,'group','TEST_GROUP',?,'active','present','allowed',1,1) RETURNING endpoint_key", (endpoint.key,endpoint.account.key,endpoint.scope.key))
+                self.query("INSERT INTO platform_endpoints(endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,binding_state,membership_state,proactive_state,created_at,updated_at) VALUES (?,?,'group','TEST_GROUP',?,'active','present','allowed',1,1) RETURNING endpoint_key", (endpoint.key,endpoint.account.key,endpoint.scope.key))
                 self.fake.proactive_allowed[('group', 'TEST_GROUP')] = True
                 for i, group in enumerate((True, True, False), 1):
                     await self.emit(self.fake, native=f'TEST_JOB_SOURCE_{i}', content=f'TEST file {i}', group=group)

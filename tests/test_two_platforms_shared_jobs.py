@@ -100,9 +100,9 @@ class SharedJobAndVMTests(unittest.IsolatedAsyncioTestCase):
                         return '结果：成功\nTEST_JOB_' + expected.account.platform
                     agent.runner.engine = engine
                     agent.runner.save_report = AsyncMock()
-                    event, = self.rows('SELECT * FROM qq_official_inbound_events WHERE account_key=? AND native_message_id=?',
+                    event, = self.rows('SELECT * FROM platform_inbound_events WHERE account_key=? AND native_message_id=?',
                                        (endpoint.account.key, 'TEST_SOURCE'))
-                    route, = self.rows('SELECT * FROM qq_official_endpoints WHERE endpoint_key=?', (endpoint.key,))
+                    route, = self.rows('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,))
                     message_row, = self.rows('SELECT sender_actor_key FROM messages WHERE canonical_message_id=?',
                                              (event['canonical_message_id'],))
                     self.assertEqual(message_row['sender_actor_key'], both.ACTORS[platform].key)

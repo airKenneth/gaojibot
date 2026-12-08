@@ -215,9 +215,9 @@ class DiscordRuntime:
     async def _consume_turn(self, job):
         await self._ensure_current()
         with self.store.transaction() as cursor:
-            row = cursor.execute('SELECT * FROM qq_official_inbound_events WHERE inbox_id=? AND account_key=?',
+            row = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=? AND account_key=?',
                 (job.payload['inbox_id'], self.loaded.account.key)).fetchone()
-            execution = cursor.execute('SELECT * FROM qq_official_turn_executions WHERE inbox_id=?', (row['inbox_id'],)).fetchone()
+            execution = cursor.execute('SELECT * FROM platform_turn_executions WHERE inbox_id=?', (row['inbox_id'],)).fetchone()
         if not self.authenticated:
             raise JobDeferred('discord_not_ready', 1)
         try:

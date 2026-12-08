@@ -88,8 +88,8 @@ class CaptionSettings:
             raise ValueError('caption_scope_unavailable')
         endpoint = EndpointKey(scope.account,scope.kind,scope.native_conversation_id)
         with self.transaction() if transaction_cursor is None else nullcontext(transaction_cursor) as connection:
-            connection.execute('SELECT account_key FROM qq_official_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
-            if connection.execute('SELECT 1 FROM qq_official_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone() is None:
+            connection.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
+            if connection.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone() is None:
                 raise ValueError('caption_scope_unavailable')
             connection.execute('''INSERT INTO conversation_settings(scope_key,image_captions,image_daily_limit)
                 VALUES (?,?,?) ON CONFLICT(scope_key) DO UPDATE SET
@@ -108,7 +108,7 @@ class CaptionSettings:
             # the kind tag changes. Never use the movable canonical history key.
             items = [dict(row) for row in connection.execute('''WITH endpoints AS (
                 SELECT endpoint_key,regexp_replace(endpoint_key,'^endpoint:','scope:') AS scope_key
-                FROM qq_official_endpoints)
+                FROM platform_endpoints)
                 SELECT e.scope_key,COALESCE(s.image_captions,FALSE) AS image_captions,
                 COALESCE(s.image_daily_limit,200) AS image_daily_limit,COALESCE(d.admitted,0) AS admitted,
                 (SELECT count(*) FROM message_media mm JOIN messages m USING(canonical_message_id)

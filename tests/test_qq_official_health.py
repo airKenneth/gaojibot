@@ -65,4 +65,4 @@ class HealthTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
   async with asyncio.timeout(2):
    while (await self.service.sample())['healthy']:await asyncio.sleep(.01)
   self.assertEqual(self.service.snapshot()['reason'],'lease_unavailable')
-  self.assertIsNotNone(self.rows('SELECT holder_id FROM qq_official_accounts')[0]['holder_id'])
+  self.assertIsNotNone(self.rows('SELECT holder_id FROM platform_accounts')[0]['holder_id'])

@@ -20,8 +20,8 @@ def change(cursor, endpoint, action, *, now, actor, authorized):
     """Trusted host callback only; chat never supplies the authorized argument."""
     if not isinstance(endpoint,EndpointKey) or action not in OPERATIONS:
         raise ValueError('invalid_conversation_control')
-    cursor.execute('SELECT account_key FROM qq_official_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
-    if cursor.execute('SELECT 1 FROM qq_official_endpoints WHERE endpoint_key=? AND account_key=?',(endpoint.key,endpoint.account.key)).fetchone() is None:
+    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
+    if cursor.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=? AND account_key=?',(endpoint.key,endpoint.account.key)).fetchone() is None:
         raise ValueError('conversation_endpoint_missing')
     result = {'action':action,'status':'denied','text':'只有本群群主、管理员或宿主 owner 可以控制本会话。','cancelled_jobs':0}
     if authorized:
@@ -61,7 +61,7 @@ def ingest(cursor, *, inbox_id, decoded, text, now, authority=None):
     must not re-apply a stop/start/kill or repeat the audit. Never infer a role
     from a mention, display name, forwarded element, or a canonical scope alias.
     """
-    row = cursor.execute('''SELECT i.conversation_control,m.sender_actor_key FROM qq_official_inbound_events i
+    row = cursor.execute('''SELECT i.conversation_control,m.sender_actor_key FROM platform_inbound_events i
         JOIN messages m ON m.canonical_message_id=i.canonical_message_id
         WHERE i.inbox_id=? AND i.account_key=? AND i.endpoint_key=? AND i.native_message_id=? FOR UPDATE OF i''',
         (inbox_id,decoded.endpoint.account.key,decoded.endpoint.key,decoded.native_message_id)).fetchone()
@@ -84,7 +84,7 @@ def ingest(cursor, *, inbox_id, decoded, text, now, authority=None):
                 receipt['text'] = f'## 会话控制\n\n{summary}\n\n## 后台任务\n\n- {cancelled}'
     current = state(cursor,decoded.endpoint)
     from ..conversation_config import proactive_state
-    cursor.execute('''UPDATE qq_official_inbound_events SET conversation_generation=?,conversation_stopped=?,conversation_control=?,proactive_generation=?
+    cursor.execute('''UPDATE platform_inbound_events SET conversation_generation=?,conversation_stopped=?,conversation_control=?,proactive_generation=?
         WHERE inbox_id=?''',(current['stop_generation'],current['stopped'],json.dumps(receipt) if receipt else None,
             proactive_state(cursor,decoded.endpoint)[1],inbox_id))
     return receipt,current
@@ -92,7 +92,7 @@ def ingest(cursor, *, inbox_id, decoded, text, now, authority=None):
 
 def receipt_result(cursor, inbox_id, parsed):
     """The command reply is the receipt the inbox transaction already applied."""
-    row = cursor.execute('SELECT conversation_control FROM qq_official_inbound_events WHERE inbox_id=?',
+    row = cursor.execute('SELECT conversation_control FROM platform_inbound_events WHERE inbox_id=?',
         (inbox_id,)).fetchone()
     result = row['conversation_control'] if row else None
     if result is None or result['action'] != parsed.name:

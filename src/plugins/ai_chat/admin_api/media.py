@@ -121,7 +121,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             with store.transaction() as connection:
                 cursor = connection.cursor()
                 try:
-                    cursor.execute('SELECT account_key FROM qq_official_accounts WHERE account_key=? FOR UPDATE',(scope.account.key,))
+                    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(scope.account.key,))
                     def operation():
                         row = cursor.execute('SELECT image_captions,image_daily_limit FROM conversation_settings WHERE scope_key=?',(scope.key,)).fetchone()
                         before = dict(row) if row else {'image_captions':False,'image_daily_limit':200}

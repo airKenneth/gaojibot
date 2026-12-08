@@ -26,7 +26,7 @@ class OfficialProgressIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.fake = FakePlatform(clock=lambda: self.f.now)
         self.fake.app_id = self.f.account.app_id
         self.fake.proactive_allowed[('group',self.f.endpoint.native_conversation_id)]=True
-        self.f.query("UPDATE qq_official_endpoints SET proactive_state='unknown'")
+        self.f.query("UPDATE platform_endpoints SET proactive_state='unknown'")
         await self.fake.start()
         self.fake.add_window('group', self.f.endpoint.native_conversation_id, 'TEST_INPUT')
         self.tokens = TokenManager(Credentials(self.f.account.app_id, self.fake.app_secret),
@@ -58,11 +58,11 @@ class OfficialProgressIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.sender.send_delivery(delivery)).status, 'committed')
         self.assertGreaterEqual(len(self.fake.received), 1)
         self.assertNotIn('msg_seq', self.fake.received[0]['payload'])
-        self.assertEqual(self.f.query('SELECT state FROM qq_official_turn_executions')[0]['state'], 'executing')
+        self.assertEqual(self.f.query('SELECT state FROM platform_turn_executions')[0]['state'], 'executing')
         self.assertEqual(self.f.query('SELECT COUNT(*) AS n FROM delivery_receipts')[0]['n'], 1)
 
     async def test_verified_proactive_without_window_uses_real_m3(self):
-        self.f.query("UPDATE qq_official_endpoints SET proactive_state='allowed'")
+        self.f.query("UPDATE platform_endpoints SET proactive_state='allowed'")
         self.fake.proactive_allowed[('group', self.f.endpoint.native_conversation_id)] = True
         delivery = await self.enqueue()
         self.assertEqual((await self.sender.send_delivery(delivery)).status, 'committed')

@@ -381,7 +381,7 @@ class OfficialRuntime:
                 from .renderer import render_plan
                 def reply_binding():
                     with self.store.transaction() as cursor:
-                        source = cursor.execute('SELECT * FROM qq_official_inbound_events WHERE inbox_id=?', (accepted.inbox_id,)).fetchone()
+                        source = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=?', (accepted.inbox_id,)).fetchone()
                         endpoint = EndpointKey.parse(source['endpoint_key'])
                         self.outbox.enqueue(token, rendered=render_plan(MessageBody((TextNode(0, accepted.binding.message),)), endpoint, markdown=True),
                             requester=ActorKey.parse(source['control_actor_key']), logical_key='binding-reply:'+accepted.inbox_id,
@@ -705,12 +705,12 @@ class OfficialRuntime:
         notice = '刚才重启了，这条没处理完，麻烦再说一次'
         with self.store.transaction() as cursor:
             self.store.epoch_guard(cursor, token)
-            cursor.execute("UPDATE qq_official_inbound_events SET status='skipped',reason_code='restart_interrupted',processed_at=?,updated_at=? WHERE account_key=? AND status='pending'",
+            cursor.execute("UPDATE platform_inbound_events SET status='skipped',reason_code='restart_interrupted',processed_at=?,updated_at=? WHERE account_key=? AND status='pending'",
                 (now, now, token.account_key))
             rows = cursor.execute('''SELECT x.*, i.conversation_generation, e.generation AS current_generation,
-                e.route_epoch AS current_route FROM qq_official_turn_executions x
-                JOIN qq_official_inbound_events i USING (inbox_id)
-                JOIN qq_official_endpoints e ON e.endpoint_key=x.endpoint_key
+                e.route_epoch AS current_route FROM platform_turn_executions x
+                JOIN platform_inbound_events i USING (inbox_id)
+                JOIN platform_endpoints e ON e.endpoint_key=x.endpoint_key
                 LEFT JOIN agent_turns t ON t.turn_id=x.journal_turn_id
                 WHERE x.account_key=? AND x.account_fencing_epoch<?
                 AND (t.status='running' OR x.state IN ('prepared','executing','needs_attention','result_ready'))
@@ -724,7 +724,7 @@ class OfficialRuntime:
                         self.journal.finish_turn(row['journal_turn_id'], status='aborted', finished_at=now,
                             trace_payload={'failure': {'code': 'conversation_stopped_or_replaced'}, 'usage_incomplete': True},
                             transaction_cursor=cursor)
-                    cursor.execute('''UPDATE qq_official_turn_executions SET checkpoint_json=NULL,state='cancelled',
+                    cursor.execute('''UPDATE platform_turn_executions SET checkpoint_json=NULL,state='cancelled',
                         reason_code='conversation_stopped_or_replaced',updated_at=? WHERE execution_id=?''', (now, row['execution_id']))
                     continue
                 admitted = self.store.admitted(cursor, endpoint, actor)
@@ -741,7 +741,7 @@ class OfficialRuntime:
                 if row['journal_turn_id'] is not None:
                     self.journal.finish_turn(row['journal_turn_id'], status='crashed',
                         final_text=notice, finished_at=now, transaction_cursor=cursor)
-                cursor.execute('''UPDATE qq_official_turn_executions SET checkpoint_json=NULL,state=CASE WHEN plan_id IS NULL THEN 'cancelled' ELSE 'handed_off' END,
+                cursor.execute('''UPDATE platform_turn_executions SET checkpoint_json=NULL,state=CASE WHEN plan_id IS NULL THEN 'cancelled' ELSE 'handed_off' END,
                     reason_code='restart_notified',updated_at=? WHERE execution_id=?''', (now, row['execution_id']))
             if rows:
                 self.logger.info('QQ restart recovery: resumable=%d closed=%d', len(resumable), len(rows)-len(resumable))

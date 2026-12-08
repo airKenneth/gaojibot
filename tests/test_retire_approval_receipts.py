@@ -14,12 +14,12 @@ class RetireApprovalReceiptsTests(unittest.TestCase):
             fixture.connection = db
             endpoint = fixture.endpoint()
             actor = fixture.actor(endpoint)
-            db.execute("""INSERT INTO qq_official_inbound_events(inbox_id,account_key,endpoint_key,endpoint_generation,
+            db.execute("""INSERT INTO platform_inbound_events(inbox_id,account_key,endpoint_key,endpoint_generation,
                 route_epoch,event_type,native_message_id,status,reason_code,echo_state,received_at,created_at,updated_at,
                 admin_control_actor_key,admin_control_commitment) VALUES ('TEST_CONTROL',%s,%s,1,1,'C2C_MESSAGE_CREATE',
                 'TEST_NATIVE','processed','admin_control','not_echo',1,1,1,%s,%s)""",
                        (endpoint.account.key, endpoint.key, actor.key, 'a' * 64))
-            db.execute("""INSERT INTO qq_official_gateway_receipts(account_key,session_id,seq,event_type,disposition,
+            db.execute("""INSERT INTO platform_gateway_receipts(account_key,session_id,seq,event_type,disposition,
                 inbox_id,received_at) VALUES (%s,'TEST_SESSION',1,'C2C_MESSAGE_CREATE','control','TEST_CONTROL',1)""",
                        (endpoint.account.key,))
             db.execute("""INSERT INTO qq_official_admin_control_receipts(inbox_id,account_key,endpoint_key,actor_key,
@@ -32,7 +32,7 @@ class RetireApprovalReceiptsTests(unittest.TestCase):
             db.execute('DELETE FROM qq_official_admin_control_receipts')
         migration.migrate(schema, after)
         with migration.connect(schema) as db:
-            self.assertEqual(db.execute('SELECT inbox_id FROM qq_official_gateway_receipts').fetchall(), [('TEST_CONTROL',)])
-            self.assertEqual(db.execute('SELECT admin_control_commitment FROM qq_official_inbound_events').fetchall(), [('a' * 64,)])
+            self.assertEqual(db.execute('SELECT inbox_id FROM platform_gateway_receipts').fetchall(), [('TEST_CONTROL',)])
+            self.assertEqual(db.execute('SELECT admin_control_commitment FROM platform_inbound_events').fetchall(), [('a' * 64,)])
         with self.assertRaisesRegex(RuntimeError, 'pre-0124 full database backup'):
             migration.migrate(schema, before, downgrade=True)

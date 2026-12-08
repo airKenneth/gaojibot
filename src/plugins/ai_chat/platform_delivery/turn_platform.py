@@ -75,7 +75,7 @@ class TurnPlatform:
         now = int(self._clock())
         with self.outbox.deliveries.transaction() as cursor:
             assert_epoch(cursor, self.execution.token)
-            route = cursor.execute("SELECT * FROM qq_official_endpoints WHERE account_key=? AND endpoint_key=? FOR UPDATE",
+            route = cursor.execute("SELECT * FROM platform_endpoints WHERE account_key=? AND endpoint_key=? FOR UPDATE",
                                    (self.account.key, self.endpoint.key)).fetchone()
             if route is None:
                 return TurnReadiness("endpoint_unavailable")
@@ -140,7 +140,7 @@ class TurnPlatform:
             expires_at=handle.deadline_at, purpose=handle.result_purpose,
             source_native_message_id=self.inbound.native_message_id, transaction_cursor=cursor,
         )
-        cursor.execute("UPDATE qq_official_turn_executions SET checkpoint_json=NULL,state='handed_off',plan_id=?,handed_off_at=?,updated_at=? WHERE execution_id=?",
+        cursor.execute("UPDATE platform_turn_executions SET checkpoint_json=NULL,state='handed_off',plan_id=?,handed_off_at=?,updated_at=? WHERE execution_id=?",
                        (ref.plan_id, now, now, handle.execution_id))
         return ref.plan_id
 

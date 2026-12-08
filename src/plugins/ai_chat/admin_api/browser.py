@@ -26,7 +26,7 @@ def parse_endpoint(value):
 
 
 def existing(cursor, endpoint):
-    row = cursor.execute('SELECT endpoint_key FROM qq_official_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
+    row = cursor.execute('SELECT endpoint_key FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
     if row is None:
         raise HTTPException(404, '找不到该 QQ 会话')
 

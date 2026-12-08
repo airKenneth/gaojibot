@@ -36,7 +36,7 @@ class DiscordVMOutboxTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         self.outbox = DiscordOutbox(self.deliveries, admission=self.store.admitted)
         self.sessions = vm_sessions(self.store.transaction, self.token, private_admission=self.store.admitted)
         self.outbox.vm_sessions = self.sessions
-        route = self.rows('SELECT generation,route_epoch FROM qq_official_endpoints')[0]
+        route = self.rows('SELECT generation,route_epoch FROM platform_endpoints')[0]
         self.source = self.sessions.issue(self.endpoint, 's123456', '00000000-0000-0000-0000-000000000001',
             expected_route=(route['generation'], route['route_epoch'])).source
         self.http = VMHTTP.__new__(VMHTTP)
@@ -65,7 +65,7 @@ class DiscordVMOutboxTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         units.wake.assert_awaited_once_with(scope, 'TEST_WAKE', unit='')
 
     async def test_vm_say_uses_proof_and_revocation_is_checked_at_send(self):
-        actor = self.rows('SELECT bot_native_id FROM qq_official_accounts')[0]
+        actor = self.rows('SELECT bot_native_id FROM platform_accounts')[0]
         self.assertEqual(actor['bot_native_id'], 'TEST_BOT')
         from src.plugins.ai_chat.platform_delivery.identity_store import snapshot
         with self.store.transaction() as cursor:

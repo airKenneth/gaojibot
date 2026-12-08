@@ -59,7 +59,7 @@ async def search_messages(app,source,query,*,terms,who,after_id,before_id,limit)
         raise RuntimeError('semantic_provider_unavailable')
     def check_alias():
         with billing.store.transaction() as cursor:
-            row = cursor.execute('''SELECT 1 FROM qq_official_endpoints WHERE account_key=? AND endpoint_key=?
+            row = cursor.execute('''SELECT 1 FROM platform_endpoints WHERE account_key=? AND endpoint_key=?
                 AND binding_state='active' AND membership_state='present' AND canonical_scope_key=? AND route_epoch=?''',
                 (source.endpoint.account.key,source.endpoint.key,source.scope.key,source.route_epoch)).fetchone()
             if not row or not valid_history_scope(source.scope,source.endpoint):raise PermissionError('semantic_route_changed')

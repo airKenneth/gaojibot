@@ -157,7 +157,7 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIs(official.services.agent_service.token,token)
                         self.assertIs(official.services.agent_service.schedules.runtime,official)
                         with official.store.transaction() as cursor:
-                            accounts=cursor.execute('SELECT account_key FROM qq_official_accounts').fetchall()
+                            accounts=cursor.execute('SELECT account_key FROM platform_accounts').fetchall()
                         self.assertEqual([row['account_key'] for row in accounts],[account.key])
                         self.assertNotIn('agent.sandbox_exec',context.job_worker.registered_kinds)
                         context.console_store.bootstrap_local_admin('consoleadmin','TEST safe password 12345')
@@ -176,7 +176,7 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                             while True:
                                 with context.delivery_store.transaction() as cursor:
                                     controls=cursor.execute('''SELECT status,reason_code,payload_json,canonical_message_id,turn_text
-                                        FROM qq_official_inbound_events WHERE native_message_id IN (?,?) ORDER BY native_message_id''',
+                                        FROM platform_inbound_events WHERE native_message_id IN (?,?) ORDER BY native_message_id''',
                                         ('TEST_RETIRED_OTP','TEST_RETIRED_APPROVAL')).fetchall()
                                 if len(controls)==2:break
                                 await asyncio.sleep(.02)
@@ -186,7 +186,7 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                         with context.delivery_store.transaction() as cursor:
                             self.assertEqual(cursor.execute(
                                 "SELECT count(*) FROM messages WHERE direction='inbound'").fetchone()[0],before)
-                            self.assertEqual(cursor.execute('SELECT count(*) FROM qq_official_turn_executions').fetchone()[0],0)
+                            self.assertEqual(cursor.execute('SELECT count(*) FROM platform_turn_executions').fetchone()[0],0)
                         self.assertEqual(len(fake.received),1)
                         await fake.close_connections()
                         await asyncio.wait_for(fake.wait_ready(),10)

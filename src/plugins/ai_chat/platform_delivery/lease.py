@@ -80,7 +80,7 @@ def assert_epoch(cursor: StoreCursor, token: LeaseToken, *, for_update: bool = F
         raise LeaseLost("Official account lease is no longer valid")
     high, low = _lock_parts(token.advisory_key)
     try:
-        row = cursor.execute("""SELECT a.fencing_epoch FROM qq_official_accounts a
+        row = cursor.execute("""SELECT a.fencing_epoch FROM platform_accounts a
             WHERE a.account_key=? AND a.fencing_epoch=? AND a.holder_id=?
               AND a.lock_backend_pid=? AND a.enabled=TRUE AND a.gateway_state<>'paused'
               AND EXISTS (SELECT 1 FROM pg_catalog.pg_locks l
@@ -124,7 +124,7 @@ class DedicatedAccountLease:
             return self._lost
 
     def _table(self) -> sql.Composed:
-        return sql.SQL("{}.qq_official_accounts").format(sql.Identifier(self._schema))
+        return sql.SQL("{}.platform_accounts").format(sql.Identifier(self._schema))
 
     def acquire(self) -> LeaseToken | None:
         with self._mutex:

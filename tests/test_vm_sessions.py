@@ -30,7 +30,7 @@ class VMSessionTests(OutboxFixture):
     def test_hash_only_and_reopened_store_keeps_scope_without_human_privileges(self):
         credential = self.issue()
         self.assertNotIn(credential.token,repr(credential))
-        row = self.query('SELECT * FROM qq_official_vm_sessions')[0]
+        row = self.query('SELECT * FROM platform_vm_sessions')[0]
         self.assertEqual(row['token_hash'],fingerprint(credential.token))
         self.assertNotIn(credential.token,json.dumps(dict(row)))
         current = self.reopen().authenticate(credential.token)
@@ -67,8 +67,8 @@ class VMSessionTests(OutboxFixture):
         first = self.issue()
         # A history alias has one active route; transferring it cannot transfer
         # the old VM's authority to the newly bound physical endpoint.
-        self.query("UPDATE qq_official_endpoints SET binding_state='revoked' WHERE endpoint_key=?",(self.endpoint.key,))
-        self.query('UPDATE qq_official_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',
+        self.query("UPDATE platform_endpoints SET binding_state='revoked' WHERE endpoint_key=?",(self.endpoint.key,))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',
             (self.endpoint.scope.key,other.key))
         second = self.issue(other,'s123457')
         self.assertNotEqual(first.source.scope_key,second.source.scope_key)
@@ -89,17 +89,17 @@ class VMSessionTests(OutboxFixture):
 
     def test_route_or_membership_revocation_fails_closed(self):
         credential = self.issue()
-        self.query("UPDATE qq_official_endpoints SET membership_state='absent'")
+        self.query("UPDATE platform_endpoints SET membership_state='absent'")
         with self.assertRaises(PermissionError):
             self.store.authenticate(credential.token)
-        self.query("UPDATE qq_official_endpoints SET membership_state='present',route_epoch=2")
+        self.query("UPDATE platform_endpoints SET membership_state='present',route_epoch=2")
         with self.assertRaisesRegex(PermissionError,'vm_route_replaced'):
             self.store.authenticate(credential.token)
         with self.assertRaisesRegex(PermissionError,'vm_route_replaced'):
             self.issue()
         new = self.issue(expected_route=(1,2))
         self.assertEqual(self.store.authenticate(new.token),new.source)
-        self.query("UPDATE qq_official_endpoints SET binding_state='revoked'")
+        self.query("UPDATE platform_endpoints SET binding_state='revoked'")
         with self.assertRaises(PermissionError):
             self.store.authenticate(new.token)
 

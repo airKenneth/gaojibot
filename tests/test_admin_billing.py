@@ -104,7 +104,7 @@ class AdminBillingTests(BackgroundJobFixture,unittest.IsolatedAsyncioTestCase):
         actor = ActorKey(foreign.account,'c2c_user','',foreign.native_conversation_id)
         self.call(source=BillingSource(foreign,'turn',actor))
         history = EndpointKey(self.account,'private','TEST_ARCHIVE')
-        self.query('UPDATE qq_official_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(history.scope.key,self.endpoint.key))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=? WHERE endpoint_key=?',(history.scope.key,self.endpoint.key))
         all_scopes = await self.view()
         self.assertEqual(all_scopes['group_count'],2)
         self.assertEqual({row['scope_key'] for row in all_scopes['items']},{self.endpoint.scope.key,foreign.scope.key})

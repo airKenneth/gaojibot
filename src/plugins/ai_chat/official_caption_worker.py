@@ -41,8 +41,8 @@ class OfficialCaptionWorker:
             FROM media_jobs j JOIN message_media mm USING(message_media_id)
             JOIN messages m ON m.canonical_message_id=mm.canonical_message_id
             JOIN conversations c ON c.conversation_id=m.conversation_id AND c.scope_key=mm.scope_key
-            JOIN qq_official_endpoints e ON e.endpoint_key=m.source_endpoint_key AND e.canonical_scope_key=mm.scope_key
-            JOIN qq_official_accounts a ON a.account_key=e.account_key
+            JOIN platform_endpoints e ON e.endpoint_key=m.source_endpoint_key AND e.canonical_scope_key=mm.scope_key
+            JOIN platform_accounts a ON a.account_key=e.account_key
             LEFT JOIN conversation_settings s ON s.scope_key=regexp_replace(e.endpoint_key,'^endpoint:','scope:')
             WHERE j.job_id=? AND j.status='running' AND j.worker_id=? AND j.attempts=? AND j.lease_until>?
               AND a.enabled AND a.gateway_state<>'paused'

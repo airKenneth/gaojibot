@@ -45,7 +45,7 @@ class ExecutionFixture(OutboxFixture):
         self.inbox = "TEST_INBOX"
         self.job = self.inbox
         with self.tx() as cursor:
-            cursor.execute("""INSERT INTO qq_official_inbound_events
+            cursor.execute("""INSERT INTO platform_inbound_events
                 (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,native_message_id,
                  status,echo_state,trigger_requested,canonical_message_id,received_at,created_at,updated_at,turn_text,turn_text_version)
                 VALUES (?,?,?,1,1,'GROUP_AT_MESSAGE_CREATE','TEST_INPUT','processed','not_echo',TRUE,?,?,?,?,'TEST question',1)""",

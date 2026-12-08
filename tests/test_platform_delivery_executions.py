@@ -15,12 +15,12 @@ class ExecutionSeamTests(unittest.IsolatedAsyncioTestCase):
 
         def load_input(cursor, **kwargs):
             callbacks.append(cursor)
-            self.assertIsNone(cursor.execute('SELECT checkpoint_json FROM qq_official_turn_executions').fetchone()['checkpoint_json'])
+            self.assertIsNone(cursor.execute('SELECT checkpoint_json FROM platform_turn_executions').fetchone()['checkpoint_json'])
             return self.consumer._load_input(cursor, **kwargs)
 
         def prepare_input(cursor, *args):
             callbacks.append(cursor)
-            self.assertIsNotNone(cursor.execute('SELECT checkpoint_json FROM qq_official_turn_executions').fetchone()['checkpoint_json'])
+            self.assertIsNotNone(cursor.execute('SELECT checkpoint_json FROM platform_turn_executions').fetchone()['checkpoint_json'])
             raise RuntimeError('TEST input preparation failed')
 
         with self.assertRaisesRegex(RuntimeError, 'TEST input preparation failed'):
@@ -32,7 +32,7 @@ class ExecutionSeamTests(unittest.IsolatedAsyncioTestCase):
                     checkpointable=lambda _: True, prepare_input=prepare_input)
         self.assertEqual(len(callbacks), 2)
         self.assertIs(callbacks[0], callbacks[1])
-        self.assertEqual(self.f.query('SELECT * FROM qq_official_turn_executions'), [])
+        self.assertEqual(self.f.query('SELECT * FROM platform_turn_executions'), [])
 
     async def test_finish_rolls_back_journal_result_and_plan_when_later_media_fails(self):
         decision, inbound, _, _ = await self.calls(self.consumer._prepare, self.f.inbox, (), '', None)
@@ -45,7 +45,7 @@ class ExecutionSeamTests(unittest.IsolatedAsyncioTestCase):
             cursors.append(cursor)
             self.assertEqual(cursor.execute('SELECT status FROM agent_turns WHERE turn_id=?',
                 (turn_id,)).fetchone()['status'], 'succeeded')
-            self.assertEqual(cursor.execute('SELECT state FROM qq_official_turn_executions').fetchone()['state'], 'handed_off')
+            self.assertEqual(cursor.execute('SELECT state FROM platform_turn_executions').fetchone()['state'], 'handed_off')
             self.assertEqual(cursor.execute('SELECT count(*) AS n FROM delivery_plans').fetchone()['n'], 1)
             raise RuntimeError('TEST later media failed')
 
@@ -55,6 +55,6 @@ class ExecutionSeamTests(unittest.IsolatedAsyncioTestCase):
                 final_text='TEST answer', error_code='', scope_key=inbound.scope.key)
         self.assertEqual(len(cursors), 1)
         self.assertEqual(self.f.query('SELECT status FROM agent_turns')[0]['status'], 'running')
-        self.assertEqual(self.f.query('SELECT state FROM qq_official_turn_executions')[0]['state'], 'executing')
+        self.assertEqual(self.f.query('SELECT state FROM platform_turn_executions')[0]['state'], 'executing')
         self.assertEqual(self.f.query('SELECT * FROM delivery_plans'), [])
         self.assertEqual(self.f.query('SELECT * FROM deliveries'), [])

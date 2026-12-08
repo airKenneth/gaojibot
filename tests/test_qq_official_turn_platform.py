@@ -94,11 +94,11 @@ class PlatformTests(unittest.IsolatedAsyncioTestCase):
         self.f.admitted = False
         self.assertEqual(await self.platform.ready(self.f.endpoint), "actor_not_admitted")
         self.f.admitted = True
-        self.f.query("UPDATE qq_official_endpoints SET binding_state='revoked'")
+        self.f.query("UPDATE platform_endpoints SET binding_state='revoked'")
         self.assertEqual(await self.platform.ready(self.f.endpoint), "binding_unavailable")
 
     async def test_unverified_identity_and_lost_lease_have_distinct_blockers(self):
-        self.f.query("UPDATE qq_official_accounts SET bot_native_id=NULL,bot_identity_source=NULL,bot_identity_verified_at=NULL,bot_identity_contract=NULL,bot_identity_revision=0")
+        self.f.query("UPDATE platform_accounts SET bot_native_id=NULL,bot_identity_source=NULL,bot_identity_verified_at=NULL,bot_identity_contract=NULL,bot_identity_revision=0")
         self.assertEqual(await self.platform.ready(self.f.endpoint), "bot_identity_unverified")
         self.f.account_lease.close()
         self.assertEqual(await self.platform.ready(self.f.endpoint), "account_lease_unavailable")
@@ -110,7 +110,7 @@ class PlatformTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((first.status, second.status), ("pending", "pending"))
         self.assertEqual(first.receipt, second.receipt)
         self.assertEqual(enqueue.call_count, 1)
-        self.assertEqual(self.f.query("SELECT state FROM qq_official_turn_executions")[0]["state"], "handed_off")
+        self.assertEqual(self.f.query("SELECT state FROM platform_turn_executions")[0]["state"], "handed_off")
         self.assertEqual(len(self.f.query("SELECT * FROM delivery_plans")), 1)
 
     async def test_identity_and_route_cannot_be_substituted(self):
@@ -159,7 +159,7 @@ class PlatformTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_command_layout_keeps_long_persona_and_domain_lists_out_of_model_summary(self):
         self.handle.execution_kind = 'command'
-        self.f.query("UPDATE qq_official_turn_executions SET execution_kind='command'")
+        self.f.query("UPDATE platform_turn_executions SET execution_kind='command'")
         files = Mock()
         platform = self.make_platform(file_provider=lambda: files)
         async def summarize(_):

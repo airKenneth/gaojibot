@@ -233,7 +233,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
                 await self.emit(qq, discord, 'TEST_SECOND')
                 await self.delivered(4)
                 for platform, endpoint in ENDPOINTS.items():
-                    inbox = self.rows('SELECT canonical_message_id FROM qq_official_inbound_events '
+                    inbox = self.rows('SELECT canonical_message_id FROM platform_inbound_events '
                         'WHERE account_key=? AND native_message_id=?', (endpoint.account.key, NATIVE))
                     self.assertEqual(len(inbox), 1)
                     calls = self.rows('SELECT endpoint_key,scope_key,actor_key,purpose FROM model_usage_calls '
@@ -243,7 +243,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(self.rows('SELECT * FROM messages WHERE source_endpoint_key=? '
                                                   "AND direction='inbound'", (endpoint.key,))), 2)
                 self.assertEqual(len({r['canonical_message_id'] for r in self.rows(
-                    'SELECT canonical_message_id FROM qq_official_inbound_events WHERE native_message_id=?', (NATIVE,))}), 2)
+                    'SELECT canonical_message_id FROM platform_inbound_events WHERE native_message_id=?', (NATIVE,))}), 2)
                 self.assertEqual([r['payload']['markdown']['content'] for r in qq.received],
                                  ['TEST_REPLY_qq-official'] * 2)
                 posts = [r for r in discord.requests if r['method'] == 'POST']
@@ -301,7 +301,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
                     await self.emit(qq, discord, 'TEST_CRASH_RUNNING')
                     await self.wait(lambda: all((self.root / ('entered-' + p)).exists() for p in ACCOUNTS))
                     before = self.rows('SELECT execution_id,journal_turn_id,account_key,checkpoint_json '
-                                       'FROM qq_official_turn_executions ORDER BY account_key')
+                                       'FROM platform_turn_executions ORDER BY account_key')
                     self.assertEqual(len(before), 2)
                     self.assertTrue(all(json.loads(r['checkpoint_json'])['loop']['resumable'] for r in before))
                     journal = self.rows('SELECT turn_id,checkpoint_json FROM agent_turns ORDER BY turn_id')
@@ -309,7 +309,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
                                      {r['journal_turn_id']: r['checkpoint_json'] for r in before})
                     self.assertEqual(self.rows('SELECT status FROM agent_turns'), [{'status': 'running'}] * 2)
                     checkpoints = self.rows('SELECT account_key,session_id,durable_seq,fencing_epoch '
-                                            'FROM qq_official_accounts ORDER BY account_key')
+                                            'FROM platform_accounts ORDER BY account_key')
                     process.kill()  # SIGKILL: no runtime.stop(), finally blocks or journal cleanup.
                     self.assertEqual(await asyncio.wait_for(process.wait(), 10), -signal.SIGKILL)
                 finally:
@@ -322,13 +322,13 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
                 async with application(config, reply) as host:
                     self.assert_wiring(host)
                     await self.delivered(4, timeout=45)
-                    after = self.rows('SELECT execution_id,journal_turn_id,account_key FROM qq_official_turn_executions '
+                    after = self.rows('SELECT execution_id,journal_turn_id,account_key FROM platform_turn_executions '
                                       "WHERE source_native_message_id='TEST_CRASH_RUNNING' ORDER BY account_key")
                     self.assertEqual(after, [{k: v for k, v in r.items() if k != 'checkpoint_json'} for r in before])
                     self.assertEqual(len(self.rows('SELECT * FROM agent_turns')), 4)
                     self.assertEqual({r['status'] for r in self.rows('SELECT status FROM agent_turns')}, {'succeeded'})
                     self.assertTrue(all(r['checkpoint_json'] is None for r in self.rows(
-                        'SELECT checkpoint_json FROM qq_official_turn_executions')))
+                        'SELECT checkpoint_json FROM platform_turn_executions')))
                     self.assertEqual(qq.resume_count, 1)
                     self.assertEqual(qq.identify_count, 1)
                     auth = [f for f in discord.frames if f['op'] == 6]
@@ -336,7 +336,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([(f['d']['session_id'], f['d']['seq']) for f in auth],
                                      [(discord_checkpoint['session_id'], discord_checkpoint['durable_seq'])])
                     for previous in checkpoints:
-                        current = next(r for r in self.rows('SELECT * FROM qq_official_accounts')
+                        current = next(r for r in self.rows('SELECT * FROM platform_accounts')
                                        if r['account_key'] == previous['account_key'])
                         self.assertGreater(current['fencing_epoch'], previous['fencing_epoch'])
                         self.assertGreater(current['durable_seq'], previous['durable_seq'])

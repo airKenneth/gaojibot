@@ -65,7 +65,7 @@ class ConversationConfigTests(unittest.TestCase):
 
     def test_defaults_limits_and_generation_do_not_clear_stop_or_follow_history(self):
         other = EndpointKey(self.account,'group','TEST_HISTORY')
-        self.query('UPDATE qq_official_endpoints SET canonical_scope_key=?',(other.scope.key,))
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=?',(other.scope.key,))
         with self.tx() as cursor:
             values = config.snapshot(cursor,self.endpoint)
             self.assertEqual(values,{name:item.default for name,item in config.SETTINGS.items()})

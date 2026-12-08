@@ -46,7 +46,7 @@ class OfficialSender(SenderPump):
             def save():
                 with self.outbox.deliveries.transaction() as cursor:
                     assert_epoch(cursor, self.token)
-                    cursor.execute('''UPDATE qq_official_endpoints SET proactive_state=?,
+                    cursor.execute('''UPDATE platform_endpoints SET proactive_state=?,
                         proactive_probe_attempt_id=NULL,proactive_probe_at=NULL,updated_at=? WHERE endpoint_key=? AND account_key=?''',
                         ('allowed' if allowed else 'denied', int(self.wall_clock()), endpoint.key, self.account.key))
             await self._calls(save)
@@ -62,7 +62,7 @@ class OfficialSender(SenderPump):
     async def refresh_bound_groups(self):
         def groups():
             with self.outbox.deliveries.transaction() as cursor:
-                return cursor.execute('''SELECT endpoint_key FROM qq_official_endpoints
+                return cursor.execute('''SELECT endpoint_key FROM platform_endpoints
                     WHERE account_key=? AND kind='group' AND binding_state='active'
                     AND membership_state='present' ''', (self.account.key,)).fetchall()
         for row in await self._calls(groups):

@@ -24,17 +24,17 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def bound_group(self, fake, runtime, *, grant_owner=False):
         await self.emit(fake, native='TEST_REVIEW_CREATE', content='/绑定群')
-        await self.wait_db('SELECT owner_link_code_hmac FROM qq_official_accounts WHERE owner_link_code_hmac IS NOT NULL')
+        await self.wait_db('SELECT owner_link_code_hmac FROM platform_accounts WHERE owner_link_code_hmac IS NOT NULL')
         async with asyncio.timeout(5):
             while not any('群绑定码：' in item['payload'].get('content', '') for item in fake.received):
                 await asyncio.sleep(0.01)
         sent = next(item for item in fake.received if '群绑定码：' in item['payload'].get('content', ''))
         code = re.search(r'群绑定码：([0-9]{6})', sent['payload']['content']).group(1)
         await self.group_message(fake, 'TEST_REVIEW_SUBMIT', '/绑定群 ' + code)
-        await self.wait_db("SELECT control_decision_code FROM qq_official_inbound_events WHERE native_message_id='TEST_REVIEW_SUBMIT' AND control_decision_code='confirmed'")
+        await self.wait_db("SELECT control_decision_code FROM platform_inbound_events WHERE native_message_id='TEST_REVIEW_SUBMIT' AND control_decision_code='confirmed'")
         await self.wait_db("SELECT delivery_id FROM deliveries WHERE reply_to_native_message_id='TEST_REVIEW_SUBMIT' AND status='committed'")
         endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
-        row = self.query("SELECT binding_state FROM qq_official_endpoints WHERE endpoint_key=?", (endpoint.key,))[0]
+        row = self.query("SELECT binding_state FROM platform_endpoints WHERE endpoint_key=?", (endpoint.key,))[0]
         self.assertEqual(row["binding_state"], "active")
         if not grant_owner:
             with runtime.store.transaction() as cursor:
@@ -92,11 +92,11 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
                 runtime = await self.open_runtime(fake, app)
                 await self.bound_group(fake, runtime)
                 await self.group_message(fake, "TEST_AMBIENT", "TEST_AMBIENT_VISIBLE_EVIDENCE")
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_AMBIENT' AND status='processed'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_AMBIENT' AND status='processed'")
                 # Quoting another member is recorded as a reply but does not address gaoji.
                 await self.group_message(fake, "TEST_MEMBER_QUOTE", "TEST replying to a member", reference="TEST_IDX_TEST_AMBIENT")
                 member_quote = (await self.wait_db("""SELECT i.trigger_requested,m.reply_to_native_message_id
-                    FROM qq_official_inbound_events i JOIN messages m USING(canonical_message_id)
+                    FROM platform_inbound_events i JOIN messages m USING(canonical_message_id)
                     WHERE i.native_message_id='TEST_MEMBER_QUOTE' AND i.status='processed'"""))[0]
                 self.assertEqual((member_quote["trigger_requested"], member_quote["reply_to_native_message_id"]),
                                  (False, "TEST_AMBIENT"))
@@ -110,9 +110,9 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
                     await self.complete("TEST_REVIEW_QUOTE", timeout=15)
                 except TimeoutError:
                     details = {
-                        "inbox": self.query("SELECT status,reason_code,echo_state,dispatch_job_id,trigger_requested,canonical_message_id FROM qq_official_inbound_events WHERE native_message_id='TEST_REVIEW_QUOTE'"),
+                        "inbox": self.query("SELECT status,reason_code,echo_state,dispatch_job_id,trigger_requested,canonical_message_id FROM platform_inbound_events WHERE native_message_id='TEST_REVIEW_QUOTE'"),
                         "jobs": self.query("SELECT status,last_error,result_json FROM durable_jobs WHERE kind LIKE ?", ("qq_official.turn.%",)),
-                        "executions": self.query("SELECT state,reason_code FROM qq_official_turn_executions"),
+                        "executions": self.query("SELECT state,reason_code FROM platform_turn_executions"),
                         "deliveries": self.query("SELECT status,wait_reason,last_error FROM deliveries"),
                         "attempts": self.query("SELECT state,failure_category FROM delivery_attempts"),
                         "model_calls": len(calls),
@@ -141,10 +141,10 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
                 def revoke():
                     with runtime.store.transaction() as cursor:
                         runtime.store.epoch_guard(cursor, runtime._token)
-                        cursor.execute("UPDATE qq_official_endpoints SET binding_state='revoked' WHERE endpoint_key=?", (endpoint.key,))
+                        cursor.execute("UPDATE platform_endpoints SET binding_state='revoked' WHERE endpoint_key=?", (endpoint.key,))
                 await runtime._calls(revoke)
                 await self.emit(fake, native="TEST_REVIEW_REVOKED", content="TEST revoked question", group=True)
-                rows = await self.wait_db("SELECT status,dispatch_job_id FROM qq_official_inbound_events WHERE native_message_id='TEST_REVIEW_REVOKED'")
+                rows = await self.wait_db("SELECT status,dispatch_job_id FROM platform_inbound_events WHERE native_message_id='TEST_REVIEW_REVOKED'")
                 self.assertEqual(rows[0]["status"], "skipped")
                 self.assertIsNone(rows[0]["dispatch_job_id"])
                 await runtime.stop()

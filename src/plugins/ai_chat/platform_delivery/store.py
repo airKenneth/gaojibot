@@ -44,11 +44,11 @@ class AccountEndpointStore:
             raise ValueError("Invalid official account configuration")
         now = int(self.clock())
         with self.transaction() as cursor:
-            cursor.execute("""INSERT INTO qq_official_accounts
+            cursor.execute("""INSERT INTO platform_accounts
                 (account_key,platform,enabled,gateway_state,created_at,updated_at)
                 VALUES (?,?,TRUE,'idle',?,?) ON CONFLICT(account_key) DO NOTHING""",
                 (account.key, account.platform, now, now))
-            row = cursor.execute("SELECT platform FROM qq_official_accounts WHERE account_key=?",
+            row = cursor.execute("SELECT platform FROM platform_accounts WHERE account_key=?",
                                  (account.key,)).fetchone()
             if row['platform'] != account.platform:
                 raise IngressError("Account platform identity conflict")
@@ -59,17 +59,17 @@ class AccountEndpointStore:
             locked = cursor.execute('SELECT pg_try_advisory_xact_lock(?)', (advisory_key_for(account),)).fetchone()[0]
             if not locked:
                 return False
-            cursor.execute("""UPDATE qq_official_accounts SET gateway_state='idle',pause_reason=NULL,
+            cursor.execute("""UPDATE platform_accounts SET gateway_state='idle',pause_reason=NULL,
                 holder_id=NULL,lock_backend_pid=NULL,config_revision=config_revision+1,updated_at=?
                 WHERE account_key=? AND enabled=TRUE""", (int(self.clock()), account.key))
             return cursor.rowcount == 1
 
     def _endpoint(self, cursor, endpoint: EndpointKey, now: int):
-        cursor.execute("""INSERT INTO qq_official_endpoints
+        cursor.execute("""INSERT INTO platform_endpoints
             (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,membership_state,created_at,updated_at)
             VALUES (?,?,?,?,?,'present',?,?) ON CONFLICT(endpoint_key) DO NOTHING""",
             (endpoint.key, endpoint.account.key, endpoint.kind, endpoint.native_conversation_id, endpoint.scope.key, now, now))
-        row = cursor.execute("SELECT * FROM qq_official_endpoints WHERE endpoint_key=? FOR UPDATE", (endpoint.key,)).fetchone()
+        row = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=? FOR UPDATE", (endpoint.key,)).fetchone()
         if row["account_key"] != endpoint.account.key or row["kind"] != endpoint.kind or row["native_conversation_id"] != endpoint.native_conversation_id:
             raise IngressError("Official endpoint identity conflict")
         return row
@@ -78,9 +78,9 @@ class AccountEndpointStore:
         if row["membership_state"] != "present":
             if row["membership_state"] == "absent":
                 rejoin(cursor, endpoint, now)
-            cursor.execute("UPDATE qq_official_endpoints SET membership_state='present',updated_at=? WHERE endpoint_key=?",
+            cursor.execute("UPDATE platform_endpoints SET membership_state='present',updated_at=? WHERE endpoint_key=?",
                            (now, endpoint.key))
-            row = cursor.execute("SELECT * FROM qq_official_endpoints WHERE endpoint_key=?",
+            row = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=?",
                                   (endpoint.key,)).fetchone()
         return row
 
@@ -94,5 +94,5 @@ class AccountEndpointStore:
 
 
 def activate_route(cursor, endpoint, now):
-    cursor.execute("""UPDATE qq_official_endpoints SET binding_state='active',
+    cursor.execute("""UPDATE platform_endpoints SET binding_state='active',
             route_epoch=route_epoch+1,updated_at=? WHERE endpoint_key=?""", (now, endpoint.key))

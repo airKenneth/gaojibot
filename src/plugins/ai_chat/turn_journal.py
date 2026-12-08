@@ -455,7 +455,7 @@ class TurnJournal:
         with self._transaction() as cursor:
             rows = cursor.execute(
                 """SELECT turn_id FROM agent_turns WHERE status = 'running'
-                   AND NOT EXISTS (SELECT 1 FROM qq_official_turn_executions x
+                   AND NOT EXISTS (SELECT 1 FROM platform_turn_executions x
                                    WHERE x.journal_turn_id=agent_turns.turn_id)"""
             ).fetchall()
             cursor.execute(
@@ -463,7 +463,7 @@ class TurnJournal:
                 UPDATE agent_turns
                 SET status = 'crashed', finished_at = ?
                 WHERE status = 'running'
-                  AND NOT EXISTS (SELECT 1 FROM qq_official_turn_executions x
+                  AND NOT EXISTS (SELECT 1 FROM platform_turn_executions x
                                   WHERE x.journal_turn_id=agent_turns.turn_id)
                 """,
                 (now,),
@@ -490,7 +490,7 @@ class TurnJournal:
                 FROM turn_journal_events AS e
                 WHERE e.event_kind = 'tool'
                   AND e.state = 'started'
-                  AND NOT EXISTS (SELECT 1 FROM qq_official_turn_executions x
+                  AND NOT EXISTS (SELECT 1 FROM platform_turn_executions x
                                   WHERE x.journal_turn_id=e.turn_id)
                   AND NOT EXISTS (
                       SELECT 1 FROM turn_journal_events AS done

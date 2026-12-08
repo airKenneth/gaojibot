@@ -52,7 +52,7 @@ class DetailTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
   with self.tx() as c:record_pending_inbox(c,inbox_id=receipt.inbox_id,lease_token=self.token,ledger=ledger,epoch_guard=assert_epoch,admission=lambda *args:True,now=self.now)
   with self.tx() as c:
    result=claim_execution(c,token=self.token,inbox_id=receipt.inbox_id,now=self.now,deadline_at=self.now+600,admission=lambda *args:True)
-   c.execute("UPDATE qq_official_turn_executions SET reason_code='private_sentinel' WHERE execution_id=?",(result.handle.execution_id,))
+   c.execute("UPDATE platform_turn_executions SET reason_code='private_sentinel' WHERE execution_id=?",(result.handle.execution_id,))
   value=self.reader.read(section='executions');item=value['items'][0]
   self.assertEqual(item['state'],'prepared');self.assertEqual(item['deadline_at'],self.now+600);self.assertEqual(item['reason'],'other')
   for private in ('SECRET_MODEL_BODY','https://private','private_sentinel',result.handle.execution_id,self.owner):self.assertNotIn(private,json.dumps(value))
@@ -105,6 +105,6 @@ class DetailReceiptTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
 class DetailsSSETests(unittest.TestCase):
  def test_existing_sse_database_counters_invalidate_details_without_body_or_ids(self):
   from src.plugins.ai_chat.admin_api.realtime import _changed_database_resources
-  for table in ('delivery_receipts','delivery_attempts','qq_official_endpoints','background_jobs'):
+  for table in ('delivery_receipts','delivery_attempts','platform_endpoints','background_jobs'):
    before={table:(0,0,0)};after={table:(1,0,0)}
    self.assertIn('qq-official',_changed_database_resources(before,after))

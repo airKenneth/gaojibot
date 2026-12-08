@@ -88,9 +88,9 @@ class CaptionWorkerTests(unittest.IsolatedAsyncioTestCase):
     def sticker_event(self):
         inbox = self.image()
         with self.tx() as cursor:
-            raw = json.loads(cursor.execute('SELECT payload_json FROM qq_official_inbound_events WHERE inbox_id=?', (inbox,)).fetchone()['payload_json'])
+            raw = json.loads(cursor.execute('SELECT payload_json FROM platform_inbound_events WHERE inbox_id=?', (inbox,)).fetchone()['payload_json'])
             raw['d']['content'] = '<faceType=6,faceId="0",ext="">'
-            cursor.execute('UPDATE qq_official_inbound_events SET payload_json=? WHERE inbox_id=?', (json.dumps(raw),inbox))
+            cursor.execute('UPDATE platform_inbound_events SET payload_json=? WHERE inbox_id=?', (json.dumps(raw),inbox))
         return inbox
 
     async def test_a_qq_sticker_is_tagged_into_the_library_with_captions_off(self):
@@ -200,7 +200,7 @@ class CaptionWorkerTests(unittest.IsolatedAsyncioTestCase):
         from src.plugins.ai_chat.platform_types import EndpointKey
         other = EndpointKey(self.account,'group','TEST_OTHER_HISTORY')
         self.provision(other,binding='revoked')
-        self.query('UPDATE qq_official_endpoints SET canonical_scope_key=?,route_epoch=2 WHERE endpoint_key=?',
+        self.query('UPDATE platform_endpoints SET canonical_scope_key=?,route_epoch=2 WHERE endpoint_key=?',
             (other.scope.key,self.endpoint.key))
         canonical = self.process(self.image(route=2)).canonical_message_id
         await self.run_job()

@@ -50,10 +50,10 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                 runtime = await self.open_runtime(fake, app)
                 # Seed unbound message to create group endpoint row, then activate binding
                 await self.emit(fake, native="TEST_SETUP_M", content="init", group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_SETUP_M'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_SETUP_M'")
                 endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
 
                 # Bob chats passively so Bob is in the group's ledger & roster
                 await fake.emit("GROUP_MESSAGE_CREATE", {
@@ -63,7 +63,7 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                     "group_openid": "TEST_GROUP",
                     "author": {"member_openid": "TEST_BOB_OPENID", "username": "Bob"},
                 })
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_BOB_MSG'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_BOB_MSG'")
 
                 # Alice @mentions the bot
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
@@ -117,10 +117,10 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
             async with verified_ready_platform() as fake:
                 runtime = await self.open_runtime(fake, app)
                 await self.emit(fake, native="TEST_SETUP_E", content="init", group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_SETUP_E'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_SETUP_E'")
                 endpoint = EndpointKey(runtime.loaded.account, "group", "TEST_GROUP")
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?", (endpoint.key,))
 
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                     "id": "TEST_M1",
@@ -139,7 +139,7 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                     "author": {"member_openid": "TEST_U2", "username": "UserTwo"},
                     "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],
                 })
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_M2' AND status='processed'")
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_M2' AND status='processed'")
                 release.set()
                 await self.complete("TEST_M1")
                 self.assertEqual(router_calls, 1)

@@ -219,12 +219,12 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         if hasattr(runtime, "_idle"):
             await asyncio.wait_for(runtime._idle.wait(), 5)
         else:
-            await self.wait_db("SELECT holder_id FROM qq_official_accounts WHERE account_key=?",
+            await self.wait_db("SELECT holder_id FROM platform_accounts WHERE account_key=?",
                                (runtime.loaded.account.key,), lambda rows: rows and rows[0]["holder_id"] is None)
 
     async def test_busy_account_never_opens_gateway_and_stop_does_not_steal_lock(self):
         loaded = loaded_config()
-        await asyncio.to_thread(self.query, """INSERT INTO qq_official_accounts
+        await asyncio.to_thread(self.query, """INSERT INTO platform_accounts
             (account_key,platform,enabled,gateway_state,created_at,updated_at) VALUES (?,?,TRUE,'idle',100,100) RETURNING account_key""",
             (loaded.account.key, loaded.account.platform))
         owner = DedicatedAccountLease(self.database.dsn, loaded.account, schema=self.database.schema)
@@ -249,11 +249,11 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 "content": "synthetic full stack input", "timestamp": datetime.now(timezone.utc).isoformat(),
                 "message_scene": {"ext": {"msg_idx": "TEST_FULL_STACK_INDEX"}},
             })
-            rows = await self.wait_db("SELECT * FROM qq_official_inbound_events WHERE native_message_id=? AND status='processed'",
+            rows = await self.wait_db("SELECT * FROM platform_inbound_events WHERE native_message_id=? AND status='processed'",
                                       ("TEST_FULL_STACK_MESSAGE",))
             self.assertIsNotNone(rows[0]["canonical_message_id"])
             self.assertIsNone(rows[0]["dispatch_job_id"])
-            for table in ("messages", "qq_official_messages", "qq_official_message_indexes"):
+            for table in ("messages", "platform_messages", "qq_official_message_indexes"):
                 count = await asyncio.to_thread(self.query, f"SELECT count(*) AS n FROM {table}")
                 self.assertEqual(count[0]["n"], 1, table)
             turns = await asyncio.to_thread(self.query, "SELECT status FROM durable_jobs WHERE job_id=?", (rows[0]["dispatch_job_id"],))
@@ -299,7 +299,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     "content": "synthetic recovery input", "timestamp": datetime.now(timezone.utc).isoformat(),
                     "message_scene": {"ext": {"msg_idx": f"TEST_RECOVERY_INDEX_{phase}"}},
                 })
-                rows = await self.wait_db("SELECT * FROM qq_official_inbound_events WHERE native_message_id=? AND status='processed'", (native,))
+                rows = await self.wait_db("SELECT * FROM platform_inbound_events WHERE native_message_id=? AND status='processed'", (native,))
                 endpoint = EndpointKey(runtime.loaded.account, "private", "TEST_RECOVERY_USER")
                 actor = ActorKey(runtime.loaded.account, "c2c_user", "", "TEST_RECOVERY_USER")
                 plan = await runtime._calls(runtime.outbox.enqueue, runtime._token,
@@ -342,7 +342,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(other_runtime.running(), ("TEST_OTHER_RUNTIME",))
         self.assertEqual(second.state, "running")
         await second_gateway.emit(native_id="TEST_SECOND_STILL_RUNNING")
-        await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=? AND status='processed'",
+        await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status='processed'",
                            ("TEST_SECOND_STILL_RUNNING",))
         recorded = await asyncio.to_thread(shared.record_message, ConversationScope("onebot-v11", "group", "TEST_LEGACY_GROUP"),
             native_message_id="TEST_LEGACY_MESSAGE", sender_native_user_id="TEST_LEGACY_USER", sender_display="Legacy", body=MessageBody((TextNode(0, "still alive"),)))
@@ -359,7 +359,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(protocol.gateways), 1)
         self.assertEqual(runtime._supervisor.failures(), {})
         self.assertTrue(runtime._supervisor.running())
-        row = (await asyncio.to_thread(self.query, "SELECT gateway_state,pause_reason FROM qq_official_accounts"))[0]
+        row = (await asyncio.to_thread(self.query, "SELECT gateway_state,pause_reason FROM platform_accounts"))[0]
         self.assertEqual(row, {"gateway_state": "paused", "pause_reason": "reconnect_budget_exhausted"})
         self.assertTrue(await runtime.resume())
         replacement = await protocol.next_ready()
@@ -390,12 +390,12 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         previous_epoch = runtime._token.epoch
         await gateway.finish()
         await self.quiescent_pause(runtime)
-        await asyncio.to_thread(self.query, """UPDATE qq_official_accounts
+        await asyncio.to_thread(self.query, """UPDATE platform_accounts
             SET holder_id=?,lock_backend_pid=77 WHERE account_key=? RETURNING account_key""",
             ("a" * 32, runtime.loaded.account.key))
         self.assertTrue(await runtime.resume())
         await protocol.next_ready()
-        row = (await asyncio.to_thread(self.query, "SELECT holder_id,lock_backend_pid,fencing_epoch FROM qq_official_accounts"))[0]
+        row = (await asyncio.to_thread(self.query, "SELECT holder_id,lock_backend_pid,fencing_epoch FROM platform_accounts"))[0]
         self.assertNotEqual(row["holder_id"], "a" * 32)
         self.assertEqual(row["fencing_epoch"], previous_epoch + 1)
         self.assertEqual(row["lock_backend_pid"], runtime._token.backend_pid)
@@ -409,15 +409,15 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         await self.quiescent_pause(runtime)
         # Simulate a trusted control plane allowing a different live instance
         # to take over while this process is still locally paused.
-        await asyncio.to_thread(self.query, """UPDATE qq_official_accounts
+        await asyncio.to_thread(self.query, """UPDATE platform_accounts
             SET gateway_state='idle',pause_reason=NULL WHERE account_key=? RETURNING account_key""",
             (runtime.loaded.account.key,))
         other = DedicatedAccountLease(self.database.dsn, runtime.loaded.account, schema=self.database.schema)
         self.addCleanup(other.close)
         self.assertIsNotNone(await asyncio.to_thread(other.acquire))
-        before = await asyncio.to_thread(self.query, "SELECT * FROM qq_official_accounts")
+        before = await asyncio.to_thread(self.query, "SELECT * FROM platform_accounts")
         self.assertFalse(await runtime.resume())
-        self.assertEqual(await asyncio.to_thread(self.query, "SELECT * FROM qq_official_accounts"), before)
+        self.assertEqual(await asyncio.to_thread(self.query, "SELECT * FROM platform_accounts"), before)
         self.assertTrue(await asyncio.to_thread(other.probe))
         self.assertEqual(len(protocol.gateways), 1)
 
@@ -443,7 +443,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(LeaseLost):
             await runtime._ensure_current(previous)
         await replacement.emit(native_id="TEST_AFTER_LEASE_RECOVERY")
-        await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=? AND status='processed'",
+        await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=? AND status='processed'",
                            ("TEST_AFTER_LEASE_RECOVERY",))
 
     async def test_transient_acquisition_failure_retries_fresh_leases(self):
@@ -491,7 +491,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             await protocol.next_ready()
         self.assertEqual(calls, 2)
         self.assertEqual(runtime._token.epoch, 2)
-        row = (await asyncio.to_thread(self.query, "SELECT pause_reason FROM qq_official_accounts"))[0]
+        row = (await asyncio.to_thread(self.query, "SELECT pause_reason FROM platform_accounts"))[0]
         self.assertIsNone(row["pause_reason"])
 
     async def test_schema_error_does_not_retry_or_open_protocol(self):
@@ -516,14 +516,14 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 await runtime.start()
                 gateway = await protocol.next_ready()
                 await asyncio.to_thread(self.query,
-                    f"UPDATE qq_official_accounts SET {field}=? WHERE account_key=? RETURNING account_key",
+                    f"UPDATE platform_accounts SET {field}=? WHERE account_key=? RETURNING account_key",
                     (value, runtime.loaded.account.key))
                 await self.quiescent_pause(runtime)
                 await asyncio.sleep(0.05)
                 self.assertTrue(gateway.stopped.is_set())
                 self.assertEqual(len(protocol.gateways), 1)
                 row = (await asyncio.to_thread(self.query,
-                    f"SELECT {field} FROM qq_official_accounts WHERE account_key=?", (runtime.loaded.account.key,)))[0]
+                    f"SELECT {field} FROM platform_accounts WHERE account_key=?", (runtime.loaded.account.key,)))[0]
                 self.assertEqual(row[field], value)
                 await runtime.stop()
 
@@ -604,10 +604,10 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             await asyncio.wait_for(stopping, 5)
             await asyncio.gather(incoming, return_exceptions=True)
-        rows = await asyncio.to_thread(self.query, "SELECT native_message_id FROM qq_official_inbound_events WHERE native_message_id=?",
+        rows = await asyncio.to_thread(self.query, "SELECT native_message_id FROM platform_inbound_events WHERE native_message_id=?",
                                        ("TEST_INFLIGHT_ACCEPT",))
         self.assertEqual(len(rows), 1)
-        row = (await asyncio.to_thread(self.query, "SELECT holder_id FROM qq_official_accounts"))[0]
+        row = (await asyncio.to_thread(self.query, "SELECT holder_id FROM platform_accounts"))[0]
         self.assertIsNone(row["holder_id"])
         self.assertIsNone(runtime.store)
 
@@ -694,7 +694,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(runtime.store)
         self.assertIsNone(runtime.jobs)
         self.assertIsNone(runtime.ledger)
-        account = (await asyncio.to_thread(self.query, "SELECT holder_id FROM qq_official_accounts"))[0]
+        account = (await asyncio.to_thread(self.query, "SELECT holder_id FROM platform_accounts"))[0]
         self.assertIsNone(account["holder_id"])
         # Cleanup failure may conservatively persist a paused account, so check
         # the real PostgreSQL lock independently of acquisition admission.
@@ -750,7 +750,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         gateway = await protocol.next_ready()
         for number in range(3):
             await gateway.emit('/绑定群', native_id=f'TEST_BIND_{number}')
-            rows = await asyncio.to_thread(self.query, 'SELECT owner_link_code_hmac FROM qq_official_accounts')
+            rows = await asyncio.to_thread(self.query, 'SELECT owner_link_code_hmac FROM platform_accounts')
             self.assertEqual(rows, [{'owner_link_code_hmac': None}])
         self.assertEqual(sender.await_count, 3)
         self.assertNotIn("SECRET_SEND_ERROR", json.dumps(runtime.status()) + repr(self.logger.mock_calls))
@@ -769,7 +769,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         incoming = asyncio.create_task(gateway.emit('/绑定群', native_id='TEST_UNCERTAIN_BIND'))
         await asyncio.wait_for(entered.wait(), 5)
         before = (await asyncio.to_thread(self.query,
-            'SELECT owner_link_code_hmac,owner_link_expires_at FROM qq_official_accounts'))[0]
+            'SELECT owner_link_code_hmac,owner_link_expires_at FROM platform_accounts'))[0]
         self.assertTrue(before['owner_link_code_hmac'])
         await first.stop()
         await asyncio.gather(incoming, return_exceptions=True)
@@ -779,7 +779,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         await second.start()
         await second_protocol.next_ready()
         after = (await asyncio.to_thread(self.query,
-            'SELECT owner_link_code_hmac,owner_link_expires_at FROM qq_official_accounts'))[0]
+            'SELECT owner_link_code_hmac,owner_link_expires_at FROM platform_accounts'))[0]
         self.assertEqual(after, {'owner_link_code_hmac': None, 'owner_link_expires_at': None})
         replacement_sender.assert_not_awaited()
 

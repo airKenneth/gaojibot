@@ -90,8 +90,8 @@ def change(cursor, endpoint, name, value, *, actor, now, expected_version=None):
     item = SETTINGS[name]; value = item.validate(value)
     if expected_version is not None and (type(expected_version) is not int or expected_version<0):
         raise ValueError('invalid_conversation_setting_version')
-    cursor.execute('SELECT account_key FROM qq_official_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
-    if not cursor.execute('SELECT 1 FROM qq_official_endpoints WHERE endpoint_key=?',(endpoint.key,)).fetchone():
+    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
+    if not cursor.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=?',(endpoint.key,)).fetchone():
         raise ValueError('conversation_endpoint_unavailable')
     before = snapshot(cursor,endpoint)[name]
     cursor.execute('''INSERT INTO admin_resource_versions(resource_key,version,updated_at) VALUES (?,0,?)

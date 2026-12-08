@@ -36,7 +36,7 @@ class ScopeAbortTests(fixture.ConsumerTests):
         self.assertEqual(len(rows), 1)
         self.assertIn('刚才那条没回上，麻烦再说一次', rows[0]['body_json'])
         self.assertEqual(self.f.query('SELECT status FROM agent_turns'), [{'status': 'aborted'}])
-        self.assertEqual(self.f.query('SELECT state FROM qq_official_turn_executions'), [{'state': 'cancelled'}])
+        self.assertEqual(self.f.query('SELECT state FROM platform_turn_executions'), [{'state': 'cancelled'}])
 
     async def test_tool_loss_after_reply_fragment_never_replays_it(self):
         async def fragment(inbound, platform, text, **kwargs):
@@ -97,7 +97,7 @@ class ScopeAbortTests(fixture.ConsumerTests):
         await self.consumer(self.f.inbox)
         self.assertEqual(self.agent.await_count, 2)
         self.assertEqual((self.aborts('retried'), self.aborts('abandoned')), (1, 1))
-        execution, = self.f.query('SELECT execution_id FROM qq_official_turn_executions')
+        execution, = self.f.query('SELECT execution_id FROM platform_turn_executions')
         self.f.account_lease = self.f.lease()
         self.consumer.token = self.f.account_lease.acquire()
         await self.consumer(SimpleNamespace(inbox_id=self.f.inbox, resuming_execution_id=execution['execution_id']))
@@ -114,7 +114,7 @@ class ScopeAbortTests(fixture.ConsumerTests):
         self.assertEqual(len(rows), 1)
         self.assertIn('刚才那条没回上，麻烦再说一次', rows[0]['body_json'])
         self.assertEqual((self.aborts('retried'), self.aborts('notified')), (1, 1))
-        self.assertEqual(self.f.query('SELECT state,reason_code FROM qq_official_turn_executions'),
+        self.assertEqual(self.f.query('SELECT state,reason_code FROM platform_turn_executions'),
                          [{'state': 'cancelled', 'reason_code': 'scope_retry_failed'}])
         self.assertEqual(self.f.query('SELECT status FROM agent_turns'), [{'status': 'aborted'}])
 
@@ -148,6 +148,6 @@ class ScopeAbortTests(fixture.ConsumerTests):
         self.agent.assert_awaited_once()
         self.assertEqual((self.aborts('abandoned'), self.aborts('retried')), (1, 0))
         self.assertEqual(self.f.query('SELECT * FROM deliveries'), [])
-        row, = self.f.query('SELECT state, checkpoint_json FROM qq_official_turn_executions')
+        row, = self.f.query('SELECT state, checkpoint_json FROM platform_turn_executions')
         self.assertEqual(row['state'], 'executing')
         self.assertIsNotNone(row['checkpoint_json'])

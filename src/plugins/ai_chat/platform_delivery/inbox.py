@@ -77,14 +77,14 @@ def write_to_ledger(
     )
     ingest_captions(cursor, recorded, now)
     canonical = recorded.canonical_message_id
-    cursor.execute("""INSERT INTO qq_official_messages
+    cursor.execute("""INSERT INTO platform_messages
         (message_id,account_key,endpoint_key,native_message_id,canonical_message_id,
          direction,msg_idx,ref_msg_idx,inbox_id,created_at)
         VALUES (?,?,?,?,?,'inbound',?,?,?,?)""",
         (secrets.token_hex(16), account.key, endpoint.key, decoded.native_message_id, canonical,
          *indexes, inbox_id, now))
     record_index(cursor, decoded, canonical, now)
-    cursor.execute("""UPDATE qq_official_inbound_events SET status='processed',reason_code=NULL,
+    cursor.execute("""UPDATE platform_inbound_events SET status='processed',reason_code=NULL,
         canonical_message_id=?,echo_state='not_echo',turn_text=?,turn_text_version=?,
         processed_at=?,updated_at=? WHERE inbox_id=? AND account_key=?""",
         (canonical, input_text, input_version, now, now, inbox_id, account.key))
@@ -98,7 +98,7 @@ def write_to_ledger(
     reply = bool(receipt) or bool(reply and (not current["stopped"] or command))
     if reply and not allow_reply(cursor, endpoint, decoded, now):
         reply = False
-    cursor.execute("UPDATE qq_official_inbound_events SET trigger_requested=? WHERE inbox_id=? AND account_key=?",
+    cursor.execute("UPDATE platform_inbound_events SET trigger_requested=? WHERE inbox_id=? AND account_key=?",
                    (reply, inbox_id, account.key))
     record_group_activity(cursor, endpoint, canonical, now, direct=reply or command or current['stopped'])
     return IngestResult(
@@ -119,23 +119,23 @@ def record_pending_inbox(
     # A pending /stop, /start or /kill takes the exclusive account lock in control.
     epoch_guard(cursor, lease_token, for_update=True)
     account = AccountKey.parse(lease_token.account_key)
-    row = cursor.execute("SELECT * FROM qq_official_inbound_events WHERE inbox_id=? AND account_key=?",
+    row = cursor.execute("SELECT * FROM platform_inbound_events WHERE inbox_id=? AND account_key=?",
                          (inbox_id, account.key)).fetchone()
     if row is None:
         return IngestResult("missing", "inbox_not_found")
     if row["status"] != "pending":
         return IngestResult(str(row["status"]), str(row["reason_code"] or ""),
                             row["canonical_message_id"], str(row["echo_state"]), bool(row["trigger_requested"]))
-    endpoint_row = cursor.execute("""SELECT * FROM qq_official_endpoints
+    endpoint_row = cursor.execute("""SELECT * FROM platform_endpoints
         WHERE endpoint_key=? AND account_key=? FOR UPDATE""", (row["endpoint_key"], account.key)).fetchone()
-    row = cursor.execute("""SELECT * FROM qq_official_inbound_events
+    row = cursor.execute("""SELECT * FROM platform_inbound_events
         WHERE inbox_id=? AND account_key=? FOR UPDATE""", (inbox_id, account.key)).fetchone()
     if row["status"] != "pending":
         return IngestResult(str(row["status"]), str(row["reason_code"] or ""),
                             row["canonical_message_id"], str(row["echo_state"]), bool(row["trigger_requested"]))
 
     def finish(status="processed", reason="", canonical=None, echo="not_echo"):
-        cursor.execute("""UPDATE qq_official_inbound_events SET status=?,reason_code=?,
+        cursor.execute("""UPDATE platform_inbound_events SET status=?,reason_code=?,
             canonical_message_id=?,echo_state=?,processed_at=?,updated_at=? WHERE inbox_id=? AND account_key=?""",
             (status, reason or None, canonical, echo, timestamp, timestamp, inbox_id, account.key))
         return IngestResult(status, reason, canonical, echo)
@@ -155,7 +155,7 @@ def record_pending_inbox(
     if isinstance(decoded, IngestResult):
         return finish(decoded.status, decoded.reason_code, echo=decoded.echo_state)
     payload, message = decoded
-    existing = cursor.execute("""SELECT * FROM qq_official_messages
+    existing = cursor.execute("""SELECT * FROM platform_messages
         WHERE account_key=? AND endpoint_key=? AND native_message_id=?""",
         (account.key, endpoint.key, message.native_message_id)).fetchone()
     if existing is not None and existing["direction"] == "outbound":
@@ -166,7 +166,7 @@ def record_pending_inbox(
         return finish(reason="duplicate_message", canonical=existing["canonical_message_id"])
     prepared_input = prepare_input(payload, endpoint)
     if prepared_input is None:
-        cursor.execute("UPDATE qq_official_inbound_events SET payload_json=NULL WHERE inbox_id=?", (inbox_id,))
+        cursor.execute("UPDATE platform_inbound_events SET payload_json=NULL WHERE inbox_id=?", (inbox_id,))
         return finish("quarantined", "input_sensitive_control")
     return write(
         cursor, inbox_id=inbox_id, account=account, endpoint=endpoint, endpoint_row=endpoint_row,
@@ -177,7 +177,7 @@ def record_pending_inbox(
 
 def record_existing_inbox(cursor, *, inbox_id, record_pending) -> IngestResult:
     """Recover the accepted row without replacing its original payload or intent."""
-    row = cursor.execute("""SELECT i.*,m.sender_actor_key FROM qq_official_inbound_events i
+    row = cursor.execute("""SELECT i.*,m.sender_actor_key FROM platform_inbound_events i
                         LEFT JOIN messages m USING(canonical_message_id) WHERE i.inbox_id=?""",
                         (inbox_id,)).fetchone()
     if row is not None and row["status"] == "pending":
@@ -214,7 +214,7 @@ class InboxStore(AccountEndpointStore):
                    native_id=None, actor=None, trigger_requested=False):
         inbox_ids = set()
         for key, kind, alias_endpoint, native in aliases:
-            row = cursor.execute("SELECT * FROM qq_official_inbound_dedup WHERE dedup_key=?", (key,)).fetchone()
+            row = cursor.execute("SELECT * FROM platform_inbound_dedup WHERE dedup_key=?", (key,)).fetchone()
             if row is not None:
                 if (row["account_key"], row["key_kind"], row["endpoint_key"], row["native_id"]) != (account.key, kind, alias_endpoint, native):
                     raise IngressError("Official dedup identity conflict")
@@ -224,7 +224,7 @@ class InboxStore(AccountEndpointStore):
         if not inbox_ids:
             return None
         inbox_id = inbox_ids.pop()
-        original = cursor.execute("SELECT * FROM qq_official_inbound_events WHERE inbox_id=?", (inbox_id,)).fetchone()
+        original = cursor.execute("SELECT * FROM platform_inbound_events WHERE inbox_id=?", (inbox_id,)).fetchone()
         current_endpoint = endpoint.key if endpoint else None
         if not same_family(original["event_type"], event_type) or original["endpoint_key"] != current_endpoint or original["native_message_id"] != native_id:
             return self._terminal(cursor, account, event_type, now, "conflicting_message_aliases")
@@ -237,7 +237,7 @@ class InboxStore(AccountEndpointStore):
                 and original["payload_expires_at"] is not None and original["payload_expires_at"] > now
                 and original["status"] in {"pending", "processed"}
                 and (original["status"] == "pending" or original["canonical_message_id"] is not None)):
-            target = cursor.execute("SELECT * FROM qq_official_endpoints WHERE endpoint_key=? FOR UPDATE",
+            target = cursor.execute("SELECT * FROM platform_endpoints WHERE endpoint_key=? FOR UPDATE",
                                     (endpoint.key,)).fetchone()
             if (target["generation"] == original["endpoint_generation"]
                     and target["route_epoch"] == original["route_epoch"]
@@ -246,7 +246,7 @@ class InboxStore(AccountEndpointStore):
                 denied = require_source(cursor, inbox_id, endpoint, actor)
                 if denied is not None:
                     return denied
-                cursor.execute("UPDATE qq_official_inbound_events SET trigger_requested=TRUE,updated_at=? WHERE inbox_id=?",
+                cursor.execute("UPDATE platform_inbound_events SET trigger_requested=TRUE,updated_at=? WHERE inbox_id=?",
                                (now, inbox_id))
                 if original['status'] == 'processed':
                     record_group_activity(cursor, endpoint, original['canonical_message_id'], now, direct=True)
@@ -256,7 +256,7 @@ class InboxStore(AccountEndpointStore):
     @staticmethod
     def _save_aliases(cursor, account, aliases, inbox_id, now):
         for key, kind, endpoint, native in aliases:
-            cursor.execute("""INSERT INTO qq_official_inbound_dedup
+            cursor.execute("""INSERT INTO platform_inbound_dedup
                 (dedup_key,account_key,key_kind,endpoint_key,native_id,inbox_id,created_at)
                 VALUES (?,?,?,?,?,?,?) ON CONFLICT(dedup_key) DO NOTHING""",
                 (key, account.key, kind, endpoint, native, inbox_id, now))
@@ -264,7 +264,7 @@ class InboxStore(AccountEndpointStore):
     def _insert(self, cursor, account, event_type, now, *, endpoint=None, endpoint_row=None,
                 native_id=None, event_id=None, status="pending", reason=None, payload=None, echo="unknown", trigger=False):
         inbox_id = secrets.token_hex(16)
-        cursor.execute("""INSERT INTO qq_official_inbound_events
+        cursor.execute("""INSERT INTO platform_inbound_events
             (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,native_message_id,event_id,
              payload_json,status,reason_code,echo_state,trigger_requested,received_at,payload_expires_at,created_at,updated_at,processed_at)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -283,7 +283,7 @@ class InboxStore(AccountEndpointStore):
         timestamp = int(self.clock()) if now is None else now
         with self.transaction() as cursor:
             self.epoch_guard(cursor, token)
-            cursor.execute("""UPDATE qq_official_inbound_events SET payload_json=NULL,updated_at=?
+            cursor.execute("""UPDATE platform_inbound_events SET payload_json=NULL,updated_at=?
                 WHERE account_key=? AND payload_json IS NOT NULL AND payload_expires_at<=?
                   AND status<>'pending'""", (timestamp, token.account_key, timestamp))
             return max(cursor.rowcount, 0)

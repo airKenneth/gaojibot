@@ -37,12 +37,12 @@ class MessageVectorRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 ledger=app.message_ledger,journal=app.turn_journal,turn_consumer_factory=lambda *_:consume)
             self.assertTrue(await runtime.start())
             try:
-                await self.wait_db("SELECT bot_native_id FROM qq_official_accounts WHERE bot_identity_source='ready'",timeout=15)
+                await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'",timeout=15)
                 await self.emit(fake,native='TEST_VECTOR_DISCOVER',content='TEST initial discovery',group=True)
-                await self.wait_db("SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id='TEST_VECTOR_DISCOVER'",timeout=15)
+                await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_VECTOR_DISCOVER'",timeout=15)
                 endpoint = EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
-                    cursor.execute("UPDATE qq_official_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
+                    cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=?",(endpoint.key,))
                 await self.emit(fake,native='TEST_VECTOR_RECOMMENDATION',content='TEST recommend a slideshow tool',group=True)
                 await self.wait_db("SELECT source_handle FROM semantic_documents WHERE source_type='message'",timeout=25)
                 receipts = self.query("SELECT input_tokens,finished_at FROM model_usage_calls WHERE purpose='semantic_index'")

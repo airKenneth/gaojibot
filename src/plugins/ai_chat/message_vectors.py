@@ -53,7 +53,7 @@ class MessageVectorJobs:
         assert_epoch(cursor,self.token)
         if not isinstance(endpoint,EndpointKey) or endpoint.account.key!=self.token.account_key:
             raise PermissionError('semantic_endpoint_unavailable')
-        row = cursor.execute('SELECT * FROM qq_official_endpoints WHERE endpoint_key=? FOR SHARE',
+        row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=? FOR SHARE',
             (endpoint.key,)).fetchone()
         if (row is None or row['binding_state']=='revoked' or row['membership_state']!='present'
             or endpoint.kind=='group' and row['binding_state']!='active' or not permitted(cursor,endpoint)):
@@ -68,7 +68,7 @@ class MessageVectorJobs:
         with self.transaction() as cursor:
             assert_epoch(cursor,self.token)
             return [EndpointKey.parse(row['endpoint_key']) for row in cursor.execute(
-                'SELECT endpoint_key FROM qq_official_endpoints WHERE account_key=? AND endpoint_key>? ORDER BY endpoint_key LIMIT ?',
+                'SELECT endpoint_key FROM platform_endpoints WHERE account_key=? AND endpoint_key>? ORDER BY endpoint_key LIMIT ?',
                 (self.token.account_key,after,min(max(int(limit),1),64))).fetchall()]
 
     def purge_finished(self):

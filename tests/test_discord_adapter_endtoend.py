@@ -190,12 +190,12 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
         async with FakeDiscord() as fake:
             runtime = await self.open(fake)
             await fake.emit('MESSAGE_CREATE', message(id='TEST_STALE_SOURCE'))
-            await self.wait_for(lambda: bool(self.rows('SELECT * FROM qq_official_inbound_events WHERE native_message_id=?', ('TEST_STALE_SOURCE',))))
+            await self.wait_for(lambda: bool(self.rows('SELECT * FROM platform_inbound_events WHERE native_message_id=?', ('TEST_STALE_SOURCE',))))
             endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GUILD/TEST_CHANNEL')
             actor = ActorKey(runtime.loaded.account, 'user', '', USER['id'])
             self.assertTrue(runtime.store.identity.admitted(endpoint, actor))
             runtime.store.identity.members.clear()
-            inbox_id = self.rows('SELECT inbox_id FROM qq_official_inbound_events WHERE native_message_id=?', ('TEST_STALE_SOURCE',))[0]['inbox_id']
+            inbox_id = self.rows('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=?', ('TEST_STALE_SOURCE',))[0]['inbox_id']
             with patch('src.plugins.ai_chat.agent_loop._create_completion') as completion:
                 with self.assertRaisesRegex(ExecutionError, 'turn_source_unavailable'):
                     await runtime._turn(SimpleNamespace(payload={'inbox_id': inbox_id}))

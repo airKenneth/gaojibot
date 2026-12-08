@@ -84,7 +84,7 @@ class DiscordOutbox(OutboxStore):
     def _prepare_target(self, cursor, token, row, now):
         endpoint = EndpointKey.parse(row['endpoint_key'])
         actor = ActorKey.parse(row['requester_actor_key'])
-        route = cursor.execute('SELECT * FROM qq_official_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
+        route = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
         return endpoint, actor, route
 
     def _prepare_authorized(self, cursor, token, row, endpoint, actor, route):
@@ -105,7 +105,7 @@ class DiscordOutbox(OutboxStore):
 
     def _conversation_permitted(self, cursor, row, token):
         plan = cursor.execute('SELECT conversation_generation FROM delivery_plans WHERE plan_id=?', (row['plan_id'],)).fetchone()
-        command = cursor.execute("SELECT 1 FROM qq_official_turn_executions WHERE plan_id=? AND execution_kind='command'",
+        command = cursor.execute("SELECT 1 FROM platform_turn_executions WHERE plan_id=? AND execution_kind='command'",
                                  (row['plan_id'],)).fetchone()
         return permitted(cursor, EndpointKey.parse(row['endpoint_key']), canonical=row['source_canonical_message_id'],
             generation=plan['conversation_generation'], commands=bool(command))
