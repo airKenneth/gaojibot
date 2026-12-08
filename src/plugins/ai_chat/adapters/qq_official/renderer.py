@@ -109,7 +109,13 @@ def _new(cls, **values):
 
 
 def _require_sealed(value):
-    if not isinstance(value, RenderedPlan) or value._seal is not _SEAL:
+    if not isinstance(value, RenderedPlan):
+        raise RenderError("unvalidated_plan")
+    try:
+        seal = value._seal
+    except AttributeError:
+        raise RenderError("unvalidated_plan") from None
+    if seal is not _SEAL:
         raise RenderError("unvalidated_plan")
 
 
