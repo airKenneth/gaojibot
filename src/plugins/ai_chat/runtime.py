@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -47,6 +48,9 @@ from .storage.jobs import DurableJobStore
 from .turn_journal import TurnJournal
 from .vision_worker import VisionWorker
 from .workers.durable_jobs import DurableJobWorker
+
+
+logger = logging.getLogger(__name__)
 
 
 class RuntimeLogger(Protocol):
@@ -126,11 +130,13 @@ class AppContext:
                 if resource is not None:
                     try:
                         await resource.close()
-                    except Exception:
+                    except Exception as error:  # noqa: BLE001  # continue shutdown and report a safe cleanup summary
                         try:
-                            self.logger.warning(f"Application shutdown cleanup failed: {name}")
-                        except Exception:
-                            pass
+                            self.logger.warning(
+                                f"Application shutdown cleanup failed: {name} ({type(error).__name__})"
+                            )
+                        except Exception as log_error:  # report failure of the injected logger via stdlib logging
+                            logger.exception("Application shutdown logger failed: %s", type(log_error).__name__)
             # Drain ingress and account transactions before shared storage closes.
             await account.adapter.stop()
 
@@ -163,7 +169,7 @@ class AppContext:
                 continue
             try:
                 await resource.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # report close failure and continue application shutdown
                 self.logger.error(f"Could not close {name}: {exc}")
 
         for name, resource in (
@@ -179,12 +185,12 @@ class AppContext:
                 continue
             try:
                 resource.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # report close failure and continue application shutdown
                 self.logger.error(f"Could not close {name}: {exc}")
         if self.database is not None:
             try:
                 self.database.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # report pool close failure and finish shutdown
                 self.logger.error(f"Could not close PostgreSQL pool: {exc}")
         self._closed = True
 
