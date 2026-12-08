@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except (SecurityError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
-    except Exception:
+    except Exception:  # noqa: BLE001  # report one fixed safe error from the top-level security CLI
         # Database errors can embed a DSN; keep credentials out of terminal logs.
         print("初始化失败，请检查文件权限、数据库连接与迁移版本。", file=sys.stderr)
     return 1
