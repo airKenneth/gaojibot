@@ -24,6 +24,21 @@ from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey
 from src.plugins.ai_chat.tool_images import ToolImage
 from src.plugins.ai_chat.tool_invocation import active_tool_call_id
 
+# Default to a bounded guest command window when a tool does not supply one.
+_OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS = 120
+# Bound a background guest command before returning its status.
+_OWNED_SANDBOX_BACKGROUND_COMMAND_TIMEOUT_SECONDS = 30
+# Bound image conversion before the artifact is sent.
+_OWNED_SANDBOX_IMAGE_CONVERSION_TIMEOUT_SECONDS = 30
+# Bound the generated image read-and-send operation.
+_OWNED_SANDBOX_IMAGE_DELIVERY_TIMEOUT_SECONDS = 300
+# Bound artifact export before returning file contents.
+_OWNED_SANDBOX_FILE_EXPORT_TIMEOUT_SECONDS = 300
+# Keep command execution inside the guest's existing configured upper bound.
+_OWNED_SANDBOX_EXECUTION_LIMIT_SECONDS = 300
+# Cap one video artifact conversion while preserving the enclosing job deadline.
+_OWNED_SANDBOX_VIDEO_COMMAND_TIMEOUT_CAP_SECONDS = 240
+
 
 class GenerationError(ValueError):
     """Only fixed diagnostics; never include guest errors or source identity."""
@@ -34,7 +49,7 @@ class GenerationLimits:
     max_file_bytes: int = 20 * 1024 * 1024
     max_write_bytes: int = 1024 * 1024
     max_read_bytes: int = 64 * 1024
-    max_seconds: int = 300
+    max_seconds: int = _OWNED_SANDBOX_EXECUTION_LIMIT_SECONDS
     max_sandboxes: int = 2
     max_artifacts: int = 4
     max_total_artifact_bytes: int = 64 * 1024 * 1024
@@ -44,7 +59,7 @@ class GenerationLimits:
 
     def __post_init__(self):
         bounds = {'max_file_bytes': 256 * 1024 * 1024, 'max_write_bytes': 16 * 1024 * 1024,
-            'max_read_bytes': 64 * 1024, 'max_seconds': 300, 'max_sandboxes': 16,
+            'max_read_bytes': 64 * 1024, 'max_seconds': _OWNED_SANDBOX_EXECUTION_LIMIT_SECONDS, 'max_sandboxes': 16,
             'max_artifacts': 16, 'max_total_artifact_bytes': 512 * 1024 * 1024, 'max_output_chars': 100000, 'max_zip_entries': 10000,
             'max_zip_expanded_bytes': 256 * 1024 * 1024}
         if any(type(getattr(self, k)) is not int or not 1 <= getattr(self, k) <= v for k, v in bounds.items()):
@@ -287,7 +302,7 @@ class OwnedSandboxExecutor:
             return await self._create_locked('python', owner=self.owner)
 
     async def _run_in_container(
-        self, sid: str, command: str, *, workdir: str = '/work', timeout: int = 120, input_bytes: bytes | None = None,
+        self, sid: str, command: str, *, workdir: str = '/work', timeout: int = _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS, input_bytes: bytes | None = None,
     ):
         if hasattr(self.sandbox_manager, 'run_container_command'):
             return await self._call(
@@ -348,7 +363,7 @@ class OwnedSandboxExecutor:
             bg_cmd = f'gaoji units start {shlex.quote(command)} --workdir {shlex.quote(wd)}'
             if title:
                 bg_cmd += f' --title {shlex.quote(title)}'
-            result = await self._run_in_container(sid, bg_cmd, workdir=wd, timeout=30)
+            result = await self._run_in_container(sid, bg_cmd, workdir=wd, timeout=_OWNED_SANDBOX_BACKGROUND_COMMAND_TIMEOUT_SECONDS)
             out_text = result.stdout.strip()
             if result.returncode == 0 and out_text:
                 try:
@@ -363,7 +378,7 @@ class OwnedSandboxExecutor:
                 'stdout': result.stdout[:self.limits.max_output_chars],
                 'stderr': result.stderr[:self.limits.max_output_chars],
             })
-        timeout = arguments.get('timeout', 120)
+        timeout = arguments.get('timeout', _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS)
         if type(timeout) is not int or not 1 <= timeout <= self.limits.max_seconds:
             raise GenerationError('invalid_execution_limits')
         remaining = int(self._identity[3] - self.clock())
@@ -402,7 +417,7 @@ class OwnedSandboxExecutor:
         logical = 'generated:' + hashlib.sha256(_json([self._identity[2], call_id]).encode()).hexdigest()
         requested_name = arguments.get('filename') or arguments.get('name') or PurePosixPath(path).name
         try:
-            async with asyncio.timeout(300):
+            async with asyncio.timeout(_OWNED_SANDBOX_IMAGE_DELIVERY_TIMEOUT_SECONDS):
                 raw_bytes = await self._read_multimodal_bytes(sid, path, max_bytes=16 * 1024 * 1024)
                 # Automatically convert WebP (common on the web) to PNG inside container before sending.
                 if (len(raw_bytes) >= 12 and raw_bytes[:4] == b'RIFF' and raw_bytes[8:12] == b'WEBP'
@@ -416,7 +431,7 @@ class OwnedSandboxExecutor:
                     conv = await self._run_in_container(
                         sid,
                         f'gaoji-python -c {shlex.quote(py)} {shlex.quote("/work/" + path)} {shlex.quote("/work/" + conv_rel)}',
-                        timeout=30,
+                        timeout=_OWNED_SANDBOX_IMAGE_CONVERSION_TIMEOUT_SECONDS,
                     )
                     if conv.returncode == 0:
                         path = conv_rel
@@ -477,7 +492,7 @@ class OwnedSandboxExecutor:
         if remaining <= 0:
             raise LeaseLost('generation_deadline')
         cmd = f'node /etc/gaoji/runner/runner.js --video {shlex.quote(_json(req))}'
-        res = await self._run_in_container(sid, cmd, workdir='/work', timeout=min(240, remaining))
+        res = await self._run_in_container(sid, cmd, workdir='/work', timeout=min(_OWNED_SANDBOX_VIDEO_COMMAND_TIMEOUT_CAP_SECONDS, remaining))
         line = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else ''
         try:
             outcome = json.loads(line)
@@ -511,7 +526,7 @@ class OwnedSandboxExecutor:
         extra_args = arguments.get('args')
         if extra_args is not None and not isinstance(extra_args, dict):
             raise GenerationError('invalid_tool_arguments')
-        timeout = arguments.get('timeout', 120)
+        timeout = arguments.get('timeout', _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS)
         if type(timeout) is not int or not 1 <= timeout <= self.limits.max_seconds:
             raise GenerationError('invalid_execution_limits')
         remaining = int(self._identity[3] - self.clock())
@@ -670,7 +685,7 @@ class OwnedSandboxExecutor:
                 raise GenerationError('host_tool_call_required')
             logical = 'generated:' + hashlib.sha256(_json([self._identity[2], call_id]).encode()).hexdigest()
             try:
-                async with asyncio.timeout(300):
+                async with asyncio.timeout(_OWNED_SANDBOX_FILE_EXPORT_TIMEOUT_SECONDS):
                     exported = await self.export_file(sid, path, arguments.get('filename') or PurePosixPath(path).name)
             except Exception as error:
                 return _json({'ok': False, 'code': str(error) if isinstance(error, GenerationError) else 'file_export_failed',
