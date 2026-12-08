@@ -406,7 +406,9 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 await self.complete("TEST_GROUP_TURN")
                 self.assertEqual(len(model_calls), 2)
                 self.assertEqual(len(fake.received), 2)
-                for received, expected in zip(fake.received, ("TEST_C2C_TURN", "TEST_GROUP_TURN")):
+                for received, expected in zip(
+                    fake.received, ("TEST_C2C_TURN", "TEST_GROUP_TURN"), strict=True
+                ):
                     self.assertEqual(received['payload'].get('msg_id', expected), expected)
                     self.assertEqual(received['payload'].get('msg_seq',1),1)
                     self.assertEqual(received["payload"]["msg_type"], 2)

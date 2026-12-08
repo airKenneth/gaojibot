@@ -54,7 +54,7 @@ async def child(base, schema, phase):
         if phase == 'first' and calls == 1 and not results:
             batch = [SimpleNamespace(id=call_id, type='function', function=SimpleNamespace(
                 name='say', arguments=json.dumps({'text': text})))
-                for call_id, text in zip(IDS, (FIRST, SECOND))]
+                for call_id, text in zip(IDS, (FIRST, SECOND), strict=True)]
             return turn_fixture.model_response('', batch, kwargs)
         # Recovery must finish the original pending batch, not start a fresh turn
         # or obtain a new batch from the model.

@@ -185,7 +185,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
             'agent', 'agent_status', 'agent_steer', 'agent_cancel',
             'schedule_set', 'schedule_list', 'schedule_cancel', 'view_image',
             'transcribe_voice', 'view_forward', 'send_forward_summary', 'read_attachment'}
-        for request, private in zip(requests, (True, False)):
+        for request, private in zip(requests, (True, False), strict=True):
             with self.subTest(private=private):
                 self.assertEqual([m for m in request['messages'] if m['role'] == 'system'],
                                  [{'role': 'system', 'content': expected}])

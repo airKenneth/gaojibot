@@ -1280,7 +1280,7 @@ class MediaLibrary:
         # Synonyms of one group overlap ("猫耳" in "猫耳少女"), so each group
         # counts once, at a discount below the asker's own words.
         own = max(1, min(int(own_terms), len(term_scores)))
-        synonyms = dict(zip(terms[own:], term_scores[own:]))
+        synonyms = dict(zip(terms[own:], term_scores[own:], strict=True))
         candidates = [*term_scores[:own]]
         for group in STICKER_ALIAS_GROUPS:
             found = [synonyms[alias] for alias in map(cls._normalize_sticker_text, group) if alias in synonyms]

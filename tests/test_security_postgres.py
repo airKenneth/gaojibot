@@ -37,7 +37,7 @@ class SecurityPostgresTests(unittest.TestCase):
         migration.migrate(self.schema, HEAD_REVISION)
         store = self.store()
         control = AdminControlStore(store._database)
-        self.assertEqual(store.audit(), [dict(zip(keys, event)) for event in private])
+        self.assertEqual(store.audit(), [dict(zip(keys, event, strict=True)) for event in private])
         self.assertEqual([row['audit_id'] for row in control.audit(limit=1)], [public[0]])
         store.record_action('TEST_LOCAL', 'account.updated', '', 'TEST_NEW_PRIVATE')
         self.assertEqual(store.audit()[1]['detail'], 'TEST_NEW_PRIVATE')

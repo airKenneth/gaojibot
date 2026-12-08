@@ -524,7 +524,7 @@ def _plain_counter_breakdown(
         grouped[key] += float(sample.value)
     return [
         {
-            **dict(zip(group_labels, key)),
+            **dict(zip(group_labels, key, strict=True)),
             "value": int(value),
         }
         for key, value in sorted(grouped.items())
@@ -549,7 +549,7 @@ def _counter_breakdown(
     for key, statuses in sorted(grouped.items()):
         rows.append(
             {
-                **dict(zip(group_labels, key)),
+                **dict(zip(group_labels, key, strict=True)),
                 **statuses,
                 "total": sum(statuses.values()),
                 "p95_seconds": None,
@@ -568,7 +568,7 @@ def _histogram_breakdown(
         for sample in samples
         if sample.name == f"{metric_name}_count"
     }
-    rows = [{**dict(zip(group_labels, key))} for key in sorted(keys)]
+    rows = [{**dict(zip(group_labels, key, strict=True))} for key in sorted(keys)]
     _attach_histogram_percentile(rows, samples, metric_name, group_labels)
     return rows
 

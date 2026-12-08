@@ -476,7 +476,7 @@ class JobGateway:
             request.state.model_upstream = upstream
             observer = request.state.model_usage = ResponsesUsage(upstream.headers.get('content-type', ''))
 
-            async def chunks():
+            async def chunks(upstream, observer, channel, idx, chain, candidate, key):
                 # Decoded bytes: Content-Encoding is not passed on.
                 stream_failed = False
                 try:
@@ -507,7 +507,9 @@ class JobGateway:
             if upstream.headers.get('content-type', '').split(';')[0].strip().lower() == 'text/event-stream':
                 # SSE lives until read-idle, disconnect, revocation or the job deadline.
                 request.state.deadline.reschedule(None)
-            return StreamingResponse(chunks(), upstream.status_code, media_type=upstream.headers.get('content-type'))
+            return StreamingResponse(
+                chunks(upstream, observer, channel, idx, chain, candidate, key),
+                upstream.status_code, media_type=upstream.headers.get('content-type'))
 
         self.failures[token] = f'后台模型链全部不可用（最后原因：{last_reason}）'
         return JSONResponse({'error': self.failures[token]}, 503)

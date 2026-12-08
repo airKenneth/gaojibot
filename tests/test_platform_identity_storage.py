@@ -36,7 +36,7 @@ class PlatformIdentityStorageTests(unittest.TestCase):
                  inbound(group="other"), inbound(kind="private")]
         messages = [record(self.ledger, item, body=MessageBody((MentionNode(0, "peer", "Peer"),))) for item in items]
         self.assertEqual(len({m.sender_principal_id for m in messages}), len(items))
-        for item, message in zip(items, messages):
+        for item, message in zip(items, messages, strict=True):
             self.assertEqual(message.sender_native_user_id, "same-openid")
             self.assertEqual(message.sender_actor_key, item.actor.key)
             self.assertEqual(message.source_endpoint_key, item.endpoint.key)

@@ -20,7 +20,7 @@ class GatewayRouterTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         lease = self.lease(second)
         tokens = [self.token, lease.acquire()]
         self.credentials = []
-        for index, (endpoint, token) in enumerate(zip(self.endpoints, tokens)):
+        for index, (endpoint, token) in enumerate(zip(self.endpoints, tokens, strict=True)):
             sessions = vm_sessions(self.tx, token, private_admission=lambda *_: True, clock=lambda: self.now)
             self.credentials.append(sessions.issue(endpoint, f's12345{index}', BOOT, expected_route=(1, 1)))
         async def calls(func, *args):
@@ -43,7 +43,9 @@ class GatewayRouterTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.router.close)
 
     async def test_two_accounts_remain_separate_after_one_closes(self):
-        for endpoint, credential, lifecycle in zip(self.endpoints, self.credentials, self.lifecycles):
+        for endpoint, credential, lifecycle in zip(
+            self.endpoints, self.credentials, self.lifecycles, strict=True
+        ):
             account_key = endpoint.account.key
             channel = SimpleNamespace(source={'account_key': account_key})
             self.assertEqual(self.router.billing(channel), endpoint.key)

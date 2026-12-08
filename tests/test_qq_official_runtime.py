@@ -467,7 +467,9 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         await protocol.next_ready()
         self.assertEqual(len(leases), 4)
         self.assertTrue(all(lease._closed for lease in leases[:-1]))
-        for elapsed, minimum in zip((b-a for a,b in zip(attempts,attempts[1:])), (0.04,0.08,0.16)):
+        # Adjacent pairs intentionally have one fewer item than attempts.
+        intervals = (b-a for a,b in zip(attempts,attempts[1:], strict=False))
+        for elapsed, minimum in zip(intervals, (0.04,0.08,0.16), strict=True):
             self.assertGreaterEqual(elapsed, minimum * 0.9)
         self.assertNotIn("TEST_SECRET_DSN", repr(self.logger.mock_calls) + json.dumps(runtime.status()))
 

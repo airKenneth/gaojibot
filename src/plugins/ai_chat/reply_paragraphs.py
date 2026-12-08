@@ -79,14 +79,15 @@ def section_spans(text, *, protected=(), blocks=(), max_chars=None):
     intro_end = headings[0] if headings else len(text)
     spans = list(paragraph_spans(text[:intro_end], protected=protected,
                                 blocks=[pair for pair in blocks if pair[0] < intro_end]))
-    for start, end in zip(headings, [*headings[1:], len(text)]):
-        if max_chars is not None and end - start > max_chars:
-            spans.extend((start + a, start + b) for a, b in paragraph_spans(
-                text[start:end],
-                protected=[(a-start, b-start) for a, b in protected if start <= a < end],
-                blocks=[(a-start, b-start) for a, b in blocks if start <= a < end]))
-        else:
-            spans.append((start, end))
+    if headings:
+        for start, end in zip(headings, [*headings[1:], len(text)], strict=True):
+            if max_chars is not None and end - start > max_chars:
+                spans.extend((start + a, start + b) for a, b in paragraph_spans(
+                    text[start:end],
+                    protected=[(a-start, b-start) for a, b in protected if start <= a < end],
+                    blocks=[(a-start, b-start) for a, b in blocks if start <= a < end]))
+            else:
+                spans.append((start, end))
     result = []
     for start, end in spans:
         while start < end and text[start].isspace():

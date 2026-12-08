@@ -33,7 +33,7 @@ class PlatformStorageIsolationTests(unittest.TestCase):
                        if e.account.platform == 'qq-official' else ActorKey(e.account, 'user', '', 'TEST_USER')
                        for e in self.endpoints]
         self.leases, self.tokens = [], []
-        for account, endpoint in zip(self.accounts, self.endpoints):
+        for account, endpoint in zip(self.accounts, self.endpoints, strict=True):
             self.store.ensure_account(account)
             with self.store.transaction() as cursor:
                 self.store._endpoint(cursor, endpoint, 100)
@@ -64,7 +64,7 @@ class PlatformStorageIsolationTests(unittest.TestCase):
 
     def test_each_account_competes_only_with_itself_and_checkpoint_is_atomic(self):
         self.assertEqual(len({token.advisory_key for token in self.tokens}), 4)
-        for account, token in zip(self.accounts, self.tokens):
+        for account, token in zip(self.accounts, self.tokens, strict=True):
             self.assertIsNotNone(token)
             rival = DedicatedAccountLease(self.database.dsn, account, schema=self.database.schema, clock=lambda: 100)
             self.addCleanup(rival.close)

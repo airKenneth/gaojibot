@@ -136,7 +136,7 @@ class SharedJobAndVMTests(unittest.IsolatedAsyncioTestCase):
                           's123451': workspace_owner(both.ENDPOINTS['discord'])}
                 guests = FakeGuests(self.root, owners)
                 scopes = {}
-                for (platform, endpoint), sid in zip(both.ENDPOINTS.items(), owners):
+                for (platform, endpoint), sid in zip(both.ENDPOINTS.items(), owners, strict=True):
                     lifecycle = router.accounts[endpoint.account.key].lifecycle
                     self.assertIs(lifecycle, host.context.accounts[endpoint.account.key].services.agent_service.vm_lifecycle)
                     lifecycle.manager = lifecycle.credentials.manager = guests

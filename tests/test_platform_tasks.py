@@ -81,7 +81,7 @@ class PlatformTaskRegistryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_same_literal_ids_remain_isolated_by_account_environment_group_and_kind(self):
         records = [await self.start(message) for message in self.isolation_cases()]
-        for message, (info, _) in zip(self.isolation_cases(), records):
+        for message, (info, _) in zip(self.isolation_cases(), records, strict=True):
             with self.subTest(endpoint=message.endpoint.key, actor=message.actor.key):
                 self.assertEqual(self.registry.list_for_endpoint(message.endpoint, message.actor), [info])
         group_endpoint = self.isolation_cases()[0].endpoint

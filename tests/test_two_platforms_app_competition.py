@@ -71,7 +71,7 @@ class ApplicationCompetitionTests(unittest.IsolatedAsyncioTestCase):
                 configs[1]['port'] = both.free_port()
             processes, logs = [], []
             try:
-                for root, config in zip(roots, configs):
+                for root, config in zip(roots, configs, strict=True):
                     path = both.private(root / 'TEST_CONFIG', json.dumps(config))
                     log = (root / 'TEST_CHILD_LOG').open('w')
                     logs.append(log)

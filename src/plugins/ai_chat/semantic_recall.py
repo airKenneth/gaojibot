@@ -375,7 +375,7 @@ class SemanticRecallService:
         if not items:
             return 0
         vectors = await self.embedder.embed([item.content for item in items])
-        for item, vector in zip(items, vectors):
+        for item, vector in zip(items, vectors, strict=True):
             await asyncio.to_thread(
                 self.backend.upsert,
                 item,

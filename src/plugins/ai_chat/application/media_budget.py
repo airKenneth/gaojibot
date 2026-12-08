@@ -50,12 +50,13 @@ class OCRUsage:
             if reservation.counts is None:
                 continue
             incoming, outgoing, cached = reservation.counts
-            def write():
+            scope_key = self.session.inbound.scope.key
+            def write(incoming=incoming, outgoing=outgoing, cached=cached, event=event, scope_key=scope_key):
                 # Historical receipt, not an execution permit. A source revoked
                 # while the provider was in flight still retains its real cost.
                 with self.session.service.runtime.deliveries.transaction() as cursor:
                     cursor.execute('''UPDATE usage_events SET source='official_ocr',
                         input_tokens=%s,output_tokens=%s,cached_tokens=%s
                         WHERE usage_id=%s AND scope_key=%s AND source='official_ocr_bound' ''',
-                        (incoming,outgoing,cached,event,self.session.inbound.scope.key))
+                        (incoming,outgoing,cached,event,scope_key))
             await self.session.service.runtime._calls(write)
