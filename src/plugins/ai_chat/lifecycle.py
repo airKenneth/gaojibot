@@ -109,7 +109,7 @@ class BackgroundTaskSupervisor:
                     raise RuntimeError("long-running worker returned unexpectedly")
                 except asyncio.CancelledError:
                     raise
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001  # report worker failure and restart the supervised long-running loop
                     if loop.time() - started_at >= self._max_restart_delay:
                         delay = self._restart_delay
                     self._failures[name] = str(exc)
