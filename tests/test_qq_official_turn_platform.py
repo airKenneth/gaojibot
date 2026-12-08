@@ -204,15 +204,20 @@ class PlatformTests(unittest.IsolatedAsyncioTestCase):
             platform.enqueue_reply(cursor, MessageBody((TextNode(0, reply),)), now=self.f.now)
         self.assertEqual(self.manifest()["status"], "ready")
 
-    async def test_failed_summary_falls_back_to_the_opening(self):
+    async def test_failed_summary_falls_back_to_the_opening_and_reports_failure(self):
         async def broken(_):
             raise RuntimeError("TEST model failed")
-        for summarize in (None, broken):
-            with self.subTest(summarize=summarize):
-                platform = self.make_platform(file_provider=lambda: None)
-                reply = await platform.fit_reply(self.long_reply(), summarize=summarize)
-                self.assertTrue(reply.startswith("TEST paragraph 0 "))
-                self.assertNotIn("TEST paragraph 1 ", reply)
+        platform = self.make_platform(file_provider=lambda: None)
+        reply = await platform.fit_reply(self.long_reply(), summarize=None)
+        self.assertTrue(reply.startswith("TEST paragraph 0 "))
+        self.assertNotIn("TEST paragraph 1 ", reply)
+
+        platform = self.make_platform(file_provider=lambda: None)
+        with self.assertLogs("src.plugins.ai_chat.adapters.qq_official.turn_platform", level="WARNING") as captured:
+            reply = await platform.fit_reply(self.long_reply(), summarize=broken)
+        self.assertTrue(reply.startswith("TEST paragraph 0 "))
+        self.assertNotIn("TEST paragraph 1 ", reply)
+        self.assertIn("Long reply summary failed", captured.output[0])
 
     async def test_overlong_reply_without_files_still_sends_its_opening(self):
         from src.plugins.ai_chat.adapters.qq_official.file_upload import FileUploadError

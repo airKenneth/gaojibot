@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 import time
 
 from ...platform_delivery.executions import ExecutionBinding
@@ -37,6 +38,8 @@ class TurnDeliveryPolicy:
         return self
 
 
+logger = logging.getLogger(__name__)
+
 OVERFLOW_HEAD_CHARS = 1500
 OVERFLOW_FILENAME = "完整回答.md"
 
@@ -45,7 +48,8 @@ async def _summary(text: str, summarize) -> str:
     if summarize is not None:
         try:
             summary = (await summarize(text)).strip()
-        except Exception:
+        except Exception as error:  # noqa: BLE001  # report summary failure but preserve the sendable opening
+            logger.warning('Long reply summary failed error=%s', type(error).__name__)
             # Any model failure falls back to the opening; the reply must still go out.
             summary = ""
         if summary:
@@ -174,7 +178,7 @@ class OfficialTurnPlatform(TurnPlatform):
                     return {"ok": False, "code": "forbidden", "error": "只能撤回你自己发出的消息，不能撤回别人的消息。"}
                 try:
                     raw = json.loads(row["raw_event_json"] or "{}")
-                except Exception:
+                except json.JSONDecodeError:
                     raw = {}
                 if isinstance(raw, dict) and raw.get("recalled") is True:
                     return {"ok": False, "code": "already_recalled", "error": f"消息 #{canonical_id} 已经撤回过了。"}
@@ -208,7 +212,7 @@ class OfficialTurnPlatform(TurnPlatform):
                     return
                 try:
                     raw = json.loads(row["raw_event_json"] or "{}")
-                except Exception:
+                except json.JSONDecodeError:
                     raw = {}
                 if not isinstance(raw, dict):
                     raw = {}
