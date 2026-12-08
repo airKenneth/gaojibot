@@ -6,6 +6,7 @@ from dataclasses import replace
 import logging
 import time
 import traceback
+from typing import Protocol, cast
 
 from ..agent_loop import FinalStreamState
 from ..background_tools import workspace_owner
@@ -19,6 +20,14 @@ from ..reply_paragraphs import ReplyStream
 from ..scope_lease import ScopeLeaseBusy
 from ..timeline import render_line
 from .platform_chat import PlatformChatService
+
+
+class TurnSource(Protocol):
+    payload: dict[str, object]
+
+
+class _MidTurnPending(Protocol):
+    pending: list[TurnSource]
 from .platform_conversation import build_platform_chat_orchestrator
 
 logger = logging.getLogger(__name__)
@@ -71,19 +80,16 @@ class TurnConsumer:
         return await self._run(source)
 
     @staticmethod
-    def _unpack(source) -> tuple[str, tuple[int, ...], str, object]:
+    def _unpack(source: str | TurnSource) -> tuple[str, tuple[int, ...], str, _MidTurnPending | None, str | None]:
         if isinstance(source, str):
-            return source, (), "", None
-        payload = getattr(source, "payload", None)
-        if isinstance(payload, dict):
-            inbox_id = str(payload.get("inbox_id") or "")
-            batch_ids = tuple(payload.get("batch_message_ids", ()))
-        else:
-            inbox_id = str(getattr(source, "inbox_id", ""))
-            batch_ids = tuple(getattr(source, "batch_message_ids", ()))
-        proactive_reason = str(getattr(source, "proactive_reason", "") or "").strip()
-        mid_turn = getattr(source, "mid_turn_pending", None)
-        return inbox_id, batch_ids, proactive_reason, mid_turn
+            return source, (), "", None, None
+        payload = source.payload
+        inbox_id = str(payload.get("inbox_id") or "")
+        batch_ids = tuple(cast(tuple[int, ...], payload.get("batch_message_ids", ())))
+        proactive_reason = str(payload.get("proactive_reason") or "").strip()
+        mid_turn = cast(_MidTurnPending | None, payload.get("mid_turn_pending"))
+        resume = payload.get("resuming_execution_id")
+        return inbox_id, batch_ids, proactive_reason, mid_turn, str(resume) if resume else None
 
     def _prepare(self, inbox_id: str, batch_ids: tuple[int, ...], proactive_reason: str, resuming_execution_id):
         now = int(self.clock())
@@ -114,8 +120,7 @@ class TurnConsumer:
         return inbound, text
 
     async def _run(self, source):
-        inbox_id, batch_ids, proactive_reason, mid_turn = self._unpack(source)
-        resume = getattr(source, 'resuming_execution_id', None)
+        inbox_id, batch_ids, proactive_reason, mid_turn, resume = self._unpack(source)
         previous = None
         while True:
             try:
@@ -223,7 +228,8 @@ class TurnConsumer:
                     notes: list[str] = []
                     for info in self.orchestrator.running_tasks.list_for_endpoint(handle.endpoint):
                         notes.extend(self.orchestrator.running_tasks.drain_feedback(info.task_id))
-                    end = next((i for i, item in enumerate(mid_turn.pending) if getattr(item, 'resuming_execution_id', None)), len(mid_turn.pending))
+                    end = next((i for i, item in enumerate(mid_turn.pending)
+                                if item.payload.get('resuming_execution_id')), len(mid_turn.pending))
                     queued = mid_turn.pending[:end]
                     del mid_turn.pending[:end]
                     if queued:

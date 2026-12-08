@@ -1,15 +1,27 @@
 """Route the shared job gateway and sandbox callbacks to the owning account."""
 from dataclasses import dataclass
+from typing import Any, Literal, Protocol
 
 from ..job_gateway import JobGateway
 from ..pi_engine import BackgroundModelSettings, background_route, upstream_profile
 from .vm_sessions import fingerprint
 
 
+LifecycleEvent = Literal["starting", "ready", "stopping", "failed", "stopped"]
+
+
+class LifecyclePort(Protocol):
+    async def starting(self, owner: str, sandbox_id: str, **kwargs: Any) -> Any: ...
+    async def ready(self, owner: str, sandbox_id: str, **kwargs: Any) -> Any: ...
+    async def stopping(self, owner: str, sandbox_id: str, **kwargs: Any) -> Any: ...
+    async def failed(self, owner: str, sandbox_id: str, **kwargs: Any) -> Any: ...
+    async def stopped(self, owner: str, sandbox_id: str, **kwargs: Any) -> Any: ...
+
+
 @dataclass
 class GatewayAccount:
     agent: object
-    lifecycle: object = None
+    lifecycle: LifecyclePort | None = None
 
 
 class GatewayRouter:
@@ -26,7 +38,7 @@ class GatewayRouter:
         if entry is not None and entry.agent is agent:
             del self.accounts[account_key]
 
-    def register_lifecycle(self, account_key, lifecycle):
+    def register_lifecycle(self, account_key, lifecycle: LifecyclePort):
         self.accounts[account_key].lifecycle = lifecycle
 
     def unregister_lifecycle(self, account_key, lifecycle):
@@ -74,14 +86,21 @@ class GatewayRouter:
     async def owns(self, owner, account_key):
         return await self.calls(self.owner_account, owner) == account_key
 
-    async def _event(self, event, owner, sandbox_id, **kwargs):
+    async def _event(self, event: LifecycleEvent, owner: str, sandbox_id: str, **kwargs: Any):
         account_key = await self.calls(self.owner_account, owner)
         entry = self.accounts.get(account_key)
         if entry is None or entry.lifecycle is None:
             if event in {'starting', 'ready'}:
                 raise PermissionError('vm_endpoint_unavailable')
             return True if event == 'stopping' else None
-        return await getattr(entry.lifecycle, event)(owner, sandbox_id, **kwargs)
+        operations = {
+            "starting": entry.lifecycle.starting,
+            "ready": entry.lifecycle.ready,
+            "stopping": entry.lifecycle.stopping,
+            "failed": entry.lifecycle.failed,
+            "stopped": entry.lifecycle.stopped,
+        }
+        return await operations[event](owner, sandbox_id, **kwargs)
 
     async def starting(self, owner, sandbox_id, **kwargs):
         return await self._event('starting', owner, sandbox_id, **kwargs)

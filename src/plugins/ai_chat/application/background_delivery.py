@@ -25,7 +25,7 @@ BACKGROUND_TOOL_TIMEOUT_SECONDS = 310
 
 
 async def present(service, row, *, question=None):
-    tasks = getattr(service.runtime,'conversation_tasks',None)
+    tasks = service.runtime.conversation_tasks
     with tasks.track(row['endpoint_key'],row['conversation_generation'],
             kind='agent' if question is not None else 'result',job_id=row['job_id']) if tasks else nullcontext():
         return await _present(service,row,question=question)
@@ -130,20 +130,14 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
         return service.wake_source(service, endpoint, text)
 
     inbound, requester = await service.calls(check_and_prepare)
-    conv_pref = getattr(app.model_preferences, 'get_conversation_default', None)
-    if callable(conv_pref):
-        pref = conv_pref(endpoint.scope) or app.settings.model_profile_for_scope(endpoint.scope)
-    else:
-        pref_getter = getattr(app.model_preferences, 'get', None)
-        pref = pref_getter(endpoint.scope.key) if callable(pref_getter) else None
+    pref = app.model_preferences.get_conversation_default(endpoint.scope) or app.settings.model_profile_for_scope(endpoint.scope)
     profile = app.model_catalog.resolve_preference(pref)
-    persona_getter = getattr(app.model_preferences, 'get_scope_persona', None)
-    custom_persona = persona_getter(endpoint.scope) if callable(persona_getter) else None
+    custom_persona = app.model_preferences.get_scope_persona(endpoint.scope)
     files, trace = None, AgentTrace()
     answer = ''
     try:
         caps = {'self', 'context', 'memory'}
-        if getattr(app.settings, 'search_enabled', False):
+        if app.settings.search_enabled:
             caps.add('web')
         context = ToolContext(
             SimpleNamespace(context=app),
@@ -203,7 +197,7 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
     finally:
         if files is not None:
             await files.close()
-        if getattr(app, 'usage_store', None) is not None:
+        if app.usage_store is not None:
             await service.calls(
                 app.usage_store.record,
                 scope_key=endpoint.scope.key,
@@ -239,6 +233,6 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
             )
 
     await service.calls(enqueue_wake)
-    sender = getattr(runtime, 'sender', None)
+    sender = runtime.sender
     if sender is not None:
         sender.wake()

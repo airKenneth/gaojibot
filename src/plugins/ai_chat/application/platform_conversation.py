@@ -47,7 +47,7 @@ def build_platform_chat_orchestrator(app, *, service: PlatformChatService | None
         ),
         running_tasks=app.running_tasks, model_preferences=app.model_preferences,
         model_catalog=app.model_catalog, message_ledger=app.message_ledger,
-        turn_journal=app.turn_journal, usage_store=getattr(app, "usage_store", None),
+        turn_journal=app.turn_journal, usage_store=app.usage_store,
         logger=app.logger, prompt_version=TURN_PROMPT_VERSION,
         simple_chat_profile=app.settings.model_simple_chat_profile, db_call=app.db_call,
     )

@@ -6,7 +6,10 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from .application.gateway_router import LifecyclePort
 
 from .application.accounts import AccountRuntime
 
@@ -106,7 +109,7 @@ class AppContext:
     accounts: dict[str, AccountRuntime] = field(default_factory=dict, repr=False)
     db_call: DatabaseCalls = field(default_factory=DatabaseCalls, repr=False)
     job_gateway: object = field(init=False, repr=False)
-    gateway_router: object = field(init=False, repr=False)
+    gateway_router: LifecyclePort = field(init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _closing: bool = field(default=False, init=False, repr=False)
 
@@ -125,8 +128,10 @@ class AppContext:
         # Diagnostic output and the public download listener must not prevent
         # the account runtime, leases or shared storage from closing.
         for account in self.accounts.values():
-            for name in ('diagnostics', 'host'):
-                resource = getattr(account.services, name)
+            for name, resource in (
+                ('diagnostics', account.services.diagnostics),
+                ('host', account.services.host),
+            ):
                 if resource is not None:
                     try:
                         await resource.close()

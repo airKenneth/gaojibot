@@ -28,18 +28,18 @@ class MediaService:
         self.file_fetcher = PinnedContentReader(max_bytes=100*1024*1024, timeout=_MEDIA_FILE_FETCH_TIMEOUT_SECONDS)
         self.image_fetcher = PinnedContentReader(max_bytes=min(app.settings.media_max_vision_bytes, 100*1024*1024),
                                                 timeout=min(config.timeout_seconds, _MEDIA_DOWNLOAD_TIMEOUT_CAP_SECONDS))
-        worker = getattr(app, 'vision_worker', None)
-        self.vision = VisionAdapter(worker, timeout=config.timeout_seconds) if config.ocr and worker is not None and getattr(app,'usage_store',None) is not None else None
+        worker = app.vision_worker
+        self.vision = VisionAdapter(worker, timeout=config.timeout_seconds) if config.ocr and worker is not None and app.usage_store is not None else None
         self.asr = None
         if config.local_asr:
             settings = app.settings
-            model = getattr(settings, 'video_whisper_model_path', '')
+            model = settings.video_whisper_model_path
             if model and Path(model).is_absolute():
                 # Same configured model/threads and executable defaults as
                 # DeepVideoAnalyzer; no invented NapCat or package fallback.
                 cfg = LocalASRConfig(Path(model),
                     max_bytes=config.max_download_bytes, timeout=config.timeout_seconds,
-                    threads=min(getattr(settings,'video_whisper_threads',2),8))
+                    threads=min(settings.video_whisper_threads,8))
                 if cfg.available():
                     self.asr = LocalASR(cfg)
 
@@ -132,7 +132,7 @@ class MediaSession:
                 raise MediaDenied('invalid_media_reference')
             ids, recent = (int(handle[4:]),), False
         elif recent:
-            ids = getattr(self.inbound, 'batch_message_ids', ()) or ids
+            ids = self.inbound.batch_message_ids or ids
         ledger, calls = self.service.app.message_ledger, self.service.runtime._calls
         def accepts(node):
             return ((isinstance(node, MediaNode) and node.media_kind in kind) or

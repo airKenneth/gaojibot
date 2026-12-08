@@ -13,7 +13,7 @@ BOT_DISPLAY_SUFFIX = "（机器人）"
 
 def tail_budget(profile) -> int:
     """High watermark for the raw tail: an eighth of the window, between 8k and 64k tokens."""
-    window = getattr(profile, "max_input_tokens", None) or 128_000
+    window = profile.max_input_tokens or 128_000
     return max(8_000, min(window // 8, 64_000))
 
 
@@ -75,7 +75,7 @@ def turn_window(
     app, inbound: InboundMessage, profile, *, extra_exclude_ids: frozenset[int] = frozenset(),
     journal_turn_id: int | None = None,
 ) -> tuple[tuple[str, ...], str, str]:
-    ledger, store = app.message_ledger, getattr(app, "conversations", None)
+    ledger, store = app.message_ledger, app.conversations
     if ledger is None or store is None:
         return (), "", ""
     scope = inbound.scope
@@ -84,7 +84,7 @@ def turn_window(
     tail = build_tail(
         ledger, store, scope, high_tokens=tail_budget(profile),
         exclude_ids=exclude, before_id=current if not inbound.batch_message_ids else None,
-        journal=getattr(app, "turn_journal", None), turn_id=journal_turn_id,
+        journal=app.turn_journal, turn_id=journal_turn_id,
         trigger_ids=inbound.batch_message_ids or ((current,) if current is not None else ()),
     )
     parts: list[str] = []
@@ -96,7 +96,7 @@ def turn_window(
         message = ledger.get_in_scope(scope, target) if target is not None else None
         if message is not None:
             parts.append("[引用的消息]\n" + render_line(message, max_chars=4000))
-    self_files = getattr(app, "self_files", None)
+    self_files = app.self_files
     if self_files is not None:
         promises = self_files.relevant_promises(
             scope.key,

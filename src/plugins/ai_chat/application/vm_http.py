@@ -241,7 +241,7 @@ class VMHTTP:
             await asyncio.gather(pending, return_exceptions=True)
 
     def _capture_generation(self, current) -> int:
-        actions = getattr(self.lifecycle.api, "actions", None)
+        actions = self.lifecycle.api.actions
         if actions is None:
             raise VMDenied("vm_actions_unavailable", 403)
         with self.sessions.transaction() as cursor:
@@ -258,8 +258,8 @@ class VMHTTP:
         if existing is not None:
             return existing
         service = self.runtime.services.file_service
-        sender = getattr(self.runtime, "sender", None)
-        cap = getattr(self.manager, "max_file_bytes", None)
+        sender = self.runtime.sender
+        cap = self.manager.max_file_bytes
         if service is None or sender is None or type(cap) is not int or cap <= 0:
             raise VMDenied("vm_files_unavailable", 503)
         cap = min(cap, service.config.max_file_bytes, 200 * 1024 * 1024)
@@ -317,7 +317,7 @@ class VMHTTP:
             if bool(action_id) == bool(request_id):
                 raise ValueError("请提供 request_id 或 action_id 之一")
             return await self.calls(self.get_action, current, action_id or request_id, by_request=action_id is None)
-        sender = getattr(self.runtime, "sender", None)
+        sender = self.runtime.sender
         if sender is None:
             raise VMDenied("vm_sender_unavailable", 503)
         request_id = self._validate_request_id(arguments.get("request_id") or secrets.token_hex(16))
@@ -354,7 +354,7 @@ class VMHTTP:
                     raise ValueError
                 result = await self.calls(self.get_action, scope.identity, action or request.query_params["request_id"], by_request=action is None)
                 return JSONResponse(result)
-            sender = getattr(self.runtime, "sender", None)
+            sender = self.runtime.sender
             if sender is None:
                 return JSONResponse({"error": "vm_sender_unavailable"}, 503)
             body = bytearray()

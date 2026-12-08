@@ -8,7 +8,7 @@ messages do not reset the run, so two bots answering each other stop quickly.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Protocol
 
 from .turn_context import BOT_DISPLAY_SUFFIX
 
@@ -18,9 +18,14 @@ WINDOW_SECONDS = 600
 _SCAN = 40
 
 
-def display(decoded: Any) -> str:
+class DecodedPeer(Protocol):
+    sender_display: str
+    sender_is_bot: bool
+
+
+def display(decoded: DecodedPeer) -> str:
     name = (decoded.sender_display or "").strip()
-    if not getattr(decoded, "sender_is_bot", False):
+    if not decoded.sender_is_bot:
         return decoded.sender_display
     return f"{name}{BOT_DISPLAY_SUFFIX}" if name else "另一个机器人"
 

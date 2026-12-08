@@ -22,6 +22,10 @@ import stat
 import time
 from pathlib import Path, PurePosixPath
 from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .application.gateway_router import LifecyclePort, LifecycleEvent
 
 from .sandbox import (
     SANDBOX_ID_PATTERN,
@@ -177,6 +181,8 @@ with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
 
 class WorkspaceSandboxManager:
     backend = "container"
+    requires_export_handshake = False
+    health = None
 
     def __init__(
         self,
@@ -214,7 +220,7 @@ class WorkspaceSandboxManager:
         self._last_execs: dict[str, SandboxExecutionActivity] = {}
         self._conversation_locks: dict[str, asyncio.Lock] = {}
         self._conversation_guests: set[str] = set()
-        self.conversation_lifecycle = None
+        self.conversation_lifecycle: LifecyclePort | None = None
         self._operations_hashes = frozenset(self._owner_hash(owner) for owner in operations_owners)
         self.operations_domain = operations_domain
 
@@ -767,11 +773,19 @@ class WorkspaceSandboxManager:
         if code:
             raise SandboxError("容器的运维 SSH 配置失败：" + err.decode(errors="replace")[-200:])
 
-    async def _conversation_event(self, event: str, owner: str, sandbox_id: str, **kwargs):
+    async def _conversation_event(self, event: LifecycleEvent, owner: str, sandbox_id: str, **kwargs):
         if event == "ready":
             await self._configure_operations(owner, sandbox_id)
         if owner.startswith("qqo:conversation:") and self.conversation_lifecycle is not None:
-            return await getattr(self.conversation_lifecycle, event)(owner, sandbox_id, **kwargs)
+            operations = {
+                "starting": self.conversation_lifecycle.starting,
+                "ready": self.conversation_lifecycle.ready,
+                "stopping": self.conversation_lifecycle.stopping,
+                "failed": self.conversation_lifecycle.failed,
+                "stopped": self.conversation_lifecycle.stopped,
+            }
+            return await operations[event](owner, sandbox_id, **kwargs)
+        return True if event == "stopped" else None
 
     async def create(self, owner: str, runtime: str = "python", *, purpose: str = "task") -> dict[str, str]:
         if purpose not in {"task", "shell"}:

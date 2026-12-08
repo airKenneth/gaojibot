@@ -167,6 +167,15 @@ async def dispatch_command(
             ("/task", "查看本人在当前入口的运行任务"),
             ("/cancel [运行任务ID]", "停止本人在当前入口的运行任务"),
         ]
+        service_enabled = {
+            "persona": services.persona is not None,
+            "memory": services.memory is not None,
+            "clear": services.clear is not None,
+            "browser": services.browser is not None,
+            "config": services.config is not None,
+            "status": services.status is not None,
+            "background": services.background is not None,
+        }
         commands += [(syntax, about) for key, syntax, about in (
             ("persona", "/persona", "查看或设置会话人设"),
             ("memory", "/memory", "查看会话记忆"),
@@ -176,7 +185,7 @@ async def dispatch_command(
             ("config", "/config", "查看或修改会话配置"),
             ("status", "/status", "查看会话状态、账单和运行任务"),
             ("background", "/bgmodel", "查看或设置后台模型链与推理强度"),
-        ) if getattr(services, key) is not None]
+        ) if service_enabled[key]]
         if services.conversation_control is not None:
             commands += [("/stop", "停止会话回复"), ("/start", "恢复会话回复"), ("/kill", "取消会话全部后台任务")]
         text = "## 可用命令\n\n" + "\n".join(f"- `{syntax}`：{about}" for syntax, about in commands)
@@ -237,7 +246,10 @@ async def dispatch_command(
             return CommandResult('unavailable', '会话控制尚未配置；取消本人任务请用 `/cancel`。')
         return await _await(services.conversation_control(inbound,request))
     if request.name in {"memory", "clear"}:
-        callback = getattr(services, request.name)
+        callback = {
+            "memory": services.memory,
+            "clear": services.clear,
+        }[request.name]
         if callback is None:
             return CommandResult("unavailable", "该业务命令尚未配置。")
         result = await _await(callback(inbound, request))
