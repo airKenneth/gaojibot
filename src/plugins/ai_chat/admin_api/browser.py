@@ -146,7 +146,7 @@ def create_router(context):
             raise HTTPException(403,'会话或登录授权已失效，未发起清理') from None
         except HTTPException:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001  # report a fixed safe response without implying the clear was dispatched
             raise HTTPException(503,'清理意图未能提交，未发起清理') from None
         # Intent and version are durable before the first guest call. Restart or
         # cancelled HTTP leaves unknown; no worker ever replays this request.
@@ -173,7 +173,7 @@ def create_router(context):
                         json.dumps(outcome,separators=(',',':')),int(time.time())))
         try:
             await asyncio.to_thread(finish)
-        except Exception:
+        except Exception:  # noqa: BLE001  # report uncertain audit settlement and prohibit an unsafe retry
             raise HTTPException(503,'清理结果未能记入审计，可能已执行；请检查状态，不要自动重试') from None
         context.event_broker.publish('browser','audit')
         return mutation_payload(receipt,**outcome)
