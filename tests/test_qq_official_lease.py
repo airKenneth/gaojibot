@@ -71,6 +71,71 @@ class _LeaseFixture(unittest.TestCase):
 
 
 class LeaseTests(_LeaseFixture):
+    def test_invalidation_close_failure_is_reported_after_losing_authority(self):
+        class BrokenConnection:
+            def close(self):
+                raise RuntimeError('TEST_CLOSE_FAILURE')
+
+        lease = self.lease()
+        lease._connection = BrokenConnection()
+        with self.assertLogs('src.plugins.ai_chat.platform_delivery.lease', level='WARNING') as captured:
+            lease._invalidate()
+        self.assertTrue(lease.lost)
+        self.assertIsNone(lease.token)
+        self.assertIn('Official lease invalidation close failed', captured.output[0])
+
+    def test_close_failure_is_reported_and_marks_lease_lost(self):
+        class BrokenConnection:
+            def close(self):
+                raise RuntimeError('TEST_CLOSE_FAILURE')
+
+        lease = self.lease()
+        lease._connection = BrokenConnection()
+        with self.assertLogs('src.plugins.ai_chat.platform_delivery.lease', level='WARNING') as captured:
+            lease.close()
+        self.assertTrue(lease.lost)
+        self.assertIn('Official lease connection close failed', captured.output[0])
+
+    def test_release_failure_is_reported_and_connection_still_closes(self):
+        class BrokenConnection:
+            closed = False
+
+            @contextmanager
+            def transaction(self):
+                yield self
+
+            def execute(self, *_args, **_kwargs):
+                raise RuntimeError('TEST_RELEASE_FAILURE')
+
+            def close(self):
+                self.closed = True
+
+        lease = self.lease()
+        self.assertIsNotNone(lease.acquire())
+        connection = lease._connection
+        broken = BrokenConnection()
+        lease._connection = broken
+        connection.close()
+        with self.assertLogs('src.plugins.ai_chat.platform_delivery.lease', level='WARNING') as captured:
+            lease.close()
+        self.assertTrue(lease.lost)
+        self.assertTrue(broken.closed)
+        self.assertIn('Official lease release failed', captured.output[0])
+
+    def test_acquisition_cleanup_failure_is_reported_without_masking_lease_error(self):
+        class BrokenConnection:
+            def close(self):
+                raise RuntimeError('TEST_ACQUIRE_CLOSE_FAILURE')
+
+        lease = self.lease()
+        with (
+            patch.object(lease, '_connect', return_value=BrokenConnection()),
+            self.assertLogs('src.plugins.ai_chat.platform_delivery.lease', level='WARNING') as captured,
+            self.assertRaises(LeaseUnavailable),
+        ):
+            lease.acquire()
+        self.assertIn('Official lease connection cleanup failed', captured.output[0])
+
     def test_pool_and_lease_set_server_tcp_timeouts(self):
         lease = self.lease()
         self.assertIsNotNone(lease.acquire())

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+import logging
 import re
 import secrets
 import threading
@@ -90,7 +91,7 @@ def assert_epoch(cursor: StoreCursor, token: LeaseToken, *, for_update: bool = F
                         WHERE d.datname=pg_catalog.current_database()))
             """ + ("FOR UPDATE OF a" if for_update else "FOR SHARE OF a"),
             (token.account_key, token.epoch, token.holder_id, token.backend_pid, high, low)).fetchone()
-    except Exception:
+    except Exception:  # noqa: BLE001  # fail closed and expose only the fixed lease-fence error
         raise LeaseLost("Official account fence could not be checked") from None
     if row is None or not _locally_current(token):
         raise LeaseLost("Official account lease is no longer valid")
@@ -169,12 +170,12 @@ class DedicatedAccountLease:
                 with _issued_lock:
                     _issued[holder_id] = token
                 return token
-            except BaseException as exc:
+            except BaseException as exc:  # release any partially acquired connection before mapping the failure
                 if connection is not None:
                     try:
                         connection.close()
-                    except Exception:
-                        pass
+                    except Exception as close_error:  # noqa: BLE001  # report cleanup failure without replacing the acquisition error
+                        logging.getLogger(__name__).warning("Official lease connection cleanup failed error=%s", type(close_error).__name__)
                 if isinstance(exc, (KeyboardInterrupt, SystemExit, LeaseUnavailable)):
                     raise
                 if transient_database_error(exc):
@@ -204,7 +205,7 @@ class DedicatedAccountLease:
                          and row[2] == token.backend_pid and row[3] == token.backend_pid
                          and row[4] and row[5] != "paused" and row[6]
                          and _locally_current(token))
-            except Exception:
+            except Exception:  # noqa: BLE001  # invalidate the lease on any failed database probe
                 valid = False
             if not valid:
                 self._invalidate()
@@ -220,8 +221,8 @@ class DedicatedAccountLease:
         if connection is not None:
             try:
                 connection.close()
-            except Exception:
-                pass
+            except Exception as error:  # noqa: BLE001  # report a failed socket close after invalidating local authority
+                logging.getLogger(__name__).warning("Official lease invalidation close failed error=%s", type(error).__name__)
 
     def close(self) -> None:
         with self._mutex:
@@ -244,10 +245,12 @@ class DedicatedAccountLease:
                             WHERE account_key=%s AND fencing_epoch=%s AND holder_id=%s
                               AND lock_backend_pid=%s""").format(self._table()),
                             (int(self._clock()), token.account_key, token.epoch, token.holder_id, token.backend_pid))
-            except Exception:
+            except Exception as error:  # noqa: BLE001  # report uncertain lease release while preserving close cleanup
                 self._lost = True
+                logging.getLogger(__name__).warning("Official lease release failed error=%s", type(error).__name__)
             finally:
                 try:
                     connection.close()
-                except Exception:
+                except Exception as error:  # noqa: BLE001  # report failed connection close after the lease release attempt
                     self._lost = True
+                    logging.getLogger(__name__).warning("Official lease connection close failed error=%s", type(error).__name__)
