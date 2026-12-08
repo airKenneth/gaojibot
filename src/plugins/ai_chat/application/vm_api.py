@@ -46,6 +46,10 @@ class VMRequestIdentity:
     operation: str = 'read'
 
 
+# Revalidate active VM scopes frequently so revocation is noticed promptly.
+_VM_SCOPE_MONITOR_INTERVAL_SECONDS = 0.25
+
+
 class VMAPIAuthority:
     def __init__(self, credentials, *, actions=None):
         if actions is True:
@@ -124,7 +128,7 @@ class VMAPIAuthority:
                     scope.close(status=error.status,reason=str(error))
                 except Exception:
                     scope.close()
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(_VM_SCOPE_MONITOR_INTERVAL_SECONDS)
 
     async def close(self):
         self.closed = True

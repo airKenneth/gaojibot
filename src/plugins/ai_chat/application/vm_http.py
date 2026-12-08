@@ -23,8 +23,16 @@ from ..delivery_types import OutboxInvariantError
 from .vm_api import VMDenied
 from .vm_requests import REQUEST
 
-READ_TIMEOUT = 60
-EXPORT_SECONDS = 60
+# Host read tools have a fixed upper bound on execution time.
+VM_READ_TIMEOUT_SECONDS = 60
+# Exporting a guest artifact is bounded before it is uploaded for delivery.
+VM_EXPORT_TIMEOUT_SECONDS = 60
+# Request bodies must arrive promptly on VM HTTP routes.
+VM_REQUEST_BODY_TIMEOUT_SECONDS = 15
+# Export completion is checked at this cadence while preserving cancellation.
+VM_EXPORT_POLL_INTERVAL_SECONDS = 0.25
+# Sender waits are bounded; the durable action remains queryable afterward.
+VM_DELIVERY_WAIT_TIMEOUT_SECONDS = 25
 
 ROUTES = {"/vm/history": "history", "/vm/web-search": "web_search", "/vm/web-fetch": "web_fetch"}
 _READ_HANDLERS = {
@@ -90,7 +98,7 @@ class VMReads:
         self.active[endpoint.key] = count + 1
         try:
             body = bytearray()
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(VM_REQUEST_BODY_TIMEOUT_SECONDS):
                 async for chunk in request.stream():
                     if len(body) + len(chunk) > 16384:
                         return JSONResponse({"error": "program_request_too_large"}, 413)
@@ -114,7 +122,7 @@ class VMReads:
             if request.query_params or not Draft202012Validator(schema).is_valid(arguments):
                 return JSONResponse({"error": "invalid_program_arguments"}, 400)
             await scope.current()
-            async with asyncio.timeout(READ_TIMEOUT):
+            async with asyncio.timeout(VM_READ_TIMEOUT_SECONDS):
                 result = await self.execute(request, handler, TurnState(context), arguments)
             await scope.current()
             parsed = json.loads(result)
@@ -222,7 +230,7 @@ class VMHTTP:
         try:
             while not pending.done():
                 await scope.current()
-                await asyncio.wait((pending,), timeout=0.25)
+                await asyncio.wait((pending,), timeout=VM_EXPORT_POLL_INTERVAL_SECONDS)
             content, archive = await pending
             if archive is not False or type(content) is not bytes or not 0 < len(content) <= cap:
                 raise VMDenied("vm_file_export_failed", 502)
@@ -265,13 +273,13 @@ class VMHTTP:
         self.inflight.add(inflight_key)
         try:
             try:
-                async with asyncio.timeout(EXPORT_SECONDS):
+                async with asyncio.timeout(VM_EXPORT_TIMEOUT_SECONDS):
                     content = await self._export_bounded(scope, path, cap)
             except VMDenied:
                 raise
             except PermissionError:
                 raise
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # report a safe API failure for arbitrary guest export errors
                 self.logger.warning("VM file export failed error=%s", type(error).__name__)
                 raise VMDenied("vm_file_export_failed", 502) from None
             if image:
@@ -327,7 +335,7 @@ class VMHTTP:
             self._enqueue_say, current, generation=generation, request_id=request_id, text=arguments["text"],
         )
         try:
-            async with asyncio.timeout(25):
+            async with asyncio.timeout(VM_DELIVERY_WAIT_TIMEOUT_SECONDS):
                 await sender.send_delivery(delivery_id)
         except TimeoutError:
             pass
@@ -350,7 +358,7 @@ class VMHTTP:
             if sender is None:
                 return JSONResponse({"error": "vm_sender_unavailable"}, 503)
             body = bytearray()
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(VM_REQUEST_BODY_TIMEOUT_SECONDS):
                 async for chunk in request.stream():
                     if len(body) + len(chunk) > 16384:
                         return JSONResponse({"error": "vm_request_too_large"}, 413)
@@ -376,7 +384,7 @@ class VMHTTP:
                 self._enqueue_say, scope.identity, generation=scope.generation, request_id=request_id, text=data["text"],
             )
             try:
-                async with asyncio.timeout(25):
+                async with asyncio.timeout(VM_DELIVERY_WAIT_TIMEOUT_SECONDS):
                     await sender.send_delivery(delivery_id)
             except TimeoutError:
                 pass
@@ -392,6 +400,6 @@ class VMHTTP:
             return JSONResponse({"error": "vm_delivery_unavailable"}, 409)
         except TimeoutError:
             return JSONResponse({"error": "vm_request_timeout"}, 408)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report a safe API failure for arbitrary request errors
             self.logger.warning("VM HTTP request failed error=%s", type(error).__name__)
             return JSONResponse({"error": "vm_request_unavailable"}, 503)

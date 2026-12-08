@@ -9,6 +9,10 @@ from .. import sandbox_identity
 from ..background_tools import workspace_owner
 
 
+# Guest identity operations have a bounded command window.
+VM_IDENTITY_COMMAND_TIMEOUT_SECONDS = 30
+
+
 class VMCredentials:
     def __init__(self, store, manager, calls, *, port):
         if type(port) is not int or not 1<=port<65535:
