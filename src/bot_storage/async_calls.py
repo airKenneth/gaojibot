@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from typing import Any, ParamSpec, TypeVar
 
 P = ParamSpec("P")
 T = TypeVar("T")
+
+logger = logging.getLogger(__name__)
 
 
 class DatabaseCalls:
@@ -44,7 +47,8 @@ class DatabaseCalls:
                         await asyncio.shield(work)
                     except asyncio.CancelledError:
                         continue
-                    except Exception:
+                    except Exception as error:  # noqa: BLE001  # report thread-work failure while preserving caller cancellation
+                        logger.warning("Database call failed while draining cancellation error=%s", type(error).__name__)
                         break
                 if not work.cancelled():
                     work.exception()

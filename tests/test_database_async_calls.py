@@ -132,14 +132,16 @@ class DatabaseCallsTests(unittest.IsolatedAsyncioTestCase):
             raise ValueError("late database error")
 
         task = asyncio.create_task(calls(fail))
-        try:
-            self.assertTrue(await asyncio.to_thread(started.wait, 1))
-            task.cancel()
-            await asyncio.sleep(0)
-        finally:
-            release.set()
-        with self.assertRaises(asyncio.CancelledError):
-            await task
+        with self.assertLogs("src.bot_storage.async_calls", level="WARNING") as captured:
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 1))
+                task.cancel()
+                await asyncio.sleep(0)
+            finally:
+                release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertIn("Database call failed while draining cancellation", captured.output[0])
         self.assertEqual(await calls(lambda: "ready"), "ready")
         await calls.close()
 
