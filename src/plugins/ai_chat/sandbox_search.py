@@ -71,7 +71,7 @@ async def search(engine, query, connect):
         return result
     except TimeoutError:
         return error('timeout')
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # report a sanitized search error in the guest tool result
         return error('invalid_arguments' if isinstance(exc, UnicodeError) else 'browser_error')
     finally:
         name = engine if isinstance(engine, str) and engine in ENGINES else 'invalid'
@@ -110,7 +110,7 @@ async def _search(engine, query, connect):
             page = await context.new_page()
             try:
                 response = await page.goto(url, wait_until='domcontentloaded', timeout=SEARCH_NAVIGATION_TIMEOUT_MILLISECONDS)
-            except Exception:
+            except Exception:  # noqa: BLE001  # report a fixed navigation result without exposing browser details
                 return {'status': 'captcha', 'results': []} if captcha_redirect else error('navigation_error')
             if captcha_redirect:
                 return {'status': 'captcha', 'results': []}
