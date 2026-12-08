@@ -22,7 +22,7 @@ def create_router(context: AdminRouteContext):
         try:
             service=diagnostics(context.services.accounts)
             value=service.snapshot() if service is not None else None
-        except Exception:
+        except Exception:  # noqa: BLE001  # report a fixed unavailable response for arbitrary diagnostics failures
             value=None
         if value is None:raise HTTPException(503,'Official diagnostics unavailable')
         return JSONResponse(value,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
@@ -39,7 +39,7 @@ def create_router(context: AdminRouteContext):
             if service is None:raise ValueError()
             value=await service.details(section=request.query_params.get('section','executions'),limit=limit,
                 cursor=request.query_params.get('cursor'))
-        except Exception:
+        except Exception:  # noqa: BLE001  # return a fixed non-disclosing HTTP response for arbitrary diagnostics failures
             raise HTTPException(400,'Official diagnostics unavailable') from None
         return JSONResponse(value,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
     return router

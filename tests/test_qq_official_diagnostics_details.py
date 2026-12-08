@@ -67,6 +67,7 @@ class DetailHTTPTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
  asyncTearDown=identity_support.IdentityHTTPTests.asyncTearDown
  login_http=identity_support.IdentityHTTPTests.login_http
  async def test_cookie_protected_bounded_query_and_safe_errors(self):
+  from unittest.mock import AsyncMock,patch
   path='/bot-admin/api/qq-official/details'
   self.assertEqual((await self.client.get(path)).status_code,401)
   await self.login_http()
@@ -74,6 +75,10 @@ class DetailHTTPTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
    response=await self.client.get(path+query);self.assertEqual(response.status_code,400,response.text);self.assertNotIn('SECRET',response.text)
   response=await self.client.get(path+'?section=bindings&limit=1')
   self.assertEqual(response.status_code,200,response.text);self.assertEqual(response.headers['cache-control'],'no-store')
+  with patch.object(OfficialObservability,'details',new=AsyncMock(side_effect=RuntimeError('TEST_DETAILS_FAILURE'))):
+   response=await self.client.get(path+'?section=bindings&limit=1')
+  self.assertEqual(response.status_code,400,response.text)
+  self.assertNotIn('TEST_DETAILS_FAILURE',response.text)
 
 class DetailReceiptTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
  asyncSetUp=sender_support.SenderMetricsTests.asyncSetUp
