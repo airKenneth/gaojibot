@@ -1704,7 +1704,7 @@ async def _emit_loop_event(
         return
     try:
         await event_sink(event)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # the optional journal sink must not break the active turn
         _logger.warning("Turn journal event sink failed: %s", exc)
 
 
@@ -1729,7 +1729,7 @@ async def _drain_feedback(
         return []
     try:
         notes = await provider()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # report the optional feedback failure and continue the turn
         _logger.warning("Turn feedback provider failed: %s", exc)
         return []
     return [str(note).strip()[:4000] for note in notes if str(note).strip()]
@@ -1833,7 +1833,7 @@ async def _run_tool_compensation(
         return None
     try:
         return await asyncio.shield(compensator(name, arguments, reason))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # return a safe tool result for any compensation failure
         return json.dumps(
             {"ok": False, "error": f"补偿操作失败：{type(exc).__name__}"},
             ensure_ascii=False,
