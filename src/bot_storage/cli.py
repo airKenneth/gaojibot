@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
             _emit_report(report, args.report)
             return 0
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # print the command failure and exit nonzero at the CLI boundary
         print(f"database command failed: {exc}", file=sys.stderr)
         return 1
 
