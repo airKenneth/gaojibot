@@ -9,6 +9,8 @@ const reports = process.env.GAOJI_JOB_REPORTS ?? "/work/.gaoji/jobs";
 const inbox = `${dir}/inbox`;
 const HOLD = Number(process.env.GAOJI_AGENT_HOLD_MS ?? 10 * 60_000);
 const WARNING = 5 * 60_000;
+// Recheck the job inbox until a steering message or stop request appears.
+const INBOX_WAIT_POLL_INTERVAL_MILLISECONDS = 250;
 const WRAP_UP = "还剩 5 分钟就到点了。别再查新的：现在先更新目录笔记，再把已经查到的写成报告，没做完的写明做到哪了。";
 const NO_ANSWER = "前台在等待时间内未收到答复，请自行判断继续，并在报告里写明采用的假设。";
 
@@ -96,7 +98,7 @@ export default function gaojiAgentExtension(pi: ExtensionAPI): void {
         clearTimeout(over);
         resolve();
       };
-      const looking = setInterval(() => (stopping || waiting()) && done(), 250);
+      const looking = setInterval(() => (stopping || waiting()) && done(), INBOX_WAIT_POLL_INTERVAL_MILLISECONDS);
       const over = setTimeout(done, ms);
     });
 

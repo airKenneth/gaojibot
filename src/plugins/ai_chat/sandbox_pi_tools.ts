@@ -6,6 +6,11 @@ interface HostTool {
   parameters: Record<string, unknown>;
 }
 
+// Bound the host tool-list request during extension initialization.
+const HOST_TOOL_LIST_TIMEOUT_MILLISECONDS = 30_000;
+// Allow a host tool execution to finish within the existing fifteen-minute window.
+const HOST_TOOL_EXECUTION_TIMEOUT_MILLISECONDS = 900_000;
+
 type HostToolEvent =
   | { type: "heartbeat" }
   | {
@@ -21,13 +26,13 @@ export default async function hostToolsExtension(pi: ExtensionAPI): Promise<void
   if (!baseUrl || !token) throw new Error("GAOJI_HOST_URL and GAOJI_JOB_TOKEN are required");
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
-  const response = await fetch(`${baseUrl}/job/tools`, { headers, signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(`${baseUrl}/job/tools`, { headers, signal: AbortSignal.timeout(HOST_TOOL_LIST_TIMEOUT_MILLISECONDS) });
   if (!response.ok) throw new Error(`GET /job/tools failed with HTTP ${response.status}`);
   const payload = (await response.json()) as { tools: HostTool[] };
   if (!Array.isArray(payload.tools)) throw new Error("Invalid host tool list");
 
   async function call(name: string, args: unknown, signal?: AbortSignal): Promise<HostToolEvent> {
-    const deadline = AbortSignal.timeout(900_000);
+    const deadline = AbortSignal.timeout(HOST_TOOL_EXECUTION_TIMEOUT_MILLISECONDS);
     const response = await fetch(`${baseUrl}/job/tool`, {
       method: "POST", headers, body: JSON.stringify({ name, arguments: args ?? {} }),
       signal: signal ? AbortSignal.any([signal, deadline]) : deadline,

@@ -15,6 +15,32 @@ const CDP_URL = "http://127.0.0.1:9222";
 const MAX_VIDEO_SECONDS = 600;
 const MAX_VIDEO_BYTES = 32 * 1024 * 1024;
 const VIDEO_SCALE = "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2";
+// Bound ffprobe metadata reads before preparing a local video clip.
+const VIDEO_METADATA_PROBE_TIMEOUT_MILLISECONDS = 30_000;
+// Bound ffmpeg transcoding of the selected video clip.
+const VIDEO_TRANSCODE_TIMEOUT_MILLISECONDS = 180_000;
+// Bound verification that the prepared clip contains video packets.
+const VIDEO_PACKET_CHECK_TIMEOUT_MILLISECONDS = 20_000;
+// Bound listing available host tools during agent extension startup.
+const HOST_TOOL_LIST_TIMEOUT_MILLISECONDS = 30_000;
+// Allow background host-tool calls to finish within their existing fifteen-minute window.
+const HOST_TOOL_EXECUTION_TIMEOUT_MILLISECONDS = 900_000;
+// Bound the first CDP connection attempt before starting the browser service.
+const BROWSER_CDP_INITIAL_CONNECT_TIMEOUT_MILLISECONDS = 2_000;
+// Bound starting the persistent browser service inside the guest.
+const BROWSER_SERVICE_START_TIMEOUT_MILLISECONDS = 30_000;
+// Allow a longer CDP connection attempt after the browser service is started.
+const BROWSER_CDP_RECONNECT_TIMEOUT_MILLISECONDS = 8_000;
+// Bound listing browser targets while selecting the current page.
+const BROWSER_TARGET_LIST_TIMEOUT_MILLISECONDS = 5_000;
+// Bound the isolated search helper process used by browser search.
+const BROWSER_SEARCH_TIMEOUT_MILLISECONDS = 25_000;
+// Browser login checks retain their existing three-minute default/maximum.
+const BROWSER_LOGIN_TIMEOUT_SECONDS = 180;
+// Recheck browser login state at its existing three-second polling cadence.
+const BROWSER_LOGIN_POLL_INTERVAL_SECONDS = 3;
+// Keep caller-selected login polling intervals within the existing ten-second cap.
+const MAX_BROWSER_LOGIN_POLL_INTERVAL_SECONDS = 10;
 
 const writeStdout = process.stdout.write.bind(process.stdout);
 const writeStderr = text => process.stderr.write(text);
@@ -80,7 +106,7 @@ async function watchVideo(work, path, { start, end } = {}) {
   try {
     const { stdout } = await execFileAsync("ffprobe", [
       "-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration", "-of", "csv=p=0", local,
-    ], { timeout: 30_000 });
+    ], { timeout: VIDEO_METADATA_PROBE_TIMEOUT_MILLISECONDS });
     duration = Number(stdout.trim());
   } catch {
     return failed("not_a_video", "Cannot read local video metadata; check the file and ffprobe installation.");
@@ -112,11 +138,11 @@ async function watchVideo(work, path, { start, end } = {}) {
       "-c:a", "aac", "-ac", "1", "-b:a", "32k",
       "-movflags", "+faststart",
       written,
-    ], { timeout: 180_000 });
+    ], { timeout: VIDEO_TRANSCODE_TIMEOUT_MILLISECONDS });
     const { stdout } = await execFileAsync("ffprobe", [
       "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
       "-read_intervals", "%+#1", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", written,
-    ], { timeout: 20_000 });
+    ], { timeout: VIDEO_PACKET_CHECK_TIMEOUT_MILLISECONDS });
     if (!(Number(stdout.trim()) > 0)) throw new Error("no_video_packets");
   } catch {
     await unlink(written).catch(() => {});
@@ -174,7 +200,7 @@ function loadCredentials(input = {}) {
 async function listHostTools(creds) {
   const resp = await fetch(`${creds.baseUrl}/job/tools`, {
     method: "GET",
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(HOST_TOOL_LIST_TIMEOUT_MILLISECONDS),
     headers: { Authorization: `Bearer ${creds.token}` },
   });
   const data = await resp.json();
@@ -189,7 +215,7 @@ async function callHostTool(creds, name, args, signal) {
   try {
     response = await fetch(`${creds.baseUrl}/job/tool`, {
       method: "POST",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(900_000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(HOST_TOOL_EXECUTION_TIMEOUT_MILLISECONDS)]),
       headers: {
         Authorization: `Bearer ${creds.token}`,
         "Content-Type": "application/json",
@@ -270,10 +296,10 @@ async function connectBrowser() {
   }
   await touchBrowserUsed();
   try {
-    return await chromium.connectOverCDP(CDP_URL, { timeout: 2000 });
+    return await chromium.connectOverCDP(CDP_URL, { timeout: BROWSER_CDP_INITIAL_CONNECT_TIMEOUT_MILLISECONDS });
   } catch {
-    await execFileAsync("systemctl", ["start", "gaoji-browser.service"], { timeout: 30_000 });
-    return await chromium.connectOverCDP(CDP_URL, { timeout: 8000 });
+    await execFileAsync("systemctl", ["start", "gaoji-browser.service"], { timeout: BROWSER_SERVICE_START_TIMEOUT_MILLISECONDS });
+    return await chromium.connectOverCDP(CDP_URL, { timeout: BROWSER_CDP_RECONNECT_TIMEOUT_MILLISECONDS });
   }
 }
 
@@ -304,7 +330,7 @@ async function page() {
         await session.detach();
       }
     }));
-    const list = await (await fetch(`${CDP_URL}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
+    const list = await (await fetch(`${CDP_URL}/json/list`, { signal: AbortSignal.timeout(BROWSER_TARGET_LIST_TIMEOUT_MILLISECONDS) })).json();
     const newest = list.find(t => t.type === "page" && ids.includes(t.id));
     return newest ? pages[ids.indexOf(newest.id)] : pages.at(-1);
   } catch {
@@ -316,7 +342,7 @@ async function search(engine, query) {
   const safeEngine = typeof engine === "string" && engine.length <= 32 ? engine : "";
   const safeQuery = typeof query === "string" && query.length <= 512 ? query : null;
   try {
-    const { stdout } = await execFileAsync("gaoji-python", ["-m", "sandbox_search", JSON.stringify([safeEngine, safeQuery])], { timeout: 25_000 });
+    const { stdout } = await execFileAsync("gaoji-python", ["-m", "sandbox_search", JSON.stringify([safeEngine, safeQuery])], { timeout: BROWSER_SEARCH_TIMEOUT_MILLISECONDS });
     return JSON.parse(stdout);
   } catch {
     return { status: "error", error: "helper_error", results: [] };
@@ -342,9 +368,9 @@ async function snapshot(targetPage, { selector, depth } = {}) {
   return `${await targetPage.title()}\n${targetPage.url()}\n${tree}`;
 }
 
-async function wait_for_login(check, { timeout = 180, interval = 3 } = {}) {
-  if (typeof timeout !== "number" || !(timeout > 0 && timeout <= 180)
-      || typeof interval !== "number" || !(interval > 0 && interval <= 10)) {
+async function wait_for_login(check, { timeout = BROWSER_LOGIN_TIMEOUT_SECONDS, interval = BROWSER_LOGIN_POLL_INTERVAL_SECONDS } = {}) {
+  if (typeof timeout !== "number" || !(timeout > 0 && timeout <= BROWSER_LOGIN_TIMEOUT_SECONDS)
+      || typeof interval !== "number" || !(interval > 0 && interval <= MAX_BROWSER_LOGIN_POLL_INTERVAL_SECONDS)) {
     throw new RangeError("timeout must be (0, 180]s and interval must be (0, 10]s");
   }
   const deadline = performance.now() + timeout * 1000;
