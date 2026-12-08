@@ -25,7 +25,7 @@ class VMCredentials:
         try:
             code,out,_ = await self.manager._guest_exec(sandbox_id,'/usr/bin/python3',['-c',self.script],
                 input_bytes=json.dumps(payload).encode(),timeout=VM_IDENTITY_COMMAND_TIMEOUT_SECONDS)
-        except Exception:
+        except Exception:  # noqa: BLE001  # sanitize arbitrary guest-exec failures at the VM identity boundary
             raise PermissionError('vm_identity_unavailable') from None
         try:
             if code or len(out)>4096:
@@ -65,7 +65,7 @@ class VMCredentials:
                     raise PermissionError('vm_identity_unavailable')
                 await self.check(credential.source)
                 return credential.source
-            except (Exception,asyncio.CancelledError):
+            except (Exception,asyncio.CancelledError):  # discard an uninstalled credential, then propagate the original failure
                 await self.calls(self.store.discard,credential.source)
                 raise
 
