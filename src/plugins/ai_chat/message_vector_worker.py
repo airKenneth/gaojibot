@@ -80,7 +80,8 @@ class MessageVectorWorker:
         while True:
             try:await self.schedule_once()
             except LeaseLost:raise
-            except Exception as error:self.runtime.logger.warning('Semantic indexing schedule failed error=%s',type(error).__name__)
+            except Exception as error:  # noqa: BLE001  # report this scheduling failure and continue the supervised poll loop
+                self.runtime.logger.warning('Semantic indexing schedule failed error=%s',type(error).__name__)
             await asyncio.sleep(_MESSAGE_VECTOR_POLL_INTERVAL_SECONDS)
 
     async def run(self):
