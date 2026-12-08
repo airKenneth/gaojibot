@@ -191,7 +191,7 @@ async def dispatch_command(
         try:
             result = await _await(services.browser(inbound,request))
             return result if isinstance(result,CommandResult) else CommandResult('error','命令服务返回无效结果。')
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary browser-service failures with a safe command result
             return CommandResult('unavailable','浏览器状态暂时不可用。')
     if request.name=='status':
         if request.argument:
@@ -204,7 +204,7 @@ async def dispatch_command(
             if result.status=='ok' and services.running_tasks is not None:
                 result = CommandResult('ok',result.text+'\n\n'+_task_command(ParsedCommand('task'),inbound,services).text)
             return result
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary status-service failures with a safe command result
             return CommandResult('unavailable','会话状态暂时不可用。')
     if request.name=='config':
         if services.config is None:
@@ -212,7 +212,7 @@ async def dispatch_command(
         try:
             result = await _await(services.config(inbound,request))
             return result if isinstance(result,CommandResult) else CommandResult('error','命令服务返回无效结果。')
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary config-service failures without claiming a mutation
             return CommandResult('unavailable','会话配置暂时不可用；请重新查询，不能假定已修改。')
     if request.name=='background':
         if services.background is None:
@@ -220,7 +220,7 @@ async def dispatch_command(
         try:
             result = await _await(services.background(inbound,request))
             return result if isinstance(result,CommandResult) else CommandResult('error','命令服务返回无效结果。')
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary background-service failures without claiming a mutation
             return CommandResult('unavailable','后台模型设置暂时不可用；请重新查询，不能假定已修改。')
     if request.name=='persona':
         if services.persona is None:
@@ -228,7 +228,7 @@ async def dispatch_command(
         try:
             result = await _await(services.persona(inbound,request))
             return result if isinstance(result,CommandResult) else CommandResult('error','命令服务返回无效结果。')
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary persona-service failures with a safe command result
             return CommandResult('unavailable','人设配置暂时不可用；请稍后再试。')
     if request.name in {'stop','start','kill'}:
         if request.argument:
@@ -252,7 +252,7 @@ async def dispatch_command(
         try:
             result = await _await(callback(inbound, request))
             return result if isinstance(result, CommandResult) else CommandResult("error", "命令服务返回无效结果。")
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary command-service failures with a safe result
             return CommandResult("unavailable", "命令服务暂时不可用。")
     if request.name in {"task", "cancel"}:
         return _task_command(request, inbound, services)
@@ -300,7 +300,7 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
         return CommandResult("denied", "宿主尚未授权模型配置命令。")
     try:
         policy = await _await(services.host_policy(inbound))
-    except Exception:
+    except Exception:  # noqa: BLE001  # report arbitrary policy-service failures with a safe command result
         return CommandResult("unavailable", "模型配置策略暂时不可用。")
     if not isinstance(policy, CommandPolicy):
         return CommandResult("denied", "模型配置策略无效。")
