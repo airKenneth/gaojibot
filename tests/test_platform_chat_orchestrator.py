@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -80,6 +81,19 @@ class PlatformChatOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.ledger.canonical_id_for_native.assert_not_called()
         self.agent.assert_not_awaited()
         self.assertEqual(self.tasks.list_all(), [])
+
+    async def test_interrupted_journal_failure_is_reported_without_masking_cancellation(self):
+        self.agent.side_effect = asyncio.CancelledError()
+        lifecycle = SimpleNamespace(
+            assert_current=AsyncMock(), begin=AsyncMock(return_value=23),
+            interrupted=AsyncMock(side_effect=RuntimeError('TEST_JOURNAL_FAILURE')),
+        )
+        with self.assertRaises(asyncio.CancelledError):
+            await self.orchestrator.run(
+                self.message, self.platform, '问题', durable_lifecycle=lifecycle,
+            )
+        self.orchestrator.logger.warning.assert_called_once()
+        self.assertIn('Could not record interrupted turn', self.orchestrator.logger.warning.call_args.args[0])
 
     async def test_exception_cleans_registration_and_finishes_journal(self):
         self.agent.side_effect = RuntimeError("TEST_FAILURE")

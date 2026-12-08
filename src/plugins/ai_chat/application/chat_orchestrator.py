@@ -145,7 +145,10 @@ class ChatOrchestrator:
             if durable_lifecycle is not None:
                 try:
                     await durable_lifecycle.interrupted(turn_id=journal_turn_id, reason=reason, trace=trace)
-                except BaseException:
+                except BaseException as error:  # noqa: BLE001  # report failed journal cleanup without masking the original failure
+                    self.logger.warning(
+                        "Could not record interrupted turn: %s", type(error).__name__
+                    )
                     # The original failure/cancellation must escape. A stale
                     # lease cannot be reclaimed merely to write a terminal row.
                     pass
@@ -229,7 +232,7 @@ class ChatOrchestrator:
                         trigger_message_id = await self.db_call(
                             self.ports.record_trigger, inbound, scope
                         )
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001  # preserve best-effort journaling and report its failure
                         self.logger.warning(
                             f"Could not journal the turn trigger: {exc}"
                         )
@@ -266,7 +269,7 @@ class ChatOrchestrator:
                             )
                         ),
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001  # preserve best-effort journaling and report its failure
                     self.logger.warning(f"Could not start the durable AI turn: {exc}")
 
             if isinstance(stream_context, dict):
@@ -280,7 +283,7 @@ class ChatOrchestrator:
         except ChatFailure as exc:
             try:
                 await finish("crashed", exc.reply, exc.code)
-            except BaseException:
+            except BaseException:  # preserve the original finish failure for the caller
                 await interrupted("result_commit_unavailable")
                 raise
             return ChatTurnResult(reply=exc.reply, turn_id=journal_turn_id,
@@ -292,13 +295,13 @@ class ChatOrchestrator:
             self.logger.info(f"AI task {task.task_id} cancelled for {conversation_id}.")
             await finish("aborted")
             return None
-        except Exception:
+        except Exception:  # finalize the turn then propagate its original failure
             if durable_lifecycle is not None:
                 await interrupted("turn_execution_interrupted")
             else:
                 await finish("crashed")
             raise
-        except BaseException:
+        except BaseException:  # propagate the fencing signal after best-effort interruption
             # Shared tool/model fencing intentionally uses a BaseException so
             # ordinary retry handlers cannot swallow lease loss.
             await interrupted("turn_owner_lost")
@@ -330,7 +333,7 @@ class ChatOrchestrator:
                     output_tokens=trace.output_tokens if trace is not None else 0,
                     total_tokens=trace.total_tokens if trace is not None else 0,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # preserve the best-effort terminal write and report failure
                 self.logger.warning(f"Could not finish durable turn {turn_id}: {exc}")
         if (
             self.usage_store is not None
@@ -349,5 +352,5 @@ class ChatOrchestrator:
                     cached_tokens=trace.cached_tokens,
                     turn_id=turn_id,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # preserve the best-effort usage write and report failure
                 self.logger.warning(f"Could not record model usage: {exc}")
