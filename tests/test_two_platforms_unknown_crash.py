@@ -1,5 +1,6 @@
 """Both platform sends accepted by local fakes stay unknown after SIGKILL."""
 import asyncio
+from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
@@ -85,7 +86,7 @@ class UnknownCrashTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.gather(
                         qq.emit('C2C_MESSAGE_CREATE', {'id': 'TEST_UNKNOWN_SOURCE', 'content': 'TEST_QQ',
                             'author': {'user_openid': both.NATIVE},
-                            'timestamp': both.datetime.now(both.timezone.utc).isoformat()}),
+                            'timestamp': datetime.now(UTC).isoformat()}),
                         discord.emit('MESSAGE_CREATE', both.message(id='TEST_UNKNOWN_SOURCE', guild_id=None,
                             channel_id=both.NATIVE, author={**both.USER, 'id': both.NATIVE}, content='TEST_DISCORD')))
                     await asyncio.wait_for(asyncio.gather(qq.accepted.wait(), discord.accepted.wait()), 20)
