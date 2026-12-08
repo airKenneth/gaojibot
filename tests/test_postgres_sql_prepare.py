@@ -15,7 +15,7 @@ from tests.postgres_sql_catalog import collect_postgres_sql
 from tests.postgres_sql_dynamic import DYNAMIC_SQL_SHAPES, DYNAMIC_SQL_TESTS
 
 PREPARE_PARAMETER_TYPES: dict[str, tuple[str, ...]] = {
-    "src/plugins/ai_chat/storage/jobs.py:414": ("bigint", "bigint", "bigint", "bigint"),
+    "src/plugins/ai_chat/storage/jobs.py:415": ("bigint", "bigint", "bigint", "bigint"),
 }
 
 
@@ -124,7 +124,7 @@ class PostgresSQLPrepareTests(unittest.TestCase):
         self.assertEqual(len(self.catalog.dynamic), 42)
         self.assertEqual(len(self.catalog.controls), 27)
         self.assertEqual(self.catalog.unknown, ())
-        self.assertEqual(set(PREPARE_PARAMETER_TYPES), {"src/plugins/ai_chat/storage/jobs.py:414"})
+        self.assertEqual(set(PREPARE_PARAMETER_TYPES), {"src/plugins/ai_chat/storage/jobs.py:415"})
         self.assertLess(len(self.catalog.statements), sum(map(len, self.catalog.statements.values())))
 
     def test_dynamic_query_shapes_have_integration_coverage(self):
