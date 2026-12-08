@@ -473,6 +473,22 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreaterEqual(elapsed, minimum * 0.9)
         self.assertNotIn("TEST_SECRET_DSN", repr(self.logger.mock_calls) + json.dumps(runtime.status()))
 
+    async def test_failed_pause_persistence_is_reported_without_changing_safe_state(self):
+        protocol = ControlledProtocol()
+        runtime = self.runtime(protocol=protocol)
+        permanent = DatabaseError("TEST_QUERY_ERROR")
+        permanent.__cause__ = psycopg.errors.UndefinedColumn("TEST_SECRET_COLUMN")
+        with (
+            patch.object(OfficialInboxStore, "apply_configuration", side_effect=permanent),
+            patch.object(OfficialInboxStore, "pause", side_effect=RuntimeError("TEST_PAUSE_FAILURE")),
+        ):
+            await runtime.start()
+            await self.quiescent_pause(runtime)
+            await asyncio.sleep(0.05)
+        self.logger.warning.assert_any_call('Could not persist paused ingress state: %s', 'RuntimeError')
+        self.assertEqual(runtime.reason, "ingress_unavailable")
+        self.assertEqual(protocol.gateways, [])
+
     async def test_transient_storage_error_does_not_persist_terminal_pause(self):
         protocol = ControlledProtocol()
         runtime = self.runtime(protocol=protocol)
@@ -703,6 +719,9 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
         lock = await asyncio.to_thread(self.query, "SELECT pg_try_advisory_xact_lock(%s) AS acquired",
                                        (advisory_key_for(runtime.loaded.account),))
         self.assertTrue(lock[0]["acquired"])
+        self.logger.warning.assert_any_call(
+            "Official gateway close failed error=%s; draining account runtime.", "RuntimeError"
+        )
         self.assertNotIn("TEST_SECRET_GATEWAY_CLOSE_ERROR", repr(self.logger.mock_calls) + json.dumps(runtime.status()))
 
     async def test_resume_waits_for_prior_lease_close_without_losing_wakeup(self):
@@ -797,7 +816,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
 
 
-    async def check_interrupted_initialization(self, *, cancel):
+    async def check_interrupted_initialization(self, *, cancel, fail_initialization=False):
         entered, release = threading.Event(), threading.Event()
         owned = []
         original_ledger = MessageLedger
@@ -818,6 +837,9 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             entered.set()
             if not release.wait(5):
                 raise RuntimeError("test initialization release was not signaled")
+            if fail_initialization:
+                result.close()
+                raise RuntimeError("TEST_INITIALIZATION_FAILURE")
             return result
 
         self.addCleanup(release.set)
@@ -855,6 +877,12 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancel_start_drains_initialization_and_closes_constructed_stores(self):
         await self.check_interrupted_initialization(cancel=True)
+
+    async def test_cancelled_start_reports_initialization_failure_while_draining(self):
+        await self.check_interrupted_initialization(cancel=True, fail_initialization=True)
+        self.logger.warning.assert_any_call(
+            'Initialization failed while draining cancelled start: %s', 'RuntimeError'
+        )
 
     async def test_stop_during_start_prevents_gateway_and_closes_constructed_stores(self):
         await self.check_interrupted_initialization(cancel=False)

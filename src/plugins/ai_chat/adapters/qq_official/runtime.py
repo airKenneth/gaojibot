@@ -173,7 +173,8 @@ class OfficialRuntime:
                         await asyncio.shield(initialization)
                     except asyncio.CancelledError:
                         continue
-                    except Exception:
+                    except Exception as error:  # noqa: BLE001  # report initialization failure while preserving caller cancellation
+                        self.logger.warning('Initialization failed while draining cancelled start: %s', type(error).__name__)
                         break
                 if not initialization.cancelled():
                     initialization.exception()
@@ -209,7 +210,7 @@ class OfficialRuntime:
             self.outbox = OfficialSendStore(self.deliveries, admission=self.store.admitted,
                 mention_authority=endpoint_mention_authority,
                 max_wait_seconds=self.loaded.delivery.max_wait_seconds)
-        except Exception:
+        except Exception:  # noqa: BLE001  # roll back partial initialization and expose a fixed startup error
             await self._close_stores()
             self.state, self.reason = "failed", "configuration_or_storage_unavailable"
             raise RuntimeError("Official ingress could not initialize") from None
@@ -277,7 +278,7 @@ class OfficialRuntime:
                 except LeaseUnavailable:
                     # Never clear a disabled/paused account or bypass admission.
                     self.state, self.reason = "paused", "lease_or_account_unavailable"
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # classify arbitrary failures at the long-lived account supervisor boundary
                     if transient_database_error(error):
                         retry = True
                         self.state, self.reason = "waiting", "database_unavailable"
@@ -288,8 +289,8 @@ class OfficialRuntime:
                         if token is not None:
                             try:
                                 await self._calls(self.store.pause, token, "ingress_unavailable")
-                            except Exception:
-                                pass
+                            except Exception as error:  # noqa: BLE001  # report failed pause persistence without replacing ingress failure
+                                self.logger.warning('Could not persist paused ingress state: %s', type(error).__name__)
                 finally:
                     self._token = None
                     self._gateway = None
@@ -449,7 +450,7 @@ class OfficialRuntime:
                                         await self.turn_consumer(current)
                                 except asyncio.CancelledError:
                                     raise
-                                except Exception as error:
+                                except Exception as error:  # noqa: BLE001  # report this turn failure and continue the account actor
                                     frames = [(frame.name, frame.lineno) for frame in traceback.extract_tb(error.__traceback__)[-4:]]
                                     self.logger.warning(f'QQ turn error={type(error).__name__} frames={frames}')
                             if active_state.pending:
@@ -472,7 +473,7 @@ class OfficialRuntime:
                         await self.turn_consumer(source)
                 except asyncio.CancelledError:
                     raise
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # report this control-turn failure and preserve account service
                     frames = [(frame.name, frame.lineno) for frame in traceback.extract_tb(error.__traceback__)[-4:]]
                     self.logger.warning(f'QQ turn error={type(error).__name__} frames={frames}')
             task = asyncio.create_task(run())  # noqa: TID251  # active_turns owns this turn; _run cancels and gathers all active turns
@@ -753,7 +754,7 @@ class OfficialRuntime:
             return await result if inspect.isawaitable(result) else result
         except (LeaseLost, DatabaseError):
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report the optional feature failure and leave other services running
             frames = [(f.name,f.lineno) for f in traceback.extract_tb(error.__traceback__)[-4:]]
             self.logger.warning(f'QQ feature disabled feature={name} error={type(error).__name__} frames={frames}')
             return None
@@ -779,7 +780,7 @@ class OfficialRuntime:
                     outcome = "unknown"
         except (asyncio.CancelledError, LeaseLost):
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report safe send diagnostics and mark one-time binding outcome unknown
             frames = [(f.name,f.lineno) for f in traceback.extract_tb(error.__traceback__)[-4:]]
             self.logger.warning(f'QQ binding send error={type(error).__name__} frames={frames}')
             outcome = "unknown"
@@ -810,10 +811,13 @@ class OfficialRuntime:
         if self._gateway is not None:
             try:
                 await self._gateway.stop()
-            except Exception:
+            except Exception as error:  # noqa: BLE001  # report close failure while continuing account cleanup
                 # Closing a broken socket must not bypass worker cancellation,
                 # database-thread draining, lease release or store cleanup.
-                self.logger.warning("Official gateway close failed; draining account runtime.")
+                self.logger.warning(
+                    "Official gateway close failed error=%s; draining account runtime.",
+                    type(error).__name__,
+                )
         await self._supervisor.stop_all()
         await self._lease_calls.close()
         await self._calls.close()
