@@ -14,6 +14,7 @@ import httpx
 
 from src.plugins.ai_chat.llm_gateway import (
     AnthropicMessagesProvider,
+    CompletionResult,
     LLMConfigError,
     LLMConnectionError,
     LLMGateway,
@@ -484,10 +485,10 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.seen = []
 
-            async def create_completion(self, selected, **kwargs):
+            async def create_completion_with_profile(self, selected, **kwargs):
                 await asyncio.sleep(0)
                 self.seen.append((selected.name, kwargs["model"]))
-                return SimpleNamespace(
+                response = SimpleNamespace(
                     choices=[
                         SimpleNamespace(
                             message=SimpleNamespace(content=selected.name)
@@ -495,6 +496,7 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
                     ],
                     usage=None,
                 )
+                return CompletionResult(response=response, profile=selected)
 
         gateway = ConcurrentGateway()
         agent = importlib.import_module("src.plugins.ai_chat.agent_loop")

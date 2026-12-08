@@ -384,15 +384,10 @@ async def _create_completion(_trace: AgentTrace | None = None, **kwargs: Any) ->
         sink(kwargs)
     profile = _active_profile.get() or _resolve_profile()
     _catalog, gateway = _runtime()
-    resilient = getattr(gateway, "create_completion_with_profile", None)
-    if callable(resilient):
-        options = {"route_sink": _trace.model_routing.append} if _trace is not None else {}
-        result = await resilient(profile, **kwargs, **options)
-        _last_completion_profile.set(result.profile)
-        return result.response
-    response = await gateway.create_completion(profile, **kwargs)
-    _last_completion_profile.set(profile)
-    return response
+    options = {"route_sink": _trace.model_routing.append} if _trace is not None else {}
+    result = await gateway.create_completion_with_profile(profile, **kwargs, **options)
+    _last_completion_profile.set(result.profile)
+    return result.response
 
 
 async def _invoke_completion(
