@@ -169,15 +169,20 @@ class PromiseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(listed["promises"]), 1)
         self.assertFalse(listed["promises"][0]["done"])
 
-        done = json.loads(await promise(turn, {"action": "done", "id": pid}))
+        sb._guest_exec_raw = AsyncMock(side_effect=RuntimeError("TEST timer removal failed"))
+        with self.assertLogs("src.plugins.ai_chat.tools.promises", level="WARNING") as removal_log:
+            done = json.loads(await promise(turn, {"action": "done", "id": pid}))
         self.assertTrue(done["done"])
+        self.assertIn("Promise timer removal failed", removal_log.output[0])
         _, _, extra_after = turn_window(app, inbound, SimpleNamespace(max_input_tokens=128_000))
         self.assertNotIn("看部署日志", extra_after)
 
         # Graceful degradation when sandbox is disabled/broken
         sb._guest_exec_raw = AsyncMock(side_effect=RuntimeError("no sandbox"))
-        degraded = json.loads(await promise(turn, {"action": "create", "what": "查问题", "when": "1h"}))
+        with self.assertLogs("src.plugins.ai_chat.tools.promises", level="WARNING") as install_log:
+            degraded = json.loads(await promise(turn, {"action": "create", "what": "查问题", "when": "1h"}))
         self.assertTrue(degraded["ok"])
+        self.assertIn("Promise timer installation failed", install_log.output[0])
         self.assertFalse(degraded["timer_installed"])
 
 

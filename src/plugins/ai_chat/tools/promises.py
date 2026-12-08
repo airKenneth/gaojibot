@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timedelta, UTC
 import json
+import logging
 import re
 import secrets
 import shlex
@@ -16,6 +17,9 @@ from ..handler_constants import SHANGHAI_TZ
 from ..self_files import PromiseItem
 from .registry import FunctionTool
 from .state import ToolContext, TurnState, structured_tool_source
+
+
+logger = logging.getLogger(__name__)
 
 PROMISE_TOOL: ToolDefinition = {
     "type": "function",
@@ -145,7 +149,8 @@ async def _install_container_timer(sandbox_manager, owner: str, unit_name: str, 
             timeout=60,
         )
         return code == 0
-    except Exception:
+    except Exception as error:  # noqa: BLE001  # report unavailable timer installation while exposing timer_installed=false
+        logger.warning('Promise timer installation failed error=%s', type(error).__name__)
         return False
 
 
@@ -159,8 +164,8 @@ async def _remove_container_timer(sandbox_manager, owner: str, unit_name: str) -
             return
         cmd = f"rm -f /work/.gaoji/systemd/{unit_name}.timer /work/.gaoji/systemd/{unit_name}.service && gaoji units apply"
         await sandbox_manager._guest_exec_raw(str(sb["id"]), "/bin/sh", ["-c", cmd], timeout=30)
-    except Exception:
-        pass
+    except Exception as error:  # noqa: BLE001  # report failed timer cleanup without masking promise-state handling
+        logger.warning('Promise timer removal failed error=%s', type(error).__name__)
 
 
 async def promise(turn: TurnState, arguments: dict[str, object]) -> str:
