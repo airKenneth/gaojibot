@@ -10,8 +10,8 @@ class BudgetNoticeMigrationTests(unittest.TestCase):
         self.addCleanup(migration.drop, schema)
         migration.migrate(schema, '0096_daily_budgets')
         with migration.connect(schema) as connection:
-            connection.execute("INSERT INTO platform_accounts(account_key,enabled,gateway_state,created_at,updated_at) VALUES ('TEST_ACCOUNT',TRUE,'idle',1,1)")
-            connection.execute("""INSERT INTO platform_endpoints(endpoint_key,account_key,kind,native_conversation_id,
+            connection.execute("INSERT INTO qq_official_accounts(account_key,enabled,gateway_state,created_at,updated_at) VALUES ('TEST_ACCOUNT',TRUE,'idle',1,1)")
+            connection.execute("""INSERT INTO qq_official_endpoints(endpoint_key,account_key,kind,native_conversation_id,
                 canonical_scope_key,binding_state,membership_state,created_at,updated_at)
                 VALUES ('TEST_EP','TEST_ACCOUNT','group','TEST_GROUP','TEST_SCOPE','active','present',1,1)""")
             connection.execute("""INSERT INTO conversation_budget_days(scope_key,day_start,endpoint_key,account_epoch,

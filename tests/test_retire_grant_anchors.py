@@ -47,6 +47,7 @@ class RetireGrantTests(unittest.TestCase):
         migration.migrate(schema, '0135_retire_grant_anchors')
         with migration.connect(schema) as db:
             self.assertEqual(db.execute('SELECT * FROM delivery_plans').fetchone(), before)
+        migration.migrate(schema, 'head')
         database = PostgresDatabase(migration.checked_test_dsn(), schema=schema)
         self.addCleanup(database.close)
         configured = OwnerAuthority(account=group.account, owner_c2c_ids=('TEST_OWNER',))
