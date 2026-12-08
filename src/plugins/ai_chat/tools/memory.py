@@ -20,7 +20,7 @@ def looks_like_secret(content: str) -> bool:
 
 
 def enabled(context: ToolContext) -> bool:
-    return "memory" in context.capabilities and getattr(context.app, "conversations", None) is not None
+    return "memory" in context.capabilities and context.app.conversations is not None
 
 
 def _result(payload: dict[str, object]) -> str:

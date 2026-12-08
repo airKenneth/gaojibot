@@ -14,11 +14,16 @@ def definition(name, description, properties, required=()):
 
 
 def service(context):
-    return getattr(getattr(context.platform, 'application_services', None), 'agent_service', None)
+    platform = context.platform
+    if platform is None or platform.application_services is None:
+        return None
+    return platform.application_services.agent_service
 
 
 def enabled(context):
-    return context.inbound is not None and service(context) is not None and hasattr(context.platform, 'execution')
+    platform = context.platform
+    return (context.inbound is not None and platform is not None
+            and platform.execution is not None and service(context) is not None)
 
 
 async def task_context(turn):

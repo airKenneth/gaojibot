@@ -42,8 +42,8 @@ def platform_enabled(handler: ToolHandler, context: ToolContext) -> bool:
     """
     from .state import structured_tool_source
     inbound, platform = structured_tool_source(context), context.platform
-    neutral = getattr(handler, "platform_neutral", False) is True
-    required = getattr(handler, "required_features", frozenset())
+    neutral = handler.platform_neutral is True
+    required = handler.required_features
     if inbound is None and platform is None:
         return neutral and required == frozenset()
     if inbound is None or platform is None or platform.account != inbound.endpoint.account:
@@ -52,7 +52,18 @@ def platform_enabled(handler: ToolHandler, context: ToolContext) -> bool:
         return False
     if not isinstance(required, frozenset) or not required <= _FEATURE_NAMES:
         return False
-    return all(getattr(platform.features, feature, False) is True for feature in required)
+    feature_values = {
+        "group_files": platform.features.group_files,
+        "reactions": platform.features.reactions,
+        "forward_messages": platform.features.forward_messages,
+        "member_list": platform.features.member_list,
+        "native_ocr": platform.features.native_ocr,
+        "inline_voice_text": platform.features.inline_voice_text,
+        "markdown": platform.features.markdown,
+        "native_files": platform.features.native_files,
+        "proactive_group": platform.features.proactive_group,
+    }
+    return all(feature_values[feature] is True for feature in required)
 
 
 @dataclass(frozen=True)
@@ -101,7 +112,7 @@ class ToolRegistry:
             name = handler.definition["function"]["name"]
             if not name or name in self._handlers:
                 raise ValueError(f"Duplicate or empty tool registration: {name!r}")
-            if not callable(getattr(handler, "run", None)):
+            if not callable(handler.run):
                 raise TypeError(f"Tool has no handler: {name}")
             policy_for_tool(name)
             self._handlers[name] = handler

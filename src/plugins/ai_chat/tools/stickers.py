@@ -24,7 +24,7 @@ def search_enabled(context: ToolContext) -> bool:
 async def recent_sends(turn: TurnState) -> dict[int, int]:
     """media_id -> last time this conversation was sent it; empty when unknown."""
     library, scope = turn.context.app.media_library, turn.context.scope
-    if library is None or scope is None or not hasattr(library, "recent_sticker_sends"):
+    if library is None or scope is None:
         return {}
     try:
         return await asyncio.to_thread(
@@ -38,7 +38,7 @@ async def recent_sends(turn: TurnState) -> dict[int, int]:
 def fresh_first(records, recent: dict[int, int]):
     """Keep relevance order, but stickers sent here lately go last, oldest send first."""
     def key(item):
-        media_id = getattr(item, "media_id", None)
+        media_id = item.media_id
         return (media_id in recent, recent.get(media_id, 0))
     return sorted(records, key=key)
 

@@ -51,7 +51,8 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
         return message
 
     def turn(self):
-        app = SimpleNamespace(message_ledger=self.ledger, conversations=self.store, db_call=self.calls)
+        app = SimpleNamespace(message_ledger=self.ledger, conversations=self.store, db_call=self.calls,
+                              settings=SimpleNamespace(semantic_enabled=False), turn_journal=None, self_files=None)
         context = ToolContext(SimpleNamespace(context=app), capabilities=frozenset({"context", "memory"}))
         return TurnState(context)
 
@@ -151,9 +152,11 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             for name, text in legacy.items():
                 (directory / name).write_text(text, encoding="utf-8")
             files.write_promises(endpoint.scope.key, [PromiseItem("test_promise", DAY, "TEST_DATE", "TEST_MEMBER", "TEST_FOLLOW_UP")])
-            app = SimpleNamespace(message_ledger=self.ledger, conversations=self.store, self_files=files)
+            app = SimpleNamespace(message_ledger=self.ledger, conversations=self.store, self_files=files,
+                                   turn_journal=None)
             with patch.object(files, "_safe_read", wraps=files._safe_read) as read:
-                tail, rendered_memory, extra = turn_window(app, inbound, SimpleNamespace())
+                tail, rendered_memory, extra = turn_window(
+                    app, inbound, SimpleNamespace(max_input_tokens=None))
             self.assertEqual([call.args[0].name for call in read.call_args_list], ["promises.md"])
             messages = _build_messages("你记了我啥", group_context=tail, memory_context=rendered_memory,
                                        tool_context=extra, system_prompt=system_prompt())

@@ -34,7 +34,8 @@ def neutral_registry_for(context: ToolContext) -> ToolRegistry:
     """Catalog for an actual structured inbound, with fail-closed gates."""
     if structured_tool_source(context) is None or context.platform is None:
         raise ValueError("neutral tool registry requires inbound and platform")
-    session = getattr(context.platform, 'media_session', None)
+    platform = context.platform
+    session = platform.media_session if platform is not None else None
     registry = _base_registry()
     return session.register_tools(registry, context) if session is not None else registry
 

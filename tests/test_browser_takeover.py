@@ -42,8 +42,11 @@ class TakeoverToolTests(unittest.IsolatedAsyncioTestCase):
             sender_display='', platform_role='', body=MessageBody(()), mentions_bot=False,
             reply_to_native_message_id=None, occurred_at=100, reply_credential=None)
         platform = SimpleNamespace(account=endpoint.account, features=PlatformFeatures(), progress=progress,
-                                   progress_enabled=True, execution=SimpleNamespace(handle=SimpleNamespace(canonical_message_id=7)))
+                                   progress_enabled=True, execution=SimpleNamespace(handle=SimpleNamespace(canonical_message_id=7)),
+                                   media_session=None, recall_own_message=None,
+                                   application_services=None)
         app = SimpleNamespace(browser_takeovers=self.links, db_call=AsyncMock(side_effect=lambda fn,*args: fn(*args)),
+                              model_catalog=None,
                               settings=SimpleNamespace(admin_origin=ORIGIN, sandbox_operations_owners=set(),
                                                        voice_app_id='', voice_access_key=''))
         if kind == 'group':

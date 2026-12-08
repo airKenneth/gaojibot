@@ -52,12 +52,11 @@ GENERATE_IMAGE_TOOL = {
 
 
 def _app_of(context):
-    services = getattr(context, "services", None)
-    return getattr(services, "context", services)
+    return context.app
 
 
 def _profile(context, provider: str):
-    catalog = getattr(_app_of(context), "model_catalog", None)
+    catalog = _app_of(context).model_catalog
     if catalog is None:
         return None
     return next((profile for profile in catalog.profiles if profile.provider == provider
@@ -208,8 +207,8 @@ async def execute(turn, arguments):
 
     app = _app_of(turn.context)
     source = structured_tool_source(turn.context)
-    usage_store = getattr(app, "usage_store", None)
-    db_call = getattr(app, "db_call", None)
+    usage_store = app.usage_store
+    db_call = app.db_call
     if usage_store is not None and source is not None and callable(db_call):
         await db_call(usage_store.record, scope_key=source.scope.key, source="image_gen", provider=profile.provider,
                       model=used_model, input_tokens=in_tokens, output_tokens=out_tokens)

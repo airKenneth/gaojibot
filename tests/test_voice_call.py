@@ -124,6 +124,7 @@ class CallTests(unittest.IsolatedAsyncioTestCase):
         self.app = SimpleNamespace(settings=SETTINGS, voice_calls=TakeoverLinks(), db_call=db_call,
             model_preferences=Mock(get_scope_persona=Mock(return_value='TEST_CUSTOM_PERSONA')),
             conversations=Mock(tail_after=Mock(return_value=0)), message_ledger=Mock(history=Mock(return_value=[])),
+            turn_journal=None, self_files=None,
             model_catalog=ModelCatalog({profile.name: profile}, default_profile=profile.name),
             llm_gateway=LLMGateway({'openai-chat': self.provider}))
         self.addAsyncCleanup(self.app.llm_gateway.close)

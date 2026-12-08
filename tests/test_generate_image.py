@@ -16,7 +16,7 @@ from src.plugins.ai_chat.adapters.qq_official.progress import ProgressEmitter
 from src.plugins.ai_chat.application.owned_sandbox import OwnedSandboxExecutor
 from src.plugins.ai_chat.model_catalog import ModelCatalog
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
-from src.plugins.ai_chat.platform_types import InboundMessage
+from src.plugins.ai_chat.platform_types import InboundMessage, PlatformFeatures
 from src.plugins.ai_chat.tool_images import ToolImage
 from src.plugins.ai_chat.tools import image_gen
 from src.plugins.ai_chat.tools.image_gen import HANDLERS as IMAGE_GEN_HANDLERS
@@ -117,7 +117,7 @@ class GenerateImageTests(unittest.IsolatedAsyncioTestCase):
         )
         progress = ProgressEmitter(token=None, outbox=None, current=None, database_calls=None)
         progress.say = AsyncMock(return_value={"ok": False})
-        platform = SimpleNamespace(account=binding.endpoint.account, features=SimpleNamespace(),
+        platform = SimpleNamespace(account=binding.endpoint.account, features=PlatformFeatures(),
                                    progress=progress, progress_enabled=True)
         ctx = ToolContext(
             SimpleNamespace(context=app),
@@ -218,7 +218,8 @@ class GenerateImageTests(unittest.IsolatedAsyncioTestCase):
                     raise httpx.ConnectError("TEST_KEY TEST_PRIVATE_PROMPT https://TEST_HOST/?sig=TEST_SIG")
                 return httpx.Response(503 if len(paths) == 1 else 429, json={"error": error})
             client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-            turn = SimpleNamespace(context=SimpleNamespace(platform=None))
+            turn = SimpleNamespace(context=ToolContext(
+                services=SimpleNamespace(context=SimpleNamespace()), platform=None))
             routes = [(SimpleNamespace(provider=provider, base_url="https://TEST_HOST", api_key="TEST_KEY"), "TEST_MODEL")
                       for provider in ("agy", "cliproxy")]
             with self.subTest(errors=errors), patch.object(image_gen, "REQUEST_SECONDS", .1), patch.object(image_gen, "enabled", return_value=True), \

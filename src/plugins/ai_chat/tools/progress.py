@@ -8,8 +8,9 @@ from .state import structured_tool_source
 
 def enabled(context):
     source = structured_tool_source(context)
-    return (source is not None and getattr(context.platform, "progress", None) is not None
-            and context.platform.progress_enabled is True)
+    platform = context.platform
+    return (source is not None and platform is not None and platform.progress is not None
+            and platform.progress_enabled is True)
 
 
 async def execute(turn, arguments):

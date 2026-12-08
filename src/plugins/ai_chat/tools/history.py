@@ -47,7 +47,8 @@ def _boundary(ledger, scope, value: str, *, end: bool) -> int | None:
 async def history(turn: TurnState, arguments: dict[str, object]) -> str:
     app = turn.context.app
     source = structured_tool_source(turn.context)
-    endpoint = getattr(turn.context.platform, "endpoint", None)
+    platform = turn.context.platform
+    endpoint = platform.endpoint if platform is not None else None
     if source is None and endpoint is not None:
         source = SimpleNamespace(endpoint=endpoint, scope=endpoint.scope, actor=None)
     if source is None:
@@ -79,7 +80,7 @@ async def history(turn: TurnState, arguments: dict[str, object]) -> str:
     if query:
         terms = tuple(dict.fromkeys(term[:50] for term in query.split()))[:8]
         filters = dict(terms=terms, who=who, after_id=after_id, before_id=end, limit=limit)
-        if getattr(getattr(app,'settings',None),'semantic_enabled',False):
+        if app.settings.semantic_enabled:
             try:
                 found = await search_messages(app, source, query, **filters)
             except (RuntimeError, ValueError, PermissionError, TimeoutError) as exc:

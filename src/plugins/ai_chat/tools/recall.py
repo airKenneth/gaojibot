@@ -32,10 +32,12 @@ RECALL_MESSAGE_TOOL = {
 
 def enabled(context) -> bool:
     source = structured_tool_source(context)
+    platform = context.platform
     return (
         source is not None
         and source.endpoint.account.platform == "qq-official"
-        and callable(getattr(context.platform, "recall_own_message", None))
+        and platform is not None
+        and callable(platform.recall_own_message)
     )
 
 

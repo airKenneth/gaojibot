@@ -181,7 +181,7 @@ async def execute(turn, arguments, *, name):
             call_args["filename"] = arguments.get("name") or arguments.get("filename")
     if call_name in _DIRECT_NAMES:
         result = await executor.execute(
-            call_name, call_args, model_profile=getattr(turn, "model_profile", None),
+            call_name, call_args, model_profile=turn.model_profile,
         )
     else:
         result = await executor.execute(call_name, call_args)

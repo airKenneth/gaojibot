@@ -94,7 +94,13 @@ async def call(function, *args, **kwargs):
 
 
 class SandboxManager:
+    backend = 'oci'
     max_file_bytes = 10 * 1024 * 1024
+    requires_export_handshake = False
+    health = None
+
+    def __init__(self):
+        self._conversation_locks = {}
 
     async def export_artifact(self, owner, sandbox_id, path, *, file_only, max_bytes):
         raise AssertionError('schema test must not execute a sandbox')
@@ -145,10 +151,12 @@ class Split10ToolCatalogTests(unittest.IsolatedAsyncioTestCase):
             db_call=call, logger=logging.getLogger(__name__), conversations=None,
             message_ledger=SimpleNamespace(get_in_scope=lambda *_: None), media_library=object(),
             sandbox_manager=SandboxManager(), state_dir=Path(self.tmp.name), usage_store=None,
+            model_catalog=None,
             vision_worker=None, skill_registry=SimpleNamespace(prompt_index=lambda: ''),
-            model_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_default=lambda _: None),
+            model_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_default=lambda _: None,
+                                               get_scope_persona=lambda _: None),
             reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_member_default=lambda _: None),
-            job_gateway=SimpleNamespace(port=1234),
+            job_gateway=SimpleNamespace(port=1234), model_billing=None,
         )
         self.row = {'state': 'executing', 'deadline_at': 1000, 'canonical_message_id': 3,
                     'journal_turn_id': None, 'execution_kind': 'chat'}

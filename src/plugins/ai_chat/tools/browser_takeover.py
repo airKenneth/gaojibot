@@ -5,9 +5,10 @@ from .registry import FunctionTool
 
 
 def enabled(context):
+    platform = context.platform
     return (context.inbound is not None and context.inbound.endpoint.kind in {'private', 'group'}
             and owned_sandbox.enabled(context) and progress.enabled(context)
-            and getattr(context.platform, 'execution', None) is not None)
+            and platform is not None and platform.execution is not None)
 
 
 def group_login_allowed(context):

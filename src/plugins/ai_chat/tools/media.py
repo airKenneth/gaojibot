@@ -10,7 +10,8 @@ from src.plugins.ai_chat.tool_images import ToolImage
 from ..media.types import ExternalText, MediaDenied
 
 def _session(context):
-    return getattr(context.platform,'media_session',None)
+    platform = context.platform
+    return platform.media_session if platform is not None else None
 
 
 _logger = logging.getLogger(__name__)

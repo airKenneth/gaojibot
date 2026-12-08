@@ -132,6 +132,7 @@ class PromiseTests(unittest.IsolatedAsyncioTestCase):
             sandbox_manager=sb,
             message_ledger=_FakeLedger(),
             conversations=_FakeConversations(),
+            turn_journal=None,
         )
         inbound = InboundMessage(
             endpoint=self.ep,

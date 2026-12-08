@@ -28,7 +28,8 @@ class TailCacheTests(unittest.TestCase):
         self.endpoint = EndpointKey(account, 'group', 'TEST_GROUP')
         self.actor = ActorKey(account, 'group_member', 'TEST_GROUP', 'TEST_MEMBER')
         self.scope = self.endpoint.scope
-        self.app = SimpleNamespace(message_ledger=self.ledger, conversations=self.store, turn_journal=self.journal)
+        self.app = SimpleNamespace(message_ledger=self.ledger, conversations=self.store, turn_journal=self.journal,
+                                   self_files=None)
         self.ids = []
 
     def say(self, text, *, endpoint=None):
@@ -53,7 +54,8 @@ class TailCacheTests(unittest.TestCase):
             reply_to_native_message_id=None, occurred_at=trigger.occurred_at, reply_credential=None,
             batch_message_ids=batch,
         )
-        return turn_window(self.app, inbound, SimpleNamespace(), journal_turn_id=turn.turn_id if turn else None)[0]
+        return turn_window(self.app, inbound, SimpleNamespace(max_input_tokens=None),
+                           journal_turn_id=turn.turn_id if turn else None)[0]
 
     def request(self, pieces, text='TEST volatile'):
         return _build_messages(text, system_prompt='TEST policy', group_context=pieces)

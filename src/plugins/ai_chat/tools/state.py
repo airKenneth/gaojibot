@@ -15,10 +15,10 @@ if TYPE_CHECKING:
     from ..conversation_scope import ConversationScope
 
 
-def structured_tool_source(context) -> InboundMessage | BackgroundToolSource | None:
+def structured_tool_source(context: ToolContext) -> InboundMessage | BackgroundToolSource | None:
     """Read typed identity metadata; every effect still needs its source fence."""
-    inbound = getattr(context, "inbound", None)
-    background = getattr(context, "background_source", None)
+    inbound = context.inbound
+    background = context.background_source
     if sum(value is not None for value in (inbound, background)) > 1:
         raise ValueError("tool sources are mutually exclusive")
     if inbound is not None and not isinstance(inbound, InboundMessage):

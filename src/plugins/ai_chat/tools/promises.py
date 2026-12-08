@@ -59,7 +59,7 @@ _PROMISE_UNIT_REMOVAL_TIMEOUT_SECONDS = 30
 
 
 def enabled(context: ToolContext) -> bool:
-    return "memory" in context.capabilities and getattr(context.app, "self_files", None) is not None
+    return "memory" in context.capabilities and context.app.self_files is not None
 
 
 def _result(payload: dict[str, object]) -> str:
@@ -178,7 +178,7 @@ async def promise(turn: TurnState, arguments: dict[str, object]) -> str:
     source = structured_tool_source(turn.context)
     if source is None:
         return _result({"ok": False, "error": "当前没有可操作的会话。"})
-    store = getattr(turn.context.app, "self_files", None)
+    store = turn.context.app.self_files
     if store is None:
         return _result({"ok": False, "error": "self 存储未启用。"})
 
@@ -187,7 +187,7 @@ async def promise(turn: TurnState, arguments: dict[str, object]) -> str:
     items = store.read_promises(scope_key)
     inbound = turn.context.inbound
     owner = workspace_owner(inbound.endpoint)
-    sandbox_manager = getattr(turn.context.app, "sandbox_manager", None)
+    sandbox_manager = turn.context.app.sandbox_manager
 
     if action == "list":
         return _result({
