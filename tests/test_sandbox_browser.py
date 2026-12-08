@@ -14,6 +14,24 @@ from src.plugins.ai_chat import sandbox_browser as browser
 
 
 class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stale_driver_stop_failure_is_reported_before_reconnecting(self):
+        old_driver = SimpleNamespace(stop=AsyncMock(side_effect=RuntimeError('TEST_STOP_FAILURE')))
+        old_browser = SimpleNamespace(is_connected=lambda: False)
+        new_browser = SimpleNamespace(is_connected=lambda: True)
+        new_driver = AsyncMock()
+        new_driver.chromium.connect_over_cdp.return_value = new_browser
+        api = SimpleNamespace(async_playwright=lambda: SimpleNamespace(start=AsyncMock(return_value=new_driver)))
+        with (
+            self.assertLogs('src.plugins.ai_chat.sandbox_browser', level='WARNING') as captured,
+            patch.dict(sys.modules, {'playwright.async_api': api}),
+            patch.object(browser, '_browser', old_browser),
+            patch.object(browser, '_driver', old_driver),
+            patch.object(Path, 'touch'),
+        ):
+            self.assertIs(await browser._connect_browser(), new_browser)
+        old_driver.stop.assert_awaited_once()
+        self.assertIn('Browser driver stop failed', captured.output[0])
+
     async def test_start_timeout_does_not_retry_cdp_or_spawn_a_second_browser(self):
         driver = AsyncMock()
         driver.chromium.connect_over_cdp.side_effect = OSError('not ready')

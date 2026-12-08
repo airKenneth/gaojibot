@@ -1,5 +1,6 @@
 """Import as gaoji_browser inside a conversation VM; no host credentials."""
 import asyncio
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -24,6 +25,8 @@ LOGIN_CHECK_POLL_INTERVAL_SECONDS = 3
 # Prevent callers from polling login state more often than this interval.
 MAX_LOGIN_CHECK_POLL_INTERVAL_SECONDS = 10
 
+logger = logging.getLogger(__name__)
+
 _driver = _browser = None
 
 
@@ -39,14 +42,14 @@ async def _connect_browser():
         if _driver is not None:
             try:
                 await _driver.stop()
-            except Exception:
-                pass
+            except Exception as error:  # noqa: BLE001  # report stale driver cleanup failure while reconnecting
+                logger.warning('Browser driver stop failed error=%s', type(error).__name__)
             _driver = None
     if _browser is None:
         _driver = await async_playwright().start()
         try:
             _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=INITIAL_BROWSER_CONNECT_TIMEOUT_MILLISECONDS)
-        except Exception:
+        except Exception:  # noqa: BLE001  # a failed direct CDP connection triggers the configured browser bootstrap
             if os.geteuid() == 0 and Path('/run/systemd/system').is_dir() and shutil.which('systemctl'):
                 result = await asyncio.to_thread(subprocess.run, ['systemctl', 'start', 'gaoji-browser.service'],
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=BROWSER_SERVICE_START_TIMEOUT_SECONDS)
