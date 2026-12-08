@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -141,7 +142,8 @@ class AdminRealtimeMonitor:
                 try:
                     service = diagnostics(self.services.accounts)
                     official = service.snapshot() if service is not None else {}
-                except Exception:
+                except Exception as error:  # noqa: BLE001  # report diagnostics failure and publish a degraded health snapshot
+                    logging.getLogger(__name__).warning('Realtime official diagnostics failed error=%s', type(error).__name__)
                     official = {"healthy": False}
                 import json
                 official.pop('observed_at', None)
@@ -202,7 +204,8 @@ class AdminRealtimeMonitor:
             return None
         try:
             connection = database.store_connection()
-        except Exception:
+        except Exception as error:  # noqa: BLE001  # report database connection failure and skip these metrics
+            logging.getLogger(__name__).warning('Realtime database metrics connection failed error=%s', type(error).__name__)
             return None
         try:
             rows = connection.execute(
@@ -212,7 +215,8 @@ class AdminRealtimeMonitor:
                 WHERE schemaname = current_schema()
                 """
             ).fetchall()
-        except Exception:
+        except Exception as error:  # noqa: BLE001  # report database query failure and skip these metrics
+            logging.getLogger(__name__).warning('Realtime database metrics query failed error=%s', type(error).__name__)
             return None
         finally:
             connection.close()
