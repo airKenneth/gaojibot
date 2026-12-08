@@ -69,11 +69,11 @@ async def execute(request, perform, *, journal=JOURNAL, boot=None, clock=time.ti
             if receipt['fingerprint']!=fingerprint:
                 return {'error':'browser_request_conflict'}
             return receipt['result'] if receipt['state']=='done' else {'error':'browser_action_unknown'}
-        if not clock()<request['expires']<=clock()+120:
+        if not clock()<request['expires']<=clock()+MAX_BROWSER_ACTION_EXPIRY_HORIZON_SECONDS:
             return {'error':'browser_request_expired'}
         save(path,{'fingerprint':fingerprint,'state':'started'})
         try:
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(BROWSER_ACTION_TIMEOUT_SECONDS):
                 result = await perform(request)
         except Exception:
             result = {'error':'browser_action_unknown'}

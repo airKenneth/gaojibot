@@ -5,6 +5,25 @@ from pathlib import Path
 import shutil
 import subprocess
 
+# Bound the initial CDP connection attempt before starting Chromium.
+INITIAL_BROWSER_CONNECT_TIMEOUT_MILLISECONDS = 2000
+# Give a freshly started system service time to expose its CDP endpoint.
+BROWSER_SERVICE_START_TIMEOUT_SECONDS = 30
+# Allow a started service longer for its first CDP connection.
+POST_START_BROWSER_CONNECT_TIMEOUT_MILLISECONDS = 5000
+# Retry local Chromium startup with a short pause between connection attempts.
+BROWSER_STARTUP_RETRY_INTERVAL_SECONDS = 0.25
+# Keep each startup retry's CDP connection attempt brief.
+BROWSER_STARTUP_CONNECT_TIMEOUT_MILLISECONDS = 1000
+# Timeout and polling durations must be strictly positive.
+POSITIVE_DURATION_THRESHOLD_SECONDS = 0
+# Login verification is bounded to three minutes.
+LOGIN_CHECK_TIMEOUT_SECONDS = 180
+# Poll the site's authenticated state every three seconds by default.
+LOGIN_CHECK_POLL_INTERVAL_SECONDS = 3
+# Prevent callers from polling login state more often than this interval.
+MAX_LOGIN_CHECK_POLL_INTERVAL_SECONDS = 10
+
 _driver = _browser = None
 
 
@@ -26,14 +45,14 @@ async def _connect_browser():
     if _browser is None:
         _driver = await async_playwright().start()
         try:
-            _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=2000)
+            _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=INITIAL_BROWSER_CONNECT_TIMEOUT_MILLISECONDS)
         except Exception:
             if os.geteuid() == 0 and Path('/run/systemd/system').is_dir() and shutil.which('systemctl'):
                 result = await asyncio.to_thread(subprocess.run, ['systemctl', 'start', 'gaoji-browser.service'],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=BROWSER_SERVICE_START_TIMEOUT_SECONDS)
                 if result.returncode:
                     raise RuntimeError('Chromium 服务启动失败：' + result.stderr.decode(errors='replace').strip()) from None
-                _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=5000)
+                _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=POST_START_BROWSER_CONNECT_TIMEOUT_MILLISECONDS)
             else:
                 profile = Path('/work/.gaoji/chromium')
                 profile.mkdir(parents=True, exist_ok=True)
@@ -47,9 +66,9 @@ async def _connect_browser():
                     stdout=log, stderr=log, start_new_session=True)
                 log.close()
                 for attempt in range(20):
-                    await asyncio.sleep(.25)
+                    await asyncio.sleep(BROWSER_STARTUP_RETRY_INTERVAL_SECONDS)
                     try:
-                        _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=1000)
+                        _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=BROWSER_STARTUP_CONNECT_TIMEOUT_MILLISECONDS)
                         break
                     except Exception:
                         if attempt == 19:
@@ -67,11 +86,11 @@ async def search(engine, query):
     return await public_search(engine, query, _connect_browser)
 
 
-async def wait_for_login(check, *, timeout=180, interval=3):
+async def wait_for_login(check, *, timeout=LOGIN_CHECK_TIMEOUT_SECONDS, interval=LOGIN_CHECK_POLL_INTERVAL_SECONDS):
     """A site-specific boolean check; neither QR disappearance nor cookies suffice."""
-    if (type(timeout) not in (int,float) or not 0<timeout<=180
-            or type(interval) not in (int,float) or not 0<interval<=10):
-        raise ValueError('登录检查最多180秒，间隔必须大于0且不超过10秒。')
+    if (type(timeout) not in (int,float) or not POSITIVE_DURATION_THRESHOLD_SECONDS<timeout<=LOGIN_CHECK_TIMEOUT_SECONDS
+            or type(interval) not in (int,float) or not POSITIVE_DURATION_THRESHOLD_SECONDS<interval<=MAX_LOGIN_CHECK_POLL_INTERVAL_SECONDS):
+        raise ValueError(f'登录检查最多{LOGIN_CHECK_TIMEOUT_SECONDS}秒，间隔必须大于0且不超过{MAX_LOGIN_CHECK_POLL_INTERVAL_SECONDS}秒。')
     deadline = asyncio.timeout(timeout)
     try:
         async with deadline:

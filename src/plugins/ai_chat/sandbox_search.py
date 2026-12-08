@@ -109,17 +109,17 @@ async def _search(engine, query, connect):
             await context.route_web_socket('**/*', close_socket)
             page = await context.new_page()
             try:
-                response = await page.goto(url, wait_until='domcontentloaded', timeout=15000)
+                response = await page.goto(url, wait_until='domcontentloaded', timeout=SEARCH_NAVIGATION_TIMEOUT_MILLISECONDS)
             except Exception:
                 return {'status': 'captcha', 'results': []} if captcha_redirect else error('navigation_error')
             if captcha_redirect:
                 return {'status': 'captcha', 'results': []}
             if not allowed_url(page.url, engine):
                 return error('unexpected_url')
-            deadline = asyncio.timeout(3)
+            deadline = asyncio.timeout(SEARCH_RESULT_ELEMENT_WAIT_SECONDS)
             try:
                 async with deadline:
-                    await page.locator(f'{card}, {CAPTCHA}').first.wait_for(timeout=0)
+                    await page.locator(f'{card}, {CAPTCHA}').first.wait_for(timeout=IMMEDIATE_RESULT_CHECK_TIMEOUT_MILLISECONDS)
             except TimeoutError:
                 if not deadline.expired():
                     raise
