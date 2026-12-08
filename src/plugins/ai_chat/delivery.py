@@ -175,7 +175,7 @@ class DeliveryStore:
         fingerprint = body_fingerprint(body, reply_target)
         with (nullcontext(transaction_cursor) if transaction_cursor is not None else self._transaction()) as cursor:
             existing = cursor.execute(
-                "SELECT * FROM deliveries WHERE idempotency_key = ?",
+                "SELECT * FROM deliveries WHERE idempotency_key = %s",
                 (key,),
             ).fetchone()
             if existing is not None:
@@ -193,8 +193,8 @@ class DeliveryStore:
                     content_fingerprint, status, attempts,
                     next_attempt_at, lease_until, native_message_id,
                     last_error, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0,
-                          ?, NULL, '', '', ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending', 0,
+                          %s, NULL, '', '', %s, %s)
                 """,
                 (
                     key,
@@ -213,7 +213,7 @@ class DeliveryStore:
                 ),
             )
             row = cursor.execute(
-                "SELECT * FROM deliveries WHERE delivery_id = ?",
+                "SELECT * FROM deliveries WHERE delivery_id = %s",
                 (int(cursor.lastrowid),),
             ).fetchone()
             if self.source_recorder is not None and row is not None and row["target_platform"] == "onebot-v11":
@@ -232,7 +232,7 @@ class DeliveryStore:
         timestamp = int(time.time() if now is None else now)
         with (nullcontext(transaction_cursor) if transaction_cursor is not None else self._transaction()) as cursor:
             row = cursor.execute(
-                "SELECT * FROM deliveries WHERE delivery_id = ? AND account_key IS NULL FOR UPDATE",
+                "SELECT * FROM deliveries WHERE delivery_id = %s AND account_key IS NULL FOR UPDATE",
                 (int(delivery_id),),
             ).fetchone()
             if row is None or str(row["status"]) not in {"pending", "failed"}:
@@ -241,9 +241,9 @@ class DeliveryStore:
             cursor.execute(
                 """
                 UPDATE deliveries
-                SET status = 'sending', attempts = ?, lease_until = ?,
-                    updated_at = ?, last_error = ''
-                WHERE delivery_id = ? AND account_key IS NULL
+                SET status = 'sending', attempts = %s, lease_until = %s,
+                    updated_at = %s, last_error = ''
+                WHERE delivery_id = %s AND account_key IS NULL
                 """,
                 (
                     attempt,
@@ -254,7 +254,7 @@ class DeliveryStore:
             )
             self._insert_attempt(cursor, int(delivery_id), attempt, timestamp)
             stored = cursor.execute(
-                "SELECT * FROM deliveries WHERE delivery_id = ?",
+                "SELECT * FROM deliveries WHERE delivery_id = %s",
                 (int(delivery_id),),
             ).fetchone()
         return self._row(stored) if stored is not None else None
@@ -268,17 +268,17 @@ class DeliveryStore:
     ) -> list[Delivery]:
         timestamp = int(time.time() if now is None else now)
         bounded = min(max(int(limit), 1), 100)
-        platform_clause = " AND target_platform NOT IN (" + ",".join("?" for _ in exclude_platforms) + ")" if exclude_platforms else ""
+        platform_clause = " AND target_platform NOT IN (" + ",".join("%s" for _ in exclude_platforms) + ")" if exclude_platforms else ""
         with self._transaction() as cursor:
             lock_clause = "FOR UPDATE SKIP LOCKED"
             rows = cursor.execute(
                 f"""
                 SELECT * FROM deliveries
-                WHERE status = 'pending' AND account_key IS NULL AND next_attempt_at <= ?
-                  AND attempts < ?
+                WHERE status = 'pending' AND account_key IS NULL AND next_attempt_at <= %s
+                  AND attempts < %s
                   {platform_clause}
                 ORDER BY next_attempt_at ASC, delivery_id ASC
-                LIMIT ?
+                LIMIT %s
                 {lock_clause}
                 """,
                 (timestamp, self.max_attempts, *exclude_platforms, bounded),
@@ -290,9 +290,9 @@ class DeliveryStore:
                 cursor.execute(
                     """
                     UPDATE deliveries
-                    SET status = 'sending', attempts = ?, lease_until = ?,
-                        updated_at = ?, last_error = ''
-                    WHERE delivery_id = ? AND status = 'pending' AND account_key IS NULL
+                    SET status = 'sending', attempts = %s, lease_until = %s,
+                        updated_at = %s, last_error = ''
+                    WHERE delivery_id = %s AND status = 'pending' AND account_key IS NULL
                     """,
                     (
                         attempt,
@@ -305,7 +305,7 @@ class DeliveryStore:
                     continue
                 self._insert_attempt(cursor, delivery_id, attempt, timestamp)
                 stored = cursor.execute(
-                    "SELECT * FROM deliveries WHERE delivery_id = ?",
+                    "SELECT * FROM deliveries WHERE delivery_id = %s",
                     (delivery_id,),
                 ).fetchone()
                 if stored is not None:
@@ -317,20 +317,20 @@ class DeliveryStore:
         now = int(time.time())
         with self._transaction() as cursor:
             cursor.execute("""UPDATE deliveries SET status='pending', attempts=attempts-1,
-                next_attempt_at=?, lease_until=NULL, updated_at=?, last_error=?
-                WHERE delivery_id=? AND account_key IS NULL AND status='sending' AND attempts=? AND lease_until>?""",
+                next_attempt_at=%s, lease_until=NULL, updated_at=%s, last_error=%s
+                WHERE delivery_id=%s AND account_key IS NULL AND status='sending' AND attempts=%s AND lease_until>%s""",
                 (now + delay_seconds, now, reason[:1000], delivery.delivery_id, delivery.attempts, now))
             changed = cursor.rowcount == 1
             if changed:
-                cursor.execute("DELETE FROM delivery_attempts WHERE delivery_id=? AND account_key IS NULL AND attempt=? AND state='sending'",
+                cursor.execute("DELETE FROM delivery_attempts WHERE delivery_id=%s AND account_key IS NULL AND attempt=%s AND state='sending'",
                     (delivery.delivery_id, delivery.attempts))
             return changed
 
     def ambiguous_finals(self, *, limit: int = 100) -> list[Delivery]:
         with self._lock:
             rows = self._connection.execute("""SELECT * FROM deliveries
-                WHERE status='ambiguous' AND account_key IS NULL AND idempotency_key LIKE ?
-                ORDER BY updated_at, delivery_id LIMIT ?""", ("subagent-final:%", limit)).fetchall()
+                WHERE status='ambiguous' AND account_key IS NULL AND idempotency_key LIKE %s
+                ORDER BY updated_at, delivery_id LIMIT %s""", ("subagent-final:%", limit)).fetchall()
         return [self._row(row) for row in rows]
 
     def mark_committed(
@@ -375,7 +375,7 @@ class DeliveryStore:
         timestamp = int(time.time() if now is None else now)
         with self._transaction() as cursor:
             row = cursor.execute(
-                "SELECT attempts, status FROM deliveries WHERE delivery_id = ? AND account_key IS NULL",
+                "SELECT attempts, status FROM deliveries WHERE delivery_id = %s AND account_key IS NULL",
                 (int(delivery_id),),
             ).fetchone()
             if row is None or str(row["status"]) != "sending":
@@ -390,9 +390,9 @@ class DeliveryStore:
             cursor.execute(
                 """
                 UPDATE deliveries
-                SET status = ?, next_attempt_at = ?, lease_until = NULL,
-                    last_error = ?, updated_at = ?
-                WHERE delivery_id = ? AND status = 'sending' AND account_key IS NULL
+                SET status = %s, next_attempt_at = %s, lease_until = NULL,
+                    last_error = %s, updated_at = %s
+                WHERE delivery_id = %s AND status = 'sending' AND account_key IS NULL
                 """,
                 (
                     status,
@@ -419,12 +419,12 @@ class DeliveryStore:
             cursor.execute(
                 """
                 UPDATE deliveries
-                SET status = 'pending', next_attempt_at = ?, lease_until = NULL,
-                    last_error = '', updated_at = ?
-                WHERE delivery_id = ?
+                SET status = 'pending', next_attempt_at = %s, lease_until = NULL,
+                    last_error = '', updated_at = %s
+                WHERE delivery_id = %s
                   AND account_key IS NULL
                   AND status IN ('ambiguous', 'failed')
-                  AND attempts < ?
+                  AND attempts < %s
                 """,
                 (timestamp, timestamp, int(delivery_id), self.max_attempts),
             )
@@ -436,8 +436,8 @@ class DeliveryStore:
             cursor.execute(
                 """
                 UPDATE deliveries
-                SET status = 'cancelled', lease_until = NULL, updated_at = ?
-                WHERE delivery_id = ?
+                SET status = 'cancelled', lease_until = NULL, updated_at = %s
+                WHERE delivery_id = %s
                   AND account_key IS NULL
                   AND status IN ('pending', 'ambiguous', 'failed')
                 """,
@@ -466,12 +466,12 @@ class DeliveryStore:
             row = cursor.execute(
                 """
                 SELECT * FROM deliveries
-                WHERE target_platform = ? AND target_kind = ? AND account_key IS NULL
-                  AND target_native_conversation_id = ?
-                  AND content_fingerprint = ?
-                  AND idempotency_key NOT LIKE ?
+                WHERE target_platform = %s AND target_kind = %s AND account_key IS NULL
+                  AND target_native_conversation_id = %s
+                  AND content_fingerprint = %s
+                  AND idempotency_key NOT LIKE %s
                   AND status IN ('sending', 'ambiguous', 'pending')
-                  AND created_at BETWEEN ? AND ?
+                  AND created_at BETWEEN %s AND %s
                 ORDER BY
                   CASE status WHEN 'ambiguous' THEN 0 WHEN 'sending' THEN 1 ELSE 2 END,
                   delivery_id ASC
@@ -493,9 +493,9 @@ class DeliveryStore:
             cursor.execute(
                 """
                 UPDATE deliveries
-                SET status = 'committed', native_message_id = ?,
-                    lease_until = NULL, last_error = '', updated_at = ?
-                WHERE delivery_id = ? AND account_key IS NULL
+                SET status = 'committed', native_message_id = %s,
+                    lease_until = NULL, last_error = '', updated_at = %s
+                WHERE delivery_id = %s AND account_key IS NULL
                 """,
                 (str(native_message_id), timestamp, delivery_id),
             )
@@ -507,7 +507,7 @@ class DeliveryStore:
                 timestamp,
             )
             stored = cursor.execute(
-                "SELECT * FROM deliveries WHERE delivery_id = ?",
+                "SELECT * FROM deliveries WHERE delivery_id = %s",
                 (delivery_id,),
             ).fetchone()
         return self._row(stored) if stored is not None else None
@@ -518,10 +518,10 @@ class DeliveryStore:
             return False
         with self._lock:
             row = self._connection.execute("""SELECT 1 FROM deliveries
-                WHERE target_platform=? AND target_kind=? AND target_native_conversation_id=? AND account_key IS NULL
-                AND content_fingerprint=?
-                AND ((native_message_id=? AND status='committed') OR status IN ('sending','ambiguous'))
-                AND idempotency_key LIKE ? LIMIT 1""",
+                WHERE target_platform=%s AND target_kind=%s AND target_native_conversation_id=%s AND account_key IS NULL
+                AND content_fingerprint=%s
+                AND ((native_message_id=%s AND status='committed') OR status IN ('sending','ambiguous'))
+                AND idempotency_key LIKE %s LIMIT 1""",
                 (scope.platform, scope.kind, scope.native_conversation_id,
                  body_fingerprint(body, ""), str(native_message_id), "wiki-newcomer:%")).fetchone()
         return row is not None
@@ -536,7 +536,7 @@ class DeliveryStore:
                 """
                 UPDATE deliveries
                 SET status = 'ambiguous', lease_until = NULL,
-                    last_error = '进程在确认平台回执前中断', updated_at = ?
+                    last_error = '进程在确认平台回执前中断', updated_at = %s
                 WHERE status = 'sending' AND account_key IS NULL
                 """,
                 (timestamp,),
@@ -565,7 +565,7 @@ class DeliveryStore:
                 SELECT delivery_id FROM deliveries
                 WHERE status = 'sending' AND account_key IS NULL
                   AND lease_until IS NOT NULL
-                  AND lease_until <= ?
+                  AND lease_until <= %s
                 """,
                 (timestamp,),
             ).fetchall()
@@ -573,10 +573,10 @@ class DeliveryStore:
                 """
                 UPDATE deliveries
                 SET status = 'ambiguous', lease_until = NULL,
-                    last_error = '投递租约到期，平台结果未知', updated_at = ?
+                    last_error = '投递租约到期，平台结果未知', updated_at = %s
                 WHERE status = 'sending' AND account_key IS NULL
                   AND lease_until IS NOT NULL
-                  AND lease_until <= ?
+                  AND lease_until <= %s
                 """,
                 (timestamp, timestamp),
             )
@@ -593,21 +593,21 @@ class DeliveryStore:
     def get(self, delivery_id: int) -> Delivery | None:
         with self._lock:
             row = self._connection.execute(
-                "SELECT * FROM deliveries WHERE delivery_id = ?",
+                "SELECT * FROM deliveries WHERE delivery_id = %s",
                 (int(delivery_id),),
             ).fetchone()
         return self._row(row) if row is not None else None
 
     def find_by_key(self, idempotency_key: str) -> Delivery | None:
         with self._lock:
-            row = self._connection.execute("SELECT * FROM deliveries WHERE idempotency_key=?", (idempotency_key,)).fetchone()
+            row = self._connection.execute("SELECT * FROM deliveries WHERE idempotency_key=%s", (idempotency_key,)).fetchone()
         return self._row(row) if row is not None else None
 
     def recent(self, *, limit: int = 100) -> list[Delivery]:
         bounded = min(max(int(limit), 1), 500)
         with self._lock:
             rows = self._connection.execute(
-                "SELECT * FROM deliveries ORDER BY delivery_id DESC LIMIT ?",
+                "SELECT * FROM deliveries ORDER BY delivery_id DESC LIMIT %s",
                 (bounded,),
             ).fetchall()
         return [self._row(row) for row in rows]
@@ -626,7 +626,7 @@ class DeliveryStore:
                     last_error, created_at, updated_at, account_key
                 FROM deliveries
                 ORDER BY delivery_id DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (bounded,),
             ).fetchall()
@@ -664,9 +664,9 @@ class DeliveryStore:
             cursor.execute(
                 """
                 UPDATE deliveries
-                SET status = ?, native_message_id = ?, lease_until = NULL,
-                    last_error = ?, updated_at = ?
-                WHERE delivery_id = ? AND status = 'sending' AND account_key IS NULL
+                SET status = %s, native_message_id = %s, lease_until = NULL,
+                    last_error = %s, updated_at = %s
+                WHERE delivery_id = %s AND status = 'sending' AND account_key IS NULL
                 """,
                 (
                     status,
@@ -698,8 +698,8 @@ class DeliveryStore:
             """
             INSERT INTO delivery_attempts (
                 delivery_id, attempt, state, detail, started_at, finished_at
-            ) SELECT ?, ?, 'sending', '', ?, NULL
-              WHERE EXISTS (SELECT 1 FROM deliveries WHERE delivery_id=? AND account_key IS NULL)
+            ) SELECT %s, %s, 'sending', '', %s, NULL
+              WHERE EXISTS (SELECT 1 FROM deliveries WHERE delivery_id=%s AND account_key IS NULL)
             """,
             (delivery_id, attempt, started_at, delivery_id),
         )
@@ -717,10 +717,10 @@ class DeliveryStore:
         cursor.execute(
             """
             UPDATE delivery_attempts
-            SET state = ?, detail = ?, finished_at = ?
+            SET state = %s, detail = %s, finished_at = %s
             WHERE attempt_id = (
                 SELECT attempt_id FROM delivery_attempts
-                WHERE delivery_id = ? AND account_key IS NULL
+                WHERE delivery_id = %s AND account_key IS NULL
                 ORDER BY attempt DESC, attempt_id DESC LIMIT 1
             ) AND finished_at IS NULL AND account_key IS NULL
             """,

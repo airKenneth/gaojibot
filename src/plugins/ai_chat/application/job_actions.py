@@ -20,16 +20,16 @@ def _status(plan):
 def _plans(cursor, row, *, request_id=None, action_id=None):
     query = '''SELECT p.plan_id,p.manifest_json,p.manifest_digest,d.status FROM delivery_plans p
         JOIN deliveries d ON d.plan_id=p.plan_id AND d.part_index=0
-        WHERE p.account_key=? AND p.endpoint_key=? AND p.requester_actor_key=? AND p.source_scope_key=?
-        AND p.source_canonical_message_id=? AND p.purpose='requested_artifact'
-        AND p.manifest_json::jsonb->'job_request'->>'job_id'=?'''
+        WHERE p.account_key=%s AND p.endpoint_key=%s AND p.requester_actor_key=%s AND p.source_scope_key=%s
+        AND p.source_canonical_message_id=%s AND p.purpose='requested_artifact'
+        AND p.manifest_json::jsonb->'job_request'->>'job_id'=%s'''
     args = [row['account_key'], row['endpoint_key'], row['actor_key'], row['scope_key'],
             row['canonical_message_id'], str(row['job_id'])]
     if request_id is not None:
-        query += " AND p.manifest_json::jsonb->'job_request'->>'request_id'=?"
+        query += " AND p.manifest_json::jsonb->'job_request'->>'request_id'=%s"
         args.append(request_id)
     if action_id is not None:
-        query += ' AND p.plan_id=?'
+        query += ' AND p.plan_id=%s'
         args.append(action_id)
     plans = cursor.execute(query + ' ORDER BY p.created_at DESC,p.plan_id DESC LIMIT 50', args).fetchall()
     if any(digest(plan['manifest_json']) != plan['manifest_digest'] for plan in plans):
@@ -53,7 +53,7 @@ def receipt_summary(receipts):
 
 
 def delivery_current(cursor, delivery, meta):
-    row = cursor.execute('SELECT * FROM background_jobs WHERE job_id=?', (meta['job_id'],)).fetchone()
+    row = cursor.execute('SELECT * FROM background_jobs WHERE job_id=%s', (meta['job_id'],)).fetchone()
     return (row is not None and row['state'] != 'cancelled'
             and row['account_key'] == delivery['account_key'] and row['endpoint_key'] == delivery['endpoint_key']
             and row['actor_key'] == delivery['requester_actor_key'] and row['scope_key'] == delivery['source_scope_key']

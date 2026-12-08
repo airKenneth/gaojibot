@@ -35,8 +35,8 @@ class ScheduleRuntime:
         def scan():
             wakes = []
             with self.store.transaction() as cursor:
-                rows = cursor.execute('''SELECT id FROM schedules WHERE cancelled_at IS NULL AND next_at<=?
-                    AND source_json::jsonb->>'account_key'=? ORDER BY next_at LIMIT 100''',
+                rows = cursor.execute('''SELECT id FROM schedules WHERE cancelled_at IS NULL AND next_at<=%s
+                    AND source_json::jsonb->>'account_key'=%s ORDER BY next_at LIMIT 100''',
                     (now, self.agents.token.account_key)).fetchall()
             for row in rows:
                 try:
@@ -46,9 +46,9 @@ class ScheduleRuntime:
                 except (ValueError, PermissionError) as error:
                     self.agents.app.logger.warning('Schedule %s failed: %s', row['id'], error)
                     with self.store.transaction() as cursor:
-                        cursor.execute('UPDATE schedules SET last_error=? WHERE id=?', (str(error), row['id']))
+                        cursor.execute('UPDATE schedules SET last_error=%s WHERE id=%s', (str(error), row['id']))
                         if isinstance(error, PermissionError):
-                            cursor.execute('UPDATE schedules SET cancelled_at=? WHERE id=?', (now, row['id']))
+                            cursor.execute('UPDATE schedules SET cancelled_at=%s WHERE id=%s', (now, row['id']))
             return wakes
         wakes = await self.agents.calls(scan)
         for endpoint, sched_id, sched_text in wakes:
@@ -65,7 +65,7 @@ class ScheduleRuntime:
 
     def fire(self, identifier, now):
         with self.store.transaction() as cursor:
-            row = cursor.execute('''SELECT * FROM schedules WHERE id=? AND cancelled_at IS NULL AND next_at<=?
+            row = cursor.execute('''SELECT * FROM schedules WHERE id=%s AND cancelled_at IS NULL AND next_at<=%s
                 FOR UPDATE SKIP LOCKED''', (identifier, now)).fetchone()
             if row is None:
                 return
@@ -75,7 +75,7 @@ class ScheduleRuntime:
             current = state(cursor,endpoint)
             if current['stopped']:
                 due = next_time(cron=row['cron'],now=now) if row['cron'] else None
-                cursor.execute("UPDATE schedules SET next_at=?,last_error='会话已停止，本次未执行；不会补发' WHERE id=?",(due,identifier))
+                cursor.execute("UPDATE schedules SET next_at=%s,last_error='会话已停止，本次未执行；不会补发' WHERE id=%s",(due,identifier))
                 return
             source['conversation_generation'] = current['stop_generation']
             key = f"schedule:{row['id']}:{row['next_at']}"
@@ -99,5 +99,5 @@ class ScheduleRuntime:
                     model='', input_tokens=0, output_tokens=0, occurred_at=now, transaction_cursor=cursor)
                 woken = None
             due = next_time(cron=row['cron'], now=now) if row['cron'] else None
-            cursor.execute("UPDATE schedules SET next_at=?,last_error='' WHERE id=?", (due, identifier))
+            cursor.execute("UPDATE schedules SET next_at=%s,last_error='' WHERE id=%s", (due, identifier))
             return woken

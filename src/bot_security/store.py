@@ -40,7 +40,7 @@ def lock_admin_security(cursor: StoreCursor) -> None:
 
 def write_security_audit(cursor, account, action, target, detail, now):
     cursor.execute("""INSERT INTO admin_audit_log(resource_key,security_audit_id,actor,action,target,security_detail,created_at)
-        VALUES ('security',?,?,?,?,?,?)""",
+        VALUES ('security',%s,%s,%s,%s,%s,%s)""",
         (secrets.token_hex(16), account, action, target, detail, now))
 
 
@@ -113,13 +113,13 @@ class SecurityStore:
 
     def _limit(self, db, bucket: str, maximum: int, seconds: int) -> None:
         now = int(self.clock())
-        row = db.execute("SELECT * FROM admin_rate_limits WHERE bucket=?", (bucket,)).fetchone()
+        row = db.execute("SELECT * FROM admin_rate_limits WHERE bucket=%s", (bucket,)).fetchone()
         if row is None or int(row["window_start"]) + seconds <= now:
-            db.execute("INSERT INTO admin_rate_limits VALUES (?, ?, 1) ON CONFLICT (bucket) DO UPDATE SET window_start=excluded.window_start, hits=1", (bucket, now))
+            db.execute("INSERT INTO admin_rate_limits VALUES (%s, %s, 1) ON CONFLICT (bucket) DO UPDATE SET window_start=excluded.window_start, hits=1", (bucket, now))
         elif int(row["hits"]) >= maximum:
             raise SecurityError("请求过于频繁，请稍后重试", 429)
         else:
-            db.execute("UPDATE admin_rate_limits SET hits=hits+1 WHERE bucket=?", (bucket,))
+            db.execute("UPDATE admin_rate_limits SET hits=hits+1 WHERE bucket=%s", (bucket,))
 
     @staticmethod
     def validate_account(username: str, role: str, qq_id: str | None) -> None:
@@ -162,25 +162,25 @@ class SecurityStore:
                     raise SecurityError("已有账户，初始化命令不能覆盖现有管理员")
             elif not db.execute("SELECT 1 FROM admin_accounts WHERE enabled=1 AND role='admin' LIMIT 1").fetchone():
                 raise SecurityError("请先初始化管理员账户")
-            if db.execute("SELECT 1 FROM admin_accounts WHERE username=?", (username,)).fetchone():
+            if db.execute("SELECT 1 FROM admin_accounts WHERE username=%s", (username,)).fetchone():
                 raise SecurityError("账户名已存在", 409)
             account_id = secrets.token_hex(16)
             db.execute("""INSERT INTO admin_accounts
                 (account_id,username,password_hash,role,qq_id,enabled,version,created_at,identity_mode)
-                VALUES (?, ?, ?, 'admin', NULL, 1, 1, ?, 'local_admin')""",
+                VALUES (%s, %s, %s, 'admin', NULL, 1, 1, %s, 'local_admin')""",
                 (account_id, username, encoded, int(self.clock())))
             self._audit(db, "bootstrap" if bootstrap else "local-host", "account.created", account_id)
-            return public_account(dict(db.execute("SELECT * FROM admin_accounts WHERE account_id=?", (account_id,)).fetchone()))
+            return public_account(dict(db.execute("SELECT * FROM admin_accounts WHERE account_id=%s", (account_id,)).fetchone()))
 
     def _insert_account(self, db, username: str, encoded: str, role: str, qq_id: str | None, actor: str) -> dict[str, Any]:
         self.validate_account(username, role, qq_id)
-        if db.execute("SELECT account_id FROM admin_accounts WHERE username=? OR (qq_id IS NOT NULL AND qq_id=?)", (username, qq_id)).fetchone():
+        if db.execute("SELECT account_id FROM admin_accounts WHERE username=%s OR (qq_id IS NOT NULL AND qq_id=%s)", (username, qq_id)).fetchone():
             raise SecurityError("账户名或 QQ 已被绑定", 409)
         account_id = secrets.token_hex(16)
-        db.execute("INSERT INTO admin_accounts (account_id,username,password_hash,role,qq_id,enabled,version,created_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?)",
+        db.execute("INSERT INTO admin_accounts (account_id,username,password_hash,role,qq_id,enabled,version,created_at) VALUES (%s, %s, %s, %s, %s, 1, 1, %s)",
                    (account_id, username, encoded, role, qq_id, int(self.clock())))
         self._audit(db, actor, "account.created", account_id)
-        return public_account(dict(db.execute("SELECT * FROM admin_accounts WHERE account_id=?", (account_id,)).fetchone()))
+        return public_account(dict(db.execute("SELECT * FROM admin_accounts WHERE account_id=%s", (account_id,)).fetchone()))
 
     def accounts(self) -> list[dict[str, Any]]:
         with self.transaction() as db:
@@ -188,7 +188,7 @@ class SecurityStore:
 
     def account_for_qq(self, qq_id: str) -> dict[str, Any] | None:
         with self.transaction() as db:
-            row = db.execute("SELECT * FROM admin_accounts WHERE qq_id=? AND enabled=1 AND role='admin'", (qq_id,)).fetchone()
+            row = db.execute("SELECT * FROM admin_accounts WHERE qq_id=%s AND enabled=1 AND role='admin'", (qq_id,)).fetchone()
             return public_account(dict(row)) if row else None
 
     def login(self, username: str, password: str, peer: str, *, lifetime: int = 28800) -> dict[str, Any]:
@@ -196,17 +196,17 @@ class SecurityStore:
         with self.transaction() as db:
             self._limit(db, "login-ip:" + digest(peer), 30, 600)
             self._limit(db, "login-user:" + digest(username), 10, 600)
-            row = db.execute("SELECT * FROM admin_accounts WHERE username=?", (username,)).fetchone()
+            row = db.execute("SELECT * FROM admin_accounts WHERE username=%s", (username,)).fetchone()
             snapshot = dict(row) if row else None
         valid = verify_password(snapshot["password_hash"] if snapshot else DUMMY_HASH, password)
         with self.transaction() as db:
-            current = db.execute("SELECT * FROM admin_accounts WHERE username=?", (username,)).fetchone()
+            current = db.execute("SELECT * FROM admin_accounts WHERE username=%s", (username,)).fetchone()
             if not valid or not current or not current["enabled"] or not snapshot or current["version"] != snapshot["version"]:
                 self._audit(db, "", "login.failed", digest(username))
                 result = None
             else:
                 token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-                db.execute("INSERT INTO admin_sessions VALUES (?, ?, ?, ?, ?, ?)",
+                db.execute("INSERT INTO admin_sessions VALUES (%s, %s, %s, %s, %s, %s)",
                            (digest(token), current["account_id"], current["version"], digest(csrf), int(self.clock()) + lifetime, int(self.clock())))
                 self._audit(db, current["account_id"], "login.succeeded")
                 result = {"account": public_account(dict(current)), "session": token, "csrf": csrf}
@@ -218,7 +218,7 @@ class SecurityStore:
         with self.transaction() as db:
             row = db.execute("""SELECT a.*, s.session_hash, s.csrf_hash FROM admin_sessions s
                 JOIN admin_accounts a ON a.account_id=s.account_id
-                WHERE s.session_hash=? AND s.expires_at>? AND a.enabled=1 AND a.version=s.account_version""",
+                WHERE s.session_hash=%s AND s.expires_at>%s AND a.enabled=1 AND a.version=s.account_version""",
                 (digest(token), int(self.clock()))).fetchone()
             if not row:
                 raise SecurityError("请登录，或重新登录已过期的账户", 401)
@@ -228,16 +228,16 @@ class SecurityStore:
 
     def logout(self, token: str) -> None:
         with self.transaction() as db:
-            db.execute("DELETE FROM admin_sessions WHERE session_hash=?", (digest(token),))
+            db.execute("DELETE FROM admin_sessions WHERE session_hash=%s", (digest(token),))
 
     def apply_account_change(self, actor: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         with self.transaction() as db:
-            current = db.execute("SELECT * FROM admin_accounts WHERE account_id=?", (actor["account_id"],)).fetchone()
+            current = db.execute("SELECT * FROM admin_accounts WHERE account_id=%s", (actor["account_id"],)).fetchone()
             if not current or not current["enabled"] or current["role"] != "admin" or current["version"] != actor["version"]:
                 raise SecurityError("管理员权限已变化")
             if payload["action"] == "create":
                 return self._insert_account(db, payload["username"], payload["password_hash"], payload["role"], payload.get("qq_id"), actor["account_id"])
-            target = db.execute("SELECT * FROM admin_accounts WHERE account_id=?", (payload["account_id"],)).fetchone()
+            target = db.execute("SELECT * FROM admin_accounts WHERE account_id=%s", (payload["account_id"],)).fetchone()
             if not target or target["version"] != payload["expected_version"]:
                 raise SecurityError("账户已经变化，请重新确认", 409)
             new = {**dict(target), **payload["changes"]}
@@ -249,14 +249,14 @@ class SecurityStore:
                 count = db.execute("SELECT COUNT(*) FROM admin_accounts WHERE role='admin' AND enabled=1").fetchone()[0]
                 if count <= 1:
                     raise SecurityError("不能停用或降级最后一个管理员", 409)
-            duplicate = db.execute("SELECT account_id FROM admin_accounts WHERE account_id<>? AND qq_id=?", (target["account_id"], new["qq_id"])).fetchone()
+            duplicate = db.execute("SELECT account_id FROM admin_accounts WHERE account_id<>%s AND qq_id=%s", (target["account_id"], new["qq_id"])).fetchone()
             if duplicate:
                 raise SecurityError("该 QQ 已被绑定", 409)
-            db.execute("UPDATE admin_accounts SET password_hash=?, role=?, qq_id=?, enabled=?, version=version+1 WHERE account_id=?",
+            db.execute("UPDATE admin_accounts SET password_hash=%s, role=%s, qq_id=%s, enabled=%s, version=version+1 WHERE account_id=%s",
                        (new["password_hash"], new["role"], new["qq_id"], int(new["enabled"]), target["account_id"]))
-            db.execute("DELETE FROM admin_sessions WHERE account_id=?", (target["account_id"],))
+            db.execute("DELETE FROM admin_sessions WHERE account_id=%s", (target["account_id"],))
             self._audit(db, actor["account_id"], "account.updated", target["account_id"], canonical(sorted(payload["changes"])))
-            return public_account(dict(db.execute("SELECT * FROM admin_accounts WHERE account_id=?", (target["account_id"],)).fetchone()))
+            return public_account(dict(db.execute("SELECT * FROM admin_accounts WHERE account_id=%s", (target["account_id"],)).fetchone()))
 
     def audit(self) -> list[dict[str, Any]]:
         with self.transaction() as db:

@@ -134,7 +134,7 @@ class TurnJournal:
             row = cursor.execute(
                 """
                 SELECT COALESCE(MAX(turn_ordinal), 0) + 1 AS next_ordinal
-                FROM agent_turns WHERE scope_key = ?
+                FROM agent_turns WHERE scope_key = %s
                 """,
                 (scope.key,),
             ).fetchone()
@@ -145,7 +145,7 @@ class TurnJournal:
                     scope_key, turn_ordinal, trigger_canonical_message_id,
                     status, provider, model, profile, objective,
                     started_at, prompt_version, tool_catalog_version
-                ) VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     scope.key,
@@ -171,8 +171,8 @@ class TurnJournal:
         """Freeze the batch's first trigger and the exclusive snapshot boundary once."""
         with self._transaction() as cursor:
             row = cursor.execute(
-                """UPDATE agent_turns SET tail_cut_ids = COALESCE(tail_cut_ids, ?::bigint[])
-                WHERE turn_id = ? AND scope_key = ? RETURNING tail_cut_ids""",
+                """UPDATE agent_turns SET tail_cut_ids = COALESCE(tail_cut_ids, %s::bigint[])
+                WHERE turn_id = %s AND scope_key = %s RETURNING tail_cut_ids""",
                 ([first_trigger_id, snapshot_before_id], turn_id, scope.key),
             ).fetchone()
         return tuple(row["tail_cut_ids"])
@@ -181,7 +181,7 @@ class TurnJournal:
         with self._transaction() as cursor:
             rows = cursor.execute(
                 """SELECT DISTINCT unnest(COALESCE(tail_cut_ids, ARRAY[trigger_canonical_message_id])) AS cut
-                FROM agent_turns WHERE scope_key = ? AND trigger_canonical_message_id > ?
+                FROM agent_turns WHERE scope_key = %s AND trigger_canonical_message_id > %s
                 ORDER BY cut""",
                 (scope.key, after_id),
             ).fetchall()
@@ -206,14 +206,14 @@ class TurnJournal:
                   ON archive.turn_id = turn.turn_id
                 WHERE turn.status != 'running'
                 ORDER BY turn.started_at DESC, turn.turn_id DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (bounded,),
             ).fetchall()
             turn_ids = [int(row["turn_id"]) for row in rows]
             events = []
             if turn_ids:
-                placeholders = ", ".join("?" for _ in turn_ids)
+                placeholders = ", ".join("%s" for _ in turn_ids)
                 events = self._connection.execute(
                     f"""
                     SELECT turn_id, tool_name, state
@@ -427,9 +427,9 @@ class TurnJournal:
             cursor.execute(
                 """
                 UPDATE agent_turns
-                SET checkpoint_json = NULL, status = ?, final_text = ?, finished_at = ?,
-                    input_tokens = ?, output_tokens = ?, total_tokens = ?
-                WHERE turn_id = ? AND status = 'running'
+                SET checkpoint_json = NULL, status = %s, final_text = %s, finished_at = %s,
+                    input_tokens = %s, output_tokens = %s, total_tokens = %s
+                WHERE turn_id = %s AND status = 'running'
                 """,
                 (
                     status,
@@ -461,7 +461,7 @@ class TurnJournal:
             cursor.execute(
                 """
                 UPDATE agent_turns
-                SET status = 'crashed', finished_at = ?
+                SET status = 'crashed', finished_at = %s
                 WHERE status = 'running'
                   AND NOT EXISTS (SELECT 1 FROM platform_turn_executions x
                                   WHERE x.journal_turn_id=agent_turns.turn_id)
@@ -509,7 +509,7 @@ class TurnJournal:
                         turn_id, loop_sequence, node_id, event_kind, state,
                         tool_name, input_json, result_json, detail,
                         effect_labels_json, occurred_at
-                    ) VALUES (?, ?, ?, 'tool', 'outcome-unknown', ?, '', ?, '', ?, ?)
+                    ) VALUES (%s, %s, %s, 'tool', 'outcome-unknown', %s, '', %s, '', %s, %s)
                     """,
                     (
                         int(row["turn_id"]),
@@ -538,7 +538,7 @@ class TurnJournal:
                 SELECT {_turn_projection("t")}
                 FROM agent_turns AS t
                 JOIN turn_visibility AS v ON v.scope_key = t.scope_key
-                WHERE t.scope_key = ? AND t.turn_ordinal = ?
+                WHERE t.scope_key = %s AND t.turn_ordinal = %s
                   AND t.turn_ordinal >= v.min_turn_ordinal
                 """,
                 (scope.key, int(turn_ordinal)),
@@ -548,7 +548,7 @@ class TurnJournal:
     def get_turn_by_id(self, turn_id: int) -> TurnRecord | None:
         with self._lock:
             row = self._connection.execute(
-                f"SELECT {_turn_projection()} FROM agent_turns WHERE turn_id = ?",
+                f"SELECT {_turn_projection()} FROM agent_turns WHERE turn_id = %s",
                 (int(turn_id),),
             ).fetchone()
         return self._row_to_turn(row) if row is not None else None
@@ -558,7 +558,7 @@ class TurnJournal:
             rows = self._connection.execute(
                 """
                 SELECT * FROM turn_journal_events
-                WHERE turn_id = ? ORDER BY event_id ASC
+                WHERE turn_id = %s ORDER BY event_id ASC
                 """,
                 (int(turn_id),),
             ).fetchall()
@@ -669,12 +669,12 @@ class TurnJournal:
                 cursor.execute(
                     """INSERT INTO turn_send_links
                         (canonical_message_id,turn_id,node_id,chunk_index,created_at)
-                        VALUES (?,?,?,?,?) ON CONFLICT(canonical_message_id) DO NOTHING""",
+                        VALUES (%s,%s,%s,%s,%s) ON CONFLICT(canonical_message_id) DO NOTHING""",
                     (canonical_message_id, turn_id, node_id, chunk_index, int(time.time())),
                 )
                 row = cursor.execute(
                     """SELECT turn_id,node_id,chunk_index FROM turn_send_links
-                        WHERE canonical_message_id=? FOR UPDATE""", (canonical_message_id,),
+                        WHERE canonical_message_id=%s FOR UPDATE""", (canonical_message_id,),
                 ).fetchone()
                 if row is None or (row["turn_id"], row["node_id"], row["chunk_index"]) != (turn_id, node_id, chunk_index):
                     raise ValueError("send receipt already has a different association")
@@ -684,7 +684,7 @@ class TurnJournal:
                 INSERT INTO turn_send_links (
                     canonical_message_id, turn_id, node_id,
                     chunk_index, created_at
-                ) VALUES (?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT(canonical_message_id) DO UPDATE SET
                     turn_id = excluded.turn_id,
                     node_id = excluded.node_id,
@@ -711,8 +711,8 @@ class TurnJournal:
                 FROM turn_send_links AS l
                 JOIN agent_turns AS t ON t.turn_id = l.turn_id
                 JOIN turn_visibility AS v ON v.scope_key = t.scope_key
-                WHERE l.canonical_message_id = ?
-                  AND t.scope_key = ?
+                WHERE l.canonical_message_id = %s
+                  AND t.scope_key = %s
                   AND t.turn_ordinal >= v.min_turn_ordinal
                 """,
                 (int(canonical_message_id), scope.key),
@@ -725,7 +725,7 @@ class TurnJournal:
             visibility = cursor.execute(
                 """
                 SELECT min_turn_ordinal FROM turn_visibility
-                WHERE scope_key = ?
+                WHERE scope_key = %s
                 """,
                 (scope.key,),
             ).fetchone()
@@ -734,7 +734,7 @@ class TurnJournal:
                 """
                 SELECT COUNT(*) AS count, MAX(turn_ordinal) AS maximum
                 FROM agent_turns
-                WHERE scope_key = ? AND turn_ordinal >= ?
+                WHERE scope_key = %s AND turn_ordinal >= %s
                 """,
                 (scope.key, minimum),
             ).fetchone()
@@ -743,8 +743,8 @@ class TurnJournal:
             cursor.execute(
                 """
                 UPDATE turn_visibility
-                SET min_turn_ordinal = ?, cleared_at = ?
-                WHERE scope_key = ?
+                SET min_turn_ordinal = %s, cleared_at = %s
+                WHERE scope_key = %s
                 """,
                 (maximum + 1, int(time.time()), scope.key),
             )
@@ -755,7 +755,7 @@ class TurnJournal:
             row = self._connection.execute(
                 """
                 SELECT payload, expires_at FROM turn_archives
-                WHERE turn_id = ?
+                WHERE turn_id = %s
                 """,
                 (int(turn_id),),
             ).fetchone()
@@ -769,7 +769,7 @@ class TurnJournal:
         return payload if isinstance(payload, dict) else None
 
     def digest_for_turn(self, turn_id: int) -> str:
-        read = "SELECT digest_skeleton, digest_approach FROM agent_turns WHERE turn_id=? AND digest_created_at IS NOT NULL"
+        read = "SELECT digest_skeleton, digest_approach FROM agent_turns WHERE turn_id=%s AND digest_created_at IS NOT NULL"
         with self._lock:
             row = self._connection.execute(read, (turn_id,)).fetchone()
         if row is None:
@@ -792,7 +792,7 @@ class TurnJournal:
             row = cursor.execute(
                 """
                 SELECT input_json FROM turn_journal_events
-                WHERE turn_id = ? AND loop_sequence = ? AND event_kind = 'tool' AND state = 'started'
+                WHERE turn_id = %s AND loop_sequence = %s AND event_kind = 'tool' AND state = 'started'
                 ORDER BY event_id DESC LIMIT 1
                 """,
                 (int(turn_id), int(loop_sequence)),
@@ -826,7 +826,7 @@ class TurnJournal:
                     turn_id, loop_sequence, node_id, event_kind, state,
                     tool_name, input_json, result_json, detail,
                     effect_labels_json, occurred_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     int(turn_id),
@@ -847,7 +847,7 @@ class TurnJournal:
                     """
                     UPDATE agent_turns
                     SET tool_call_count = tool_call_count + 1
-                    WHERE turn_id = ?
+                    WHERE turn_id = %s
                     """,
                     (int(turn_id),),
                 )
@@ -875,7 +875,7 @@ class TurnJournal:
             INSERT INTO turn_archives (
                 turn_id, provider, model, payload, byte_count,
                 created_at, expires_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT(turn_id) DO UPDATE SET
                 provider = excluded.provider,
                 model = excluded.model,
@@ -904,7 +904,7 @@ class TurnJournal:
         events = cursor.execute(
             """
             SELECT * FROM turn_journal_events
-            WHERE turn_id = ? ORDER BY event_id ASC
+            WHERE turn_id = %s ORDER BY event_id ASC
             """,
             (int(turn_row["turn_id"]),),
         ).fetchall()
@@ -939,8 +939,8 @@ class TurnJournal:
         cursor.execute(
             """
             UPDATE agent_turns
-            SET digest_skeleton = ?, digest_approach = ?, digest_created_at = ?
-            WHERE turn_id = ?
+            SET digest_skeleton = %s, digest_approach = %s, digest_created_at = %s
+            WHERE turn_id = %s
             """,
             (
                 "\n".join(skeleton_lines)[:12000],
@@ -956,7 +956,7 @@ class TurnJournal:
         scope_key: str,
         now: int,
     ) -> None:
-        cursor.execute("DELETE FROM turn_archives WHERE expires_at <= ?", (now,))
+        cursor.execute("DELETE FROM turn_archives WHERE expires_at <= %s", (now,))
         cursor.execute(
             """
             DELETE FROM turn_archives
@@ -964,9 +964,9 @@ class TurnJournal:
                 SELECT a.turn_id
                 FROM turn_archives AS a
                 JOIN agent_turns AS t ON t.turn_id = a.turn_id
-                WHERE t.scope_key = ?
+                WHERE t.scope_key = %s
                 ORDER BY a.created_at DESC, a.turn_id DESC
-                OFFSET ?
+                OFFSET %s
             )
             """,
             (scope_key, self.archive_max_per_scope),
@@ -992,7 +992,7 @@ class TurnJournal:
         cursor.execute(
             """
             INSERT INTO turn_visibility(scope_key, min_turn_ordinal)
-            VALUES (?, 1)
+            VALUES (%s, 1)
             ON CONFLICT (scope_key) DO NOTHING
             """,
             (scope_key,),
@@ -1004,7 +1004,7 @@ class TurnJournal:
         turn_id: int,
     ) -> StoreRow | None:
         return cursor.execute(
-            f"SELECT {_turn_projection()} FROM agent_turns WHERE turn_id = ?",
+            f"SELECT {_turn_projection()} FROM agent_turns WHERE turn_id = %s",
             (int(turn_id),),
         ).fetchone()
 

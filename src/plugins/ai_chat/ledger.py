@@ -205,7 +205,7 @@ class MessageLedger:
                     """
                     SELECT canonical_message_id
                     FROM messages
-                    WHERE conversation_id = ? AND native_message_id = ? AND source_endpoint_key = ?
+                    WHERE conversation_id = %s AND native_message_id = %s AND source_endpoint_key = %s
                     """,
                     (conversation_id, native_message_id, source_key),
                 ).fetchone()
@@ -228,7 +228,7 @@ class MessageLedger:
                         reply_to_native_message_id,
                         reply_to_canonical_message_id,
                         raw_event_json, sender_actor_key, source_endpoint_key
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, '', %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         conversation_id,
@@ -256,8 +256,8 @@ class MessageLedger:
                 cursor.execute(
                     """
                     UPDATE messages
-                    SET rendered_text = ?
-                    WHERE canonical_message_id = ?
+                    SET rendered_text = %s
+                    WHERE canonical_message_id = %s
                     """,
                     (rendered_text, canonical_message_id),
                 )
@@ -267,10 +267,10 @@ class MessageLedger:
                 cursor.execute(
                     """
                     UPDATE messages
-                    SET reply_to_canonical_message_id = ?
-                    WHERE conversation_id = ?
-                      AND reply_to_native_message_id = ?
-                      AND source_endpoint_key = ?
+                    SET reply_to_canonical_message_id = %s
+                    WHERE conversation_id = %s
+                      AND reply_to_native_message_id = %s
+                      AND source_endpoint_key = %s
                     """,
                     (
                         canonical_message_id,
@@ -281,8 +281,8 @@ class MessageLedger:
                 )
             cursor.execute(
                 """
-                UPDATE conversations SET updated_at = ?
-                WHERE conversation_id = ?
+                UPDATE conversations SET updated_at = %s
+                WHERE conversation_id = %s
                 """,
                 (int(time.time()), conversation_id),
             )
@@ -304,8 +304,8 @@ class MessageLedger:
                 FROM messages_with_captions AS m
                 JOIN conversations AS c
                   ON c.conversation_id = m.conversation_id
-                WHERE c.scope_key = ?
-                  AND m.canonical_message_id = ?
+                WHERE c.scope_key = %s
+                  AND m.canonical_message_id = %s
                   AND m.canonical_message_id >= c.min_canonical_message_id
                 """,
                 (scope.key, int(canonical_message_id)),
@@ -327,9 +327,9 @@ class MessageLedger:
                 FROM messages AS m
                 JOIN conversations AS c
                   ON c.conversation_id = m.conversation_id
-                WHERE c.scope_key = ?
-                  AND m.native_message_id = ?
-                  AND m.source_endpoint_key = ?
+                WHERE c.scope_key = %s
+                  AND m.native_message_id = %s
+                  AND m.source_endpoint_key = %s
                   AND m.canonical_message_id >= c.min_canonical_message_id
                 """,
                 (scope.key, str(native_message_id), source_key),
@@ -344,7 +344,7 @@ class MessageLedger:
         ids = [int(message_id) for message_id in canonical_message_ids]
         if not ids:
             return []
-        placeholders = ",".join("?" for _ in ids)
+        placeholders = ",".join("%s" for _ in ids)
         with self._lock:
             rows = self._connection.execute(
                 f"""
@@ -352,7 +352,7 @@ class MessageLedger:
                 FROM messages_with_captions AS m
                 JOIN conversations AS c
                   ON c.conversation_id = m.conversation_id
-                WHERE c.scope_key = ?
+                WHERE c.scope_key = %s
                   AND m.canonical_message_id IN ({placeholders})
                   AND m.canonical_message_id >= c.min_canonical_message_id
                 ORDER BY m.canonical_message_id ASC
@@ -382,23 +382,23 @@ class MessageLedger:
             return f"%{escaped}%"
 
         clauses = [
-            "c.scope_key = ?",
+            "c.scope_key = %s",
             "m.canonical_message_id >= c.min_canonical_message_id",
-            "m.canonical_message_id > ?",
+            "m.canonical_message_id > %s",
             "m.message_kind <> 'command'",
         ]
         params: list[object] = [scope.key, max(int(after_id), 0)]
         if before_id is not None:
-            clauses.append("m.canonical_message_id < ?")
+            clauses.append("m.canonical_message_id < %s")
             params.append(int(before_id))
         if actor_key:
-            clauses.append("m.sender_actor_key = ?")
+            clauses.append("m.sender_actor_key = %s")
             params.append(actor_key)
         if who:
-            clauses.append("lower(m.sender_display) LIKE ? ESCAPE '\\'")
+            clauses.append("lower(m.sender_display) LIKE %s ESCAPE '\\'")
             params.append(like(who))
         if terms:
-            clauses.append("(" + " OR ".join("lower(m.rendered_text || chr(10) || COALESCE(m.media_captions::text,'')) LIKE ? ESCAPE '\\'" for _ in terms) + ")")
+            clauses.append("(" + " OR ".join("lower(m.rendered_text || chr(10) || COALESCE(m.media_captions::text,'')) LIKE %s ESCAPE '\\'" for _ in terms) + ")")
             params.extend(like(term) for term in terms)
         if limit is not None:
             params.append(min(max(int(limit), 1), 500))
@@ -410,7 +410,7 @@ class MessageLedger:
                 JOIN conversations AS c ON c.conversation_id = m.conversation_id
                 WHERE {' AND '.join(clauses)}
                 ORDER BY m.canonical_message_id {'DESC' if newest else 'ASC'}
-                {'LIMIT ?' if limit is not None else ''}
+                {'LIMIT %s' if limit is not None else ''}
                 """,
                 tuple(params),
             ).fetchall()
@@ -425,7 +425,7 @@ class MessageLedger:
                 SELECT MIN(m.canonical_message_id) AS first_id
                 FROM messages AS m
                 JOIN conversations AS c ON c.conversation_id = m.conversation_id
-                WHERE c.scope_key = ? AND m.occurred_at >= ?
+                WHERE c.scope_key = %s AND m.occurred_at >= %s
                 """,
                 (scope.key, int(occurred_at)),
             ).fetchone()
@@ -443,7 +443,7 @@ class MessageLedger:
                 SELECT p.principal_id, p.display_name
                 FROM principal_identities AS i
                 JOIN principals AS p ON p.principal_id = i.principal_id
-                WHERE i.platform = ? AND i.native_user_id = ?
+                WHERE i.platform = %s AND i.native_user_id = %s
                   AND i.account_key = '' AND i.identity_kind = '' AND i.identity_namespace = ''
                 """,
                 (platform, str(native_user_id)),
@@ -462,7 +462,7 @@ class MessageLedger:
             row = self._connection.execute(
                 """
                 SELECT principal_id FROM principal_identities
-                WHERE platform = ? AND native_user_id = ?
+                WHERE platform = %s AND native_user_id = %s
                   AND account_key = '' AND identity_kind = '' AND identity_namespace = ''
                 """,
                 (platform, str(native_user_id)),
@@ -534,7 +534,7 @@ class MessageLedger:
                 """
                 SELECT native_user_id, display_name
                 FROM principal_identities
-                WHERE platform = ? AND principal_id = ?
+                WHERE platform = %s AND principal_id = %s
                   AND account_key = '' AND identity_kind = '' AND identity_namespace = ''
                 ORDER BY last_seen_at DESC, identity_id DESC
                 LIMIT 1
@@ -571,8 +571,8 @@ class MessageLedger:
             return self._connection.execute(
                 """SELECT p.principal_id, p.display_name FROM principal_identities AS i
                    JOIN principals AS p ON p.principal_id=i.principal_id
-                   WHERE i.platform=? AND i.native_user_id=? AND i.account_key=?
-                     AND i.identity_kind=? AND i.identity_namespace=?""",
+                   WHERE i.platform=%s AND i.native_user_id=%s AND i.account_key=%s
+                     AND i.identity_kind=%s AND i.identity_namespace=%s""",
                 (actor.account.platform, actor.native_user_id, account, kind, namespace),
             ).fetchone()
 
@@ -593,8 +593,8 @@ class MessageLedger:
         with self._lock:
             rows = self._connection.execute(
                 """SELECT native_user_id, display_name FROM principal_identities
-                   WHERE platform=? AND account_key=? AND identity_kind=?
-                     AND identity_namespace=? AND principal_id=?""",
+                   WHERE platform=%s AND account_key=%s AND identity_kind=%s
+                     AND identity_namespace=%s AND principal_id=%s""",
                 (endpoint.account.platform, endpoint.account.key, kind, namespace, int(principal_id)),
             ).fetchall()
         if len(rows) != 1:
@@ -647,7 +647,7 @@ class MessageLedger:
         parameters: list[Any] = [scope.key, int(since_timestamp)]
         exclusion = ""
         if exclude_native_message_id is not None:
-            exclusion = "AND (m.native_message_id != ? OR m.source_endpoint_key != ?)"
+            exclusion = "AND (m.native_message_id != %s OR m.source_endpoint_key != %s)"
             parameters.extend((str(exclude_native_message_id), self._source_key(scope, exclude_endpoint)))
         with self._lock:
             count_row = self._connection.execute(
@@ -656,8 +656,8 @@ class MessageLedger:
                 FROM messages AS m
                 JOIN conversations AS c
                   ON c.conversation_id = m.conversation_id
-                WHERE c.scope_key = ?
-                  AND m.occurred_at > ?
+                WHERE c.scope_key = %s
+                  AND m.occurred_at > %s
                   AND m.canonical_message_id >= c.min_canonical_message_id
                   AND m.direction = 'inbound'
                   {exclusion}
@@ -671,13 +671,13 @@ class MessageLedger:
                     FROM messages_with_captions AS m
                     JOIN conversations AS c
                       ON c.conversation_id = m.conversation_id
-                    WHERE c.scope_key = ?
-                      AND m.occurred_at > ?
+                    WHERE c.scope_key = %s
+                      AND m.occurred_at > %s
                       AND m.canonical_message_id >= c.min_canonical_message_id
                       AND m.direction = 'inbound'
                       {exclusion}
                     ORDER BY m.occurred_at DESC, m.canonical_message_id DESC
-                    LIMIT ?
+                    LIMIT %s
                 ) ORDER BY occurred_at ASC, canonical_message_id ASC
                 """,
                 [*parameters, limit],
@@ -696,7 +696,7 @@ class MessageLedger:
             conversation = cursor.execute(
                 """
                 SELECT conversation_id, COALESCE(min_canonical_message_id, 1) AS minimum
-                FROM conversations WHERE scope_key = ? FOR UPDATE
+                FROM conversations WHERE scope_key = %s FOR UPDATE
                 """,
                 (scope.key,),
             ).fetchone()
@@ -708,7 +708,7 @@ class MessageLedger:
                 """
                 SELECT COUNT(*) AS count, MAX(canonical_message_id) AS maximum
                 FROM messages
-                WHERE conversation_id = ? AND canonical_message_id >= ?
+                WHERE conversation_id = %s AND canonical_message_id >= %s
                 """,
                 (conversation_id, minimum),
             ).fetchone()
@@ -716,8 +716,8 @@ class MessageLedger:
             maximum = int(aggregate["maximum"] or (minimum - 1))
             cursor.execute(
                 """
-                UPDATE conversations SET min_canonical_message_id = ?,
-                    history_cleared_at = ? WHERE conversation_id = ?
+                UPDATE conversations SET min_canonical_message_id = %s,
+                    history_cleared_at = %s WHERE conversation_id = %s
                 """,
                 (maximum + 1, int(time.time()), conversation_id),
             )
@@ -744,7 +744,7 @@ class MessageLedger:
         scope: ConversationScope,
     ) -> int:
         row = cursor.execute(
-            "SELECT conversation_id FROM conversations WHERE scope_key = ?",
+            "SELECT conversation_id FROM conversations WHERE scope_key = %s",
             (scope.key,),
         ).fetchone()
         if row is not None:
@@ -755,7 +755,7 @@ class MessageLedger:
             INSERT INTO conversations (
                 scope_key, platform, kind, native_conversation_id,
                 created_at, updated_at, min_canonical_message_id
-            ) VALUES (?, ?, ?, ?, ?, ?, 1)
+            ) VALUES (%s, %s, %s, %s, %s, %s, 1)
             """,
             (
                 scope.key,
@@ -783,7 +783,7 @@ class MessageLedger:
         account, kind, namespace = self._identity_domain(actor)
         display = display.strip()
         cursor.execute(
-            "SELECT pg_advisory_xact_lock(hashtext(?))",
+            "SELECT pg_advisory_xact_lock(hashtext(%s))",
             (_json_dump({"platform": platform, "account": account, "kind": kind,
                          "namespace": namespace, "native": native_user_id}),),
         )
@@ -791,8 +791,8 @@ class MessageLedger:
             """
             SELECT identity_id, principal_id
             FROM principal_identities
-            WHERE platform = ? AND native_user_id = ?
-              AND account_key = ? AND identity_kind = ? AND identity_namespace = ?
+            WHERE platform = %s AND native_user_id = %s
+              AND account_key = %s AND identity_kind = %s AND identity_namespace = %s
             """,
             (platform, native_user_id, account, kind, namespace),
         ).fetchone()
@@ -801,7 +801,7 @@ class MessageLedger:
             cursor.execute(
                 """
                 INSERT INTO principals(display_name, created_at, updated_at)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 """,
                 (stored_display, seen_at, seen_at),
             )
@@ -811,7 +811,7 @@ class MessageLedger:
                 INSERT INTO principal_identities (
                     principal_id, platform, native_user_id,
                     display_name, last_seen_at, account_key, identity_kind, identity_namespace
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     principal_id,
@@ -830,23 +830,23 @@ class MessageLedger:
             cursor.execute(
                 """
                 UPDATE principal_identities
-                SET display_name = ?, last_seen_at = ?
-                WHERE identity_id = ?
+                SET display_name = %s, last_seen_at = %s
+                WHERE identity_id = %s
                 """,
                 (display, seen_at, identity_id),
             )
             cursor.execute(
                 """
-                UPDATE principals SET display_name = ?, updated_at = ?
-                WHERE principal_id = ?
+                UPDATE principals SET display_name = %s, updated_at = %s
+                WHERE principal_id = %s
                 """,
                 (display, seen_at, principal_id),
             )
         else:
             cursor.execute(
                 """
-                UPDATE principal_identities SET last_seen_at = ?
-                WHERE identity_id = ?
+                UPDATE principal_identities SET last_seen_at = %s
+                WHERE identity_id = %s
                 """,
                 (seen_at, identity_id),
             )
@@ -907,7 +907,7 @@ class MessageLedger:
         row = cursor.execute(
             """
             SELECT canonical_message_id FROM messages
-            WHERE conversation_id = ? AND native_message_id = ? AND source_endpoint_key = ?
+            WHERE conversation_id = %s AND native_message_id = %s AND source_endpoint_key = %s
             """,
             (conversation_id, native_message_id, source_key),
         ).fetchone()
@@ -924,7 +924,7 @@ class MessageLedger:
             FROM messages AS m
             JOIN conversations AS c
               ON c.conversation_id = m.conversation_id
-            WHERE m.canonical_message_id = ?
+            WHERE m.canonical_message_id = %s
             """,
             (canonical_message_id,),
         ).fetchone()

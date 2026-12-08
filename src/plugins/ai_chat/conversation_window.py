@@ -52,30 +52,30 @@ class ConversationStore:
 
     def tail_after(self, scope_key: str) -> int:
         with self._transaction() as cursor:
-            row = cursor.execute("SELECT tail_after FROM conversation_windows WHERE scope_key = ?", (scope_key,)).fetchone()
+            row = cursor.execute("SELECT tail_after FROM conversation_windows WHERE scope_key = %s", (scope_key,)).fetchone()
         return int(row["tail_after"]) if row is not None else 0
 
     def set_tail_after(self, scope_key: str, message_id: int) -> None:
         with self._transaction() as cursor:
             cursor.execute(
-                """INSERT INTO conversation_windows (scope_key, tail_after, updated_at) VALUES (?, ?, ?)
+                """INSERT INTO conversation_windows (scope_key, tail_after, updated_at) VALUES (%s, %s, %s)
                 ON CONFLICT(scope_key) DO UPDATE SET tail_after = excluded.tail_after, updated_at = excluded.updated_at""",
                 (scope_key, int(message_id), int(time.time())),
             )
 
     def memory(self, scope_key: str) -> str:
         with self._transaction() as cursor:
-            row = cursor.execute("SELECT content FROM conversation_memory WHERE scope_key = ?", (scope_key,)).fetchone()
+            row = cursor.execute("SELECT content FROM conversation_memory WHERE scope_key = %s", (scope_key,)).fetchone()
         return str(row["content"]) if row is not None else ""
 
     def write_memory(self, scope_key: str, content: str, *, append: bool = False) -> str:
         with self._transaction() as cursor:
-            row = cursor.execute("SELECT content FROM conversation_memory WHERE scope_key = ? FOR UPDATE",
+            row = cursor.execute("SELECT content FROM conversation_memory WHERE scope_key = %s FOR UPDATE",
                                  (scope_key,)).fetchone()
             current = str(row["content"]) if row is not None else ""
             text = (current.rstrip("\n") + "\n" + content.strip() + "\n").lstrip("\n") if append else content
             cursor.execute(
-                """INSERT INTO conversation_memory (scope_key, content, updated_at) VALUES (?, ?, ?)
+                """INSERT INTO conversation_memory (scope_key, content, updated_at) VALUES (%s, %s, %s)
                 ON CONFLICT(scope_key) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at""",
                 (scope_key, text, int(time.time())),
             )
@@ -111,17 +111,17 @@ class ConversationStore:
         with self._transaction() as cursor:
             cursor.execute(
                 """INSERT INTO turn_requests (turn_id, scope_key, model, messages_json, tools_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)""",
+                VALUES (%s, %s, %s, %s, %s, %s)""",
                 (turn_id, scope_key, model, json.dumps(safe_messages, ensure_ascii=False, default=str),
                  json.dumps(tools, ensure_ascii=False), int(time.time())),
             )
 
     def requests(self, *, turn_id: int | None = None, limit: int = 50) -> list[dict]:
         with self._transaction() as cursor:
-            where = "WHERE turn_id = ?" if turn_id is not None else ""
+            where = "WHERE turn_id = %s" if turn_id is not None else ""
             parameters = (turn_id, limit) if turn_id is not None else (limit,)
             rows = cursor.execute(
-                f"SELECT * FROM turn_requests {where} ORDER BY created_at DESC, request_id DESC LIMIT ?",
+                f"SELECT * FROM turn_requests {where} ORDER BY created_at DESC, request_id DESC LIMIT %s",
                 parameters,
             ).fetchall()
         return [{**dict(row), "messages": json.loads(row["messages_json"]),
@@ -129,7 +129,7 @@ class ConversationStore:
 
     def prune_requests(self, *, keep_seconds: int = 14 * 86400) -> int:
         with self._transaction() as cursor:
-            cursor.execute("DELETE FROM turn_requests WHERE created_at < ?", (int(time.time()) - keep_seconds,))
+            cursor.execute("DELETE FROM turn_requests WHERE created_at < %s", (int(time.time()) - keep_seconds,))
             return int(cursor.rowcount or 0)
 
 

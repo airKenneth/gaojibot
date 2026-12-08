@@ -50,7 +50,7 @@ async def _present(service, row, *, question=None):
         def current():
             with runtime.store.transaction() as cursor:
                 service.check(cursor, row)
-                job = cursor.execute('SELECT state,delivered_at FROM background_jobs WHERE job_id=?', (row['job_id'],)).fetchone()
+                job = cursor.execute('SELECT state,delivered_at FROM background_jobs WHERE job_id=%s', (row['job_id'],)).fetchone()
                 if job['state'] != 'running' or job['delivered_at'] is not None:
                     raise PermissionError('后台任务已结束。')
 
@@ -97,7 +97,7 @@ async def _enqueue(service, row, inbound, answer, *, question, expected_report=N
         with runtime.store.transaction() as cursor:
             service.check(cursor, row)
             if expected_report is not None:
-                current = cursor.execute('SELECT state,report,delivered_at FROM background_jobs WHERE job_id=? FOR UPDATE',
+                current = cursor.execute('SELECT state,report,delivered_at FROM background_jobs WHERE job_id=%s FOR UPDATE',
                                          (row['job_id'],)).fetchone()
                 if (current is None or current['state'] != row['state'] or current['report'] != expected_report
                         or current['delivered_at'] is not None):
@@ -113,7 +113,7 @@ async def _enqueue(service, row, inbound, answer, *, question, expected_report=N
                     source_native_message_id=row['native_message_id'], source_canonical_message_id=row['canonical_message_id'],
                     transaction_cursor=cursor)
             if question is None:
-                cursor.execute('UPDATE background_jobs SET delivered_at=? WHERE job_id=?', (int(service.clock()), row['job_id']))
+                cursor.execute('UPDATE background_jobs SET delivered_at=%s WHERE job_id=%s', (int(service.clock()), row['job_id']))
     await service.calls(enqueue)
     if runtime.sender is not None:
         runtime.sender.wake()

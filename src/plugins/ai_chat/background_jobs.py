@@ -34,7 +34,7 @@ class BackgroundJobs:
 
     @staticmethod
     def hours(cursor, endpoint):
-        row = cursor.execute('SELECT agent_timeout_hours FROM conversation_settings WHERE scope_key=?',
+        row = cursor.execute('SELECT agent_timeout_hours FROM conversation_settings WHERE scope_key=%s',
             (endpoint.scope.key,)).fetchone()
         return row['agent_timeout_hours'] if row else 6
 
@@ -58,12 +58,12 @@ class BackgroundJobs:
             raise ValueError('后台任务时限必须是1–6小时。')
         cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended('gaoji-background-agents',0))")
         existing = cursor.execute('''SELECT b.* FROM background_jobs b JOIN durable_jobs j USING(job_id)
-            WHERE j.idempotency_key=?''', (key,)).fetchone()
+            WHERE j.idempotency_key=%s''', (key,)).fetchone()
         if existing:
             return dict(existing)
         if resume_job_id is not None:
             prev = cursor.execute(
-                'SELECT * FROM background_jobs WHERE job_id=? AND endpoint_key=?',
+                'SELECT * FROM background_jobs WHERE job_id=%s AND endpoint_key=%s',
                 (int(resume_job_id), source['endpoint_key']),
             ).fetchone()
             if prev is None:
@@ -74,7 +74,7 @@ class BackgroundJobs:
                 title = prev['title']
         if not independent:
             active = cursor.execute('''SELECT job_id FROM background_jobs
-                WHERE endpoint_key=? AND actor_key=? AND state IN ('queued','running') ORDER BY job_id''',
+                WHERE endpoint_key=%s AND actor_key=%s AND state IN ('queued','running') ORDER BY job_id''',
                 (source['endpoint_key'], source['actor_key'])).fetchall()
             if active:
                 names = '、'.join(f"job#{row['job_id']}" for row in active)
@@ -109,67 +109,67 @@ class BackgroundJobs:
                       job_id=job.job_id, task=task, title=title or task[:80], profile=profile,
                       created_at=now, deadline_at=now + hours * 3600)
         row = cursor.execute('INSERT INTO background_jobs (' + ','.join(fields) + ') VALUES (' +
-            ','.join('?' for _ in fields) + ') RETURNING *', tuple(fields.values())).fetchone()
+            ','.join('%s' for _ in fields) + ') RETURNING *', tuple(fields.values())).fetchone()
         return dict(row)
 
     def get(self, job_id):
         with self.transaction() as cursor:
-            row = cursor.execute('SELECT * FROM background_jobs WHERE job_id=?', (job_id,)).fetchone()
+            row = cursor.execute('SELECT * FROM background_jobs WHERE job_id=%s', (job_id,)).fetchone()
         return dict(row) if row else None
 
     def list(self, endpoint=None, actor=None, *, limit=20):
         with self.transaction() as cursor:
             if endpoint is not None and actor is not None:
-                where, args = 'WHERE endpoint_key=? AND actor_key=?', (endpoint, actor, limit)
+                where, args = 'WHERE endpoint_key=%s AND actor_key=%s', (endpoint, actor, limit)
             elif endpoint is not None:
-                where, args = 'WHERE endpoint_key=?', (endpoint, limit)
+                where, args = 'WHERE endpoint_key=%s', (endpoint, limit)
             else:
                 where, args = '', (limit,)
             rows = cursor.execute(f'''SELECT * FROM background_jobs {where}
-                ORDER BY (state IN ('queued','running')) DESC,created_at DESC,job_id DESC LIMIT ?''', args).fetchall()
+                ORDER BY (state IN ('queued','running')) DESC,created_at DESC,job_id DESC LIMIT %s''', args).fetchall()
         return [dict(row) for row in rows]
 
     def start(self, job_id):
         with self.transaction() as cursor:
             row = cursor.execute(
-                "UPDATE background_jobs SET state='running', started_at=COALESCE(started_at, ?) "
-                "WHERE job_id=? AND state IN ('queued', 'running') RETURNING *",
+                "UPDATE background_jobs SET state='running', started_at=COALESCE(started_at, %s) "
+                "WHERE job_id=%s AND state IN ('queued', 'running') RETURNING *",
                 (int(self.clock()), job_id),
             ).fetchone()
         return dict(row) if row else None
 
     def finish(self, job_id, *, state, error, report):
         with self.transaction() as cursor:
-            return cursor.execute('''UPDATE background_jobs SET state=CASE WHEN state='cancelled' THEN state ELSE ? END,
-                error=CASE WHEN state='cancelled' THEN error ELSE ? END,report=?,finished_at=? WHERE job_id=? RETURNING state''',
+            return cursor.execute('''UPDATE background_jobs SET state=CASE WHEN state='cancelled' THEN state ELSE %s END,
+                error=CASE WHEN state='cancelled' THEN error ELSE %s END,report=%s,finished_at=%s WHERE job_id=%s RETURNING state''',
                 (state, error, report, int(self.clock()), job_id)).fetchone()['state']
 
     def update(self, job_id, **fields):
         with self.transaction() as cursor:
-            cursor.execute('UPDATE background_jobs SET ' + ','.join(key + '=?' for key in fields) +
-                           ' WHERE job_id=?', (*fields.values(), job_id))
+            cursor.execute('UPDATE background_jobs SET ' + ','.join(key + '=%s' for key in fields) +
+                           ' WHERE job_id=%s', (*fields.values(), job_id))
 
     def steer(self, job_id, endpoint, actor=None, message=''):
         # Any admitted member in the same conversation can steer an active job.
         with self.transaction() as cursor:
             row = cursor.execute('''SELECT steering_json FROM background_jobs
-                WHERE job_id=? AND endpoint_key=? AND state IN ('queued','running') FOR UPDATE''',
+                WHERE job_id=%s AND endpoint_key=%s AND state IN ('queued','running') FOR UPDATE''',
                 (job_id, endpoint)).fetchone()
             if row is None:
                 raise ValueError('找不到当前会话里正在运行的任务。')
             messages = json.loads(row['steering_json']) + [message]
-            cursor.execute('UPDATE background_jobs SET steering_json=? WHERE job_id=?',
+            cursor.execute('UPDATE background_jobs SET steering_json=%s WHERE job_id=%s',
                            (json.dumps(messages, ensure_ascii=False), job_id))
 
     def cancel(self, job_id, endpoint, actor=None, *, allow_any_actor=False):
         with self.transaction() as cursor:
             if allow_any_actor or actor is None:
-                row = cursor.execute('''UPDATE background_jobs SET state='cancelled', finished_at=?, error='用户取消了任务'
-                    WHERE job_id=? AND endpoint_key=? AND state IN ('queued','running') RETURNING job_id''',
+                row = cursor.execute('''UPDATE background_jobs SET state='cancelled', finished_at=%s, error='用户取消了任务'
+                    WHERE job_id=%s AND endpoint_key=%s AND state IN ('queued','running') RETURNING job_id''',
                     (int(self.clock()), job_id, endpoint)).fetchone()
             else:
-                row = cursor.execute('''UPDATE background_jobs SET state='cancelled', finished_at=?, error='用户取消了任务'
-                    WHERE job_id=? AND endpoint_key=? AND actor_key=? AND state IN ('queued','running') RETURNING job_id''',
+                row = cursor.execute('''UPDATE background_jobs SET state='cancelled', finished_at=%s, error='用户取消了任务'
+                    WHERE job_id=%s AND endpoint_key=%s AND actor_key=%s AND state IN ('queued','running') RETURNING job_id''',
                     (int(self.clock()), job_id, endpoint, actor)).fetchone()
         if row:
             self.jobs.cancel(job_id)
@@ -180,33 +180,33 @@ class BackgroundJobs:
         with self.transaction() as cursor:
             # Jobs whose deadline already passed while host was down fail cleanly.
             cursor.execute('''UPDATE background_jobs SET state='failed',
-                error='任务超过创建时确定的截止时间；工作区文件保留。', finished_at=?
-                WHERE account_key=? AND state='running' AND deadline_at <= ?''',
+                error='任务超过创建时确定的截止时间；工作区文件保留。', finished_at=%s
+                WHERE account_key=%s AND state='running' AND deadline_at <= %s''',
                 (now, account_key, now))
             # Jobs still within their deadline stay 'running' so the new worker
             # reconnects to their container systemd unit immediately.
             cursor.execute('''UPDATE durable_jobs j
                 SET status='pending',
                     attempts=CASE WHEN j.attempts > 0 THEN j.attempts - 1 ELSE 0 END,
-                    next_attempt_at=?,
+                    next_attempt_at=%s,
                     lease_owner='',
                     lease_until=NULL,
-                    updated_at=?
+                    updated_at=%s
                 FROM background_jobs b
                 WHERE j.job_id = b.job_id
-                  AND b.account_key = ?
+                  AND b.account_key = %s
                   AND b.state = 'running'
-                  AND b.deadline_at > ?
+                  AND b.deadline_at > %s
                   AND j.status = 'running' ''',
                 (now, now, account_key, now))
 
     def pending_results(self, account_key):
         with self.transaction() as cursor:
             cursor.execute("""UPDATE background_jobs b SET state='failed',
-                error='任务尚未开始，后台队列已终止；请重新发起。', finished_at=?
-                FROM durable_jobs j WHERE b.job_id=j.job_id AND b.account_key=? AND b.state='queued'
+                error='任务尚未开始，后台队列已终止；请重新发起。', finished_at=%s
+                FROM durable_jobs j WHERE b.job_id=j.job_id AND b.account_key=%s AND b.state='queued'
                 AND j.status IN ('succeeded','failed','cancelled')""", (int(self.clock()), account_key))
-            rows = cursor.execute('''SELECT * FROM background_jobs WHERE account_key=?
+            rows = cursor.execute('''SELECT * FROM background_jobs WHERE account_key=%s
                 AND state NOT IN ('queued','running') AND delivered_at IS NULL ORDER BY job_id LIMIT 20''',
                 (account_key,)).fetchall()
         return [dict(row) for row in rows]

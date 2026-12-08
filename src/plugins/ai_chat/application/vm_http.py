@@ -41,7 +41,7 @@ _READ_HANDLERS = {
 def _status_payload(cursor, plan) -> dict[str, object]:
     meta = json.loads(plan["manifest_json"])["vm_request"]
     delivery = cursor.execute(
-        "SELECT status, wait_reason, last_error FROM deliveries WHERE plan_id=? ORDER BY part_index LIMIT 1",
+        "SELECT status, wait_reason, last_error FROM deliveries WHERE plan_id=%s ORDER BY part_index LIMIT 1",
         (plan["plan_id"],),
     ).fetchone()
     raw_status = delivery["status"] if delivery is not None else "failed"
@@ -182,14 +182,14 @@ class VMHTTP:
                 self._validate_request_id(identifier)
                 idem = self.plan_idem(self.sessions.lease.account_key, current.endpoint.key, identifier)
                 plan = cursor.execute(
-                    "SELECT * FROM delivery_plans WHERE idempotency_key=? AND endpoint_key=?",
+                    "SELECT * FROM delivery_plans WHERE idempotency_key=%s AND endpoint_key=%s",
                     (idem, current.endpoint.key),
                 ).fetchone()
             else:
                 if type(identifier) is not str or re.fullmatch(r"[0-9a-f]{32}", identifier) is None:
                     raise VMDenied("vm_action_not_found", 404)
                 plan = cursor.execute(
-                    "SELECT * FROM delivery_plans WHERE plan_id=? AND account_key=? AND endpoint_key=?",
+                    "SELECT * FROM delivery_plans WHERE plan_id=%s AND account_key=%s AND endpoint_key=%s",
                     (identifier, self.sessions.lease.account_key, current.endpoint.key),
                 ).fetchone()
             if plan is None or "vm_request" not in json.loads(plan["manifest_json"]):
@@ -201,7 +201,7 @@ class VMHTTP:
             assert_epoch(cursor, self.sessions.lease)
             idem = self.plan_idem(self.sessions.lease.account_key, current.endpoint.key, request_id)
             plan = cursor.execute(
-                "SELECT * FROM delivery_plans WHERE idempotency_key=? AND endpoint_key=?",
+                "SELECT * FROM delivery_plans WHERE idempotency_key=%s AND endpoint_key=%s",
                 (idem, current.endpoint.key),
             ).fetchone()
             if plan is None:

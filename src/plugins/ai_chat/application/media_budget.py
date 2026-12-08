@@ -28,7 +28,7 @@ class OCRUsage:
                 # Serialize these additional OCR calls for the actual scope;
                 # ordinary chat retains its existing UsageStore admission rules.
                 scope = session.inbound.scope.key
-                cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(?,0))',
+                cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
                                ('official-media-usage:' + scope,))
                 quota = usage.status(scope, now=now)
                 charge = reservation.reserved
@@ -55,7 +55,7 @@ class OCRUsage:
                 # while the provider was in flight still retains its real cost.
                 with self.session.service.runtime.deliveries.transaction() as cursor:
                     cursor.execute('''UPDATE usage_events SET source='official_ocr',
-                        input_tokens=?,output_tokens=?,cached_tokens=?
-                        WHERE usage_id=? AND scope_key=? AND source='official_ocr_bound' ''',
+                        input_tokens=%s,output_tokens=%s,cached_tokens=%s
+                        WHERE usage_id=%s AND scope_key=%s AND source='official_ocr_bound' ''',
                         (incoming,outgoing,cached,event,self.session.inbound.scope.key))
             await self.session.service.runtime._calls(write)

@@ -81,11 +81,11 @@ def assert_epoch(cursor: StoreCursor, token: LeaseToken, *, for_update: bool = F
     high, low = _lock_parts(token.advisory_key)
     try:
         row = cursor.execute("""SELECT a.fencing_epoch FROM platform_accounts a
-            WHERE a.account_key=? AND a.fencing_epoch=? AND a.holder_id=?
-              AND a.lock_backend_pid=? AND a.enabled=TRUE AND a.gateway_state<>'paused'
+            WHERE a.account_key=%s AND a.fencing_epoch=%s AND a.holder_id=%s
+              AND a.lock_backend_pid=%s AND a.enabled=TRUE AND a.gateway_state<>'paused'
               AND EXISTS (SELECT 1 FROM pg_catalog.pg_locks l
                   WHERE l.locktype='advisory' AND l.granted AND l.pid=a.lock_backend_pid
-                    AND l.classid::bigint=? AND l.objid::bigint=? AND l.objsubid=1
+                    AND l.classid::bigint=%s AND l.objid::bigint=%s AND l.objsubid=1
                     AND l.database=(SELECT d.oid FROM pg_catalog.pg_database d
                         WHERE d.datname=pg_catalog.current_database()))
             """ + ("FOR UPDATE OF a" if for_update else "FOR SHARE OF a"),

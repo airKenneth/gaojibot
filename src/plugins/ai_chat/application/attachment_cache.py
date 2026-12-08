@@ -37,10 +37,10 @@ class AttachmentCache:
         ) for node in body.nodes if isinstance(node, MediaNode) and node.source)
 
     def _find(self, endpoint, canonical_id, segment_index=None):
-        clause = '' if segment_index is None else ' AND idempotency_key=?'
+        clause = '' if segment_index is None else ' AND idempotency_key=%s'
         with self.jobs._transaction() as cursor:
-            rows = cursor.execute('''SELECT * FROM durable_jobs WHERE kind=? AND scope_key=?
-                AND payload_json::jsonb->>'canonical_id'=?''' + clause,
+            rows = cursor.execute('''SELECT * FROM durable_jobs WHERE kind=%s AND scope_key=%s
+                AND payload_json::jsonb->>'canonical_id'=%s''' + clause,
                 (account_job_kind('attachment', endpoint.account.key), endpoint.key,
                  str(canonical_id), *(() if segment_index is None else
                  (_key(endpoint, canonical_id, segment_index),)))).fetchall()

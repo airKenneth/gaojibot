@@ -78,8 +78,8 @@ def snapshot(database,*,dimension,days,as_of,scope_key='',limit=50,after=''):
     seek = position(after,query)
     since = max(0,as_of-days*86400)
     params = [since,as_of]
-    where = 'b.started_at>=? AND b.started_at<?'
-    if scope_key:where += ' AND b.scope_key=?'; params.append(scope_key)
+    where = 'b.started_at>=%s AND b.started_at<%s'
+    if scope_key:where += ' AND b.scope_key=%s'; params.append(scope_key)
     bucket = BUCKETS[dimension]
     base = 'WITH base AS (SELECT b.*,b.source_metadata_json::jsonb AS meta FROM model_usage_calls b WHERE '+where+') '
     groups = base+'SELECT b.scope_key,'+bucket+' AS bucket,'+METRICS+''',
@@ -92,8 +92,8 @@ def snapshot(database,*,dimension,days,as_of,scope_key='',limit=50,after=''):
         page = 'SELECT * FROM ('+groups+') AS g'
         values = list(params)
         if seek:
-            page += ' WHERE (g.scope_key,g.bucket)>(?,?)'; values.extend(seek)
-        rows = cursor.execute(page+' ORDER BY g.scope_key,g.bucket LIMIT ?',(*values,limit+1)).fetchall()
+            page += ' WHERE (g.scope_key,g.bucket)>(%s,%s)'; values.extend(seek)
+        rows = cursor.execute(page+' ORDER BY g.scope_key,g.bucket LIMIT %s',(*values,limit+1)).fetchall()
         count = cursor.execute('SELECT count(*) AS n FROM ('+groups+') AS grouped',params).fetchone()['n']
         totals = cursor.execute('SELECT '+METRICS+' FROM model_usage_calls b WHERE '+where,params).fetchone()
         connection.commit()

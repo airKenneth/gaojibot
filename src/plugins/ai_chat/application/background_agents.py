@@ -138,7 +138,7 @@ class BackgroundAgents:
     def check(self, cursor, row, *, scheduled=False):
         assert_epoch(cursor, self.token)
         endpoint, actor = EndpointKey.parse(row['endpoint_key']), ActorKey.parse(row['actor_key'])
-        route = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=?', (endpoint.key,)).fetchone()
+        route = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (endpoint.key,)).fetchone()
         if (endpoint.account.key != self.token.account_key or route is None
                 or route['generation'] != row['endpoint_generation'] or route['route_epoch'] != row['route_epoch']
                 or not self.runtime.store.admitted(cursor, endpoint, actor)):
@@ -233,7 +233,7 @@ class BackgroundAgents:
     def restore(self, row):
         with self.runtime.store.transaction() as cursor:
             endpoint, actor = self.check(cursor, row)
-            message = cursor.execute('SELECT * FROM messages WHERE canonical_message_id=?',
+            message = cursor.execute('SELECT * FROM messages WHERE canonical_message_id=%s',
                                      (row['canonical_message_id'],)).fetchone()
             role = self.source_role(cursor,endpoint,actor,row['canonical_message_id'],now=int(self.clock()))
         scope = ConversationScope.from_key(row['scope_key'])
@@ -251,7 +251,7 @@ class BackgroundAgents:
             current = cursor.execute('''SELECT j.status,j.lease_owner,j.lease_generation,j.lease_until,j.payload_json,
                 b.state,b.deadline_at,b.account_key,b.endpoint_key,b.actor_key,b.scope_key,b.canonical_message_id,
                 b.native_message_id,b.conversation_generation,b.endpoint_generation,b.route_epoch
-                FROM durable_jobs j JOIN background_jobs b USING(job_id) WHERE j.job_id=? ''' + lock,
+                FROM durable_jobs j JOIN background_jobs b USING(job_id) WHERE j.job_id=%s ''' + lock,
                 (job.job_id,)).fetchone()
             identity = ('account_key', 'endpoint_key', 'actor_key', 'scope_key', 'canonical_message_id',
                         'native_message_id', 'conversation_generation', 'endpoint_generation', 'route_epoch')
@@ -267,7 +267,7 @@ class BackgroundAgents:
                 payload = json.loads(current['payload_json'])
                 budget = payload.setdefault('search_budget', {})
                 result = change(budget)
-                cursor.execute('UPDATE durable_jobs SET payload_json=? WHERE job_id=?',
+                cursor.execute('UPDATE durable_jobs SET payload_json=%s WHERE job_id=%s',
                     (json.dumps(payload, ensure_ascii=False, separators=(',', ':')), job.job_id))
                 return result
         def check():

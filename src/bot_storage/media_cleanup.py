@@ -76,7 +76,7 @@ class LegacyMediaCleanup:
                     cleanup_kind, confirmation_token, candidate_count,
                     candidate_bytes, deleted_count, status, report_json,
                     requested_at
-                ) VALUES (?, ?, ?, ?, 0, 'running', '{}', ?)
+                ) VALUES (%s, %s, %s, %s, 0, 'running', '{}', %s)
                 RETURNING cleanup_id
                 """,
                 (self.KIND, expected, len(candidates),
@@ -96,7 +96,7 @@ class LegacyMediaCleanup:
                 cursor.execute(
                     """
                     DELETE FROM message_media AS ordinary
-                    WHERE ordinary.media_id = ?
+                    WHERE ordinary.media_id = %s
                       AND ordinary.media_kind = 'image'
                       AND ordinary.source_type <> 'qq-official.caption'
                       AND NOT EXISTS (
@@ -114,7 +114,7 @@ class LegacyMediaCleanup:
                 cursor.execute(
                     """
                     DELETE FROM media_blobs AS blob
-                    WHERE blob.media_id = ?
+                    WHERE blob.media_id = %s
                       AND NOT EXISTS (
                           SELECT 1 FROM message_media AS link
                           WHERE link.media_id = blob.media_id
@@ -131,7 +131,7 @@ class LegacyMediaCleanup:
                     cursor.execute(
                         """
                         DELETE FROM semantic_documents
-                        WHERE source_type = 'media' AND source_handle = ?
+                        WHERE source_type = 'media' AND source_handle = %s
                         """,
                         (f"media#{item.media_id}",),
                     )
@@ -261,7 +261,7 @@ class LegacyMediaCleanup:
                        requested_at, finished_at
                 FROM media_cleanup_runs
                 ORDER BY requested_at DESC, cleanup_id DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (min(max(int(limit), 1), 50),),
             ).fetchall()
@@ -282,8 +282,8 @@ class LegacyMediaCleanup:
             connection.execute(
                 """
                 UPDATE media_cleanup_runs
-                SET status = ?, deleted_count = ?, report_json = ?, finished_at = ?
-                WHERE cleanup_id = ?
+                SET status = %s, deleted_count = %s, report_json = %s, finished_at = %s
+                WHERE cleanup_id = %s
                 """,
                 (
                     status,

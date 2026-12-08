@@ -47,14 +47,14 @@ class GatewayRouter:
 
     def token_account(self, token):
         return self._query('''SELECT e.account_key FROM platform_vm_sessions s
-            JOIN platform_endpoints e ON e.endpoint_key=s.endpoint_key WHERE s.token_hash=?''', fingerprint(token))
+            JOIN platform_endpoints e ON e.endpoint_key=s.endpoint_key WHERE s.token_hash=%s''', fingerprint(token))
 
     def owner_account(self, owner):
         prefix = 'qqo:conversation:'
         if not owner.startswith(prefix):
             return None
         return self._query('''SELECT account_key FROM platform_endpoints
-            WHERE encode(sha256(convert_to(endpoint_key,'UTF8')),'hex')=?''', owner[len(prefix):])
+            WHERE encode(sha256(convert_to(endpoint_key,'UTF8')),'hex')=%s''', owner[len(prefix):])
 
     async def authorize(self, token, *, write=False):
         account_key = await self.calls(self.token_account, token)

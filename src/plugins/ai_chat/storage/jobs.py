@@ -126,8 +126,8 @@ class DurableJobStore:
                     status, priority, attempts, max_attempts,
                     next_attempt_at, lease_owner, lease_until,
                     result_json, last_error, created_at, updated_at, finished_at, resume_on_lease_loss
-                ) VALUES (?, ?, ?, ?, 'pending', ?, 0, ?, ?, '', NULL,
-                          '{}', '', ?, ?, NULL, ?)
+                ) VALUES (%s, %s, %s, %s, 'pending', %s, 0, %s, %s, '', NULL,
+                          '{}', '', %s, %s, NULL, %s)
                 ON CONFLICT(idempotency_key) DO NOTHING
                 """,
                 (
@@ -145,7 +145,7 @@ class DurableJobStore:
             )
             created = cursor.rowcount == 1
             row = cursor.execute(
-                "SELECT * FROM durable_jobs WHERE idempotency_key = ?",
+                "SELECT * FROM durable_jobs WHERE idempotency_key = %s",
                 (clean_key,),
             ).fetchone()
         if row is None:
@@ -169,20 +169,20 @@ class DurableJobStore:
         claimed: list[DurableJob] = []
         if kinds == ():
             return claimed
-        kind_clause = "" if kinds is None else " AND kind IN (" + ",".join("?" for _ in kinds) + ")"
-        scope_clause = "" if per_scope_limit is None else " AND (SELECT COUNT(*) FROM durable_jobs active WHERE active.scope_key=durable_jobs.scope_key AND active.kind=durable_jobs.kind AND active.status='running') < ?"
+        kind_clause = "" if kinds is None else " AND kind IN (" + ",".join("%s" for _ in kinds) + ")"
+        scope_clause = "" if per_scope_limit is None else " AND (SELECT COUNT(*) FROM durable_jobs active WHERE active.scope_key=durable_jobs.scope_key AND active.kind=durable_jobs.kind AND active.status='running') < %s"
         with self._transaction() as cursor:
             self._recover_expired(cursor, timestamp)
             lock_clause = "FOR UPDATE SKIP LOCKED"
             rows = cursor.execute(
                 f"""
                 SELECT * FROM durable_jobs
-                WHERE status = 'pending' AND next_attempt_at <= ?
+                WHERE status = 'pending' AND next_attempt_at <= %s
                   AND attempts < max_attempts
                   {kind_clause}
                   {scope_clause}
                 ORDER BY priority ASC, next_attempt_at ASC, job_id ASC
-                LIMIT ?
+                LIMIT %s
                 {lock_clause}
                 """,
                 (
@@ -194,7 +194,7 @@ class DurableJobStore:
             ).fetchall()
             for row in rows:
                 if per_scope_limit is not None:
-                    active = cursor.execute("SELECT COUNT(*) AS n FROM durable_jobs WHERE scope_key=? AND kind=? AND status='running'", (row["scope_key"], row["kind"])).fetchone()
+                    active = cursor.execute("SELECT COUNT(*) AS n FROM durable_jobs WHERE scope_key=%s AND kind=%s AND status='running'", (row["scope_key"], row["kind"])).fetchone()
                     if int(active["n"]) >= per_scope_limit:
                         continue
                 job_id = int(row["job_id"])
@@ -203,9 +203,9 @@ class DurableJobStore:
                     UPDATE durable_jobs
                     SET status = 'running', attempts = attempts + 1,
                         lease_generation = lease_generation + 1,
-                        lease_owner = ?, lease_until = ?, updated_at = ?,
+                        lease_owner = %s, lease_until = %s, updated_at = %s,
                         last_error = ''
-                    WHERE job_id = ? AND status = 'pending'
+                    WHERE job_id = %s AND status = 'pending'
                     """,
                     (
                         clean_owner,
@@ -217,7 +217,7 @@ class DurableJobStore:
                 if cursor.rowcount != 1:
                     continue
                 stored = cursor.execute(
-                    "SELECT * FROM durable_jobs WHERE job_id = ?",
+                    "SELECT * FROM durable_jobs WHERE job_id = %s",
                     (job_id,),
                 ).fetchone()
                 if stored is not None:
@@ -241,11 +241,11 @@ class DurableJobStore:
             cursor.execute(
                 """
                 UPDATE durable_jobs
-                SET status = 'succeeded', result_json = ?, lease_owner = '',
-                    lease_until = NULL, last_error = '', updated_at = ?,
-                    finished_at = ?
-                WHERE job_id = ? AND status = 'running' AND lease_owner = ?
-                  AND (CAST(? AS bigint) IS NULL OR (lease_generation=? AND lease_until>?))
+                SET status = 'succeeded', result_json = %s, lease_owner = '',
+                    lease_until = NULL, last_error = '', updated_at = %s,
+                    finished_at = %s
+                WHERE job_id = %s AND status = 'running' AND lease_owner = %s
+                  AND (CAST(%s AS bigint) IS NULL OR (lease_generation=%s AND lease_until>%s))
                 """,
                 (encoded_result, timestamp, timestamp, int(job_id), str(owner),
                  lease_generation, lease_generation, timestamp),
@@ -257,9 +257,9 @@ class DurableJobStore:
         timestamp = int(time.time() if now is None else now)
         with self._transaction() as cursor:
             cursor.execute("""UPDATE durable_jobs SET status='pending', attempts=attempts-1,
-                next_attempt_at=?, lease_owner='', lease_until=NULL, last_error=?, updated_at=?
-                WHERE job_id=? AND status='running' AND lease_owner=? AND attempts=? AND lease_until>?
-                AND lease_generation=?""",
+                next_attempt_at=%s, lease_owner='', lease_until=NULL, last_error=%s, updated_at=%s
+                WHERE job_id=%s AND status='running' AND lease_owner=%s AND attempts=%s AND lease_until>%s
+                AND lease_generation=%s""",
                 (timestamp + max(delay_seconds, 0), reason[:2000], timestamp,
                  job.job_id, job.lease_owner, job.attempts, timestamp, job.lease_generation))
             return cursor.rowcount == 1
@@ -277,9 +277,9 @@ class DurableJobStore:
             cursor.execute(
                 """
                 UPDATE durable_jobs
-                SET lease_until = ?, updated_at = ?
-                WHERE job_id = ? AND status = 'running' AND lease_owner = ?
-                  AND (CAST(? AS bigint) IS NULL OR (lease_generation=? AND lease_until>?))
+                SET lease_until = %s, updated_at = %s
+                WHERE job_id = %s AND status = 'running' AND lease_owner = %s
+                  AND (CAST(%s AS bigint) IS NULL OR (lease_generation=%s AND lease_until>%s))
                 """,
                 (
                     timestamp + self.lease_seconds,
@@ -309,8 +309,8 @@ class DurableJobStore:
             row = cursor.execute(
                 """
                 SELECT attempts, max_attempts FROM durable_jobs
-                WHERE job_id = ? AND status = 'running' AND lease_owner = ?
-                  AND (CAST(? AS bigint) IS NULL OR (lease_generation=? AND lease_until>?))
+                WHERE job_id = %s AND status = 'running' AND lease_owner = %s
+                  AND (CAST(%s AS bigint) IS NULL OR (lease_generation=%s AND lease_until>%s))
                 FOR UPDATE
                 """,
                 (int(job_id), str(owner), lease_generation, lease_generation, timestamp),
@@ -324,10 +324,10 @@ class DurableJobStore:
             cursor.execute(
                 """
                 UPDATE durable_jobs
-                SET status = ?, next_attempt_at = ?, lease_owner = '',
-                    lease_until = NULL, last_error = ?, updated_at = ?,
-                    finished_at = ?
-                WHERE job_id = ? AND status = 'running' AND lease_owner = ?
+                SET status = %s, next_attempt_at = %s, lease_owner = '',
+                    lease_until = NULL, last_error = %s, updated_at = %s,
+                    finished_at = %s
+                WHERE job_id = %s AND status = 'running' AND lease_owner = %s
                 """,
                 (
                     status,
@@ -348,8 +348,8 @@ class DurableJobStore:
                 """
                 UPDATE durable_jobs
                 SET status = 'cancelled', lease_owner = '', lease_until = NULL,
-                    updated_at = ?, finished_at = ?
-                WHERE job_id = ? AND status IN ('pending', 'running', 'failed')
+                    updated_at = %s, finished_at = %s
+                WHERE job_id = %s AND status IN ('pending', 'running', 'failed')
                 """,
                 (timestamp, timestamp, int(job_id)),
             )
@@ -358,7 +358,7 @@ class DurableJobStore:
     def get(self, job_id: int) -> DurableJob | None:
         with self._lock:
             row = self._connection.execute(
-                "SELECT * FROM durable_jobs WHERE job_id = ?",
+                "SELECT * FROM durable_jobs WHERE job_id = %s",
                 (int(job_id),),
             ).fetchone()
         return self._row(row) if row is not None else None
@@ -369,10 +369,10 @@ class DurableJobStore:
             cursor.execute(
                 """
                 UPDATE durable_jobs
-                SET status = 'pending', attempts = 0, next_attempt_at = ?,
+                SET status = 'pending', attempts = 0, next_attempt_at = %s,
                     lease_owner = '', lease_until = NULL, result_json = '{}',
-                    last_error = '', updated_at = ?, finished_at = NULL
-                WHERE job_id = ? AND status IN ('failed', 'cancelled')
+                    last_error = '', updated_at = %s, finished_at = NULL
+                WHERE job_id = %s AND status IN ('failed', 'cancelled')
                 """,
                 (timestamp, timestamp, int(job_id)),
             )
@@ -392,7 +392,7 @@ class DurableJobStore:
                        max_attempts, next_attempt_at, lease_owner, lease_until,
                        last_error, created_at, updated_at, finished_at
                 FROM durable_jobs
-                ORDER BY job_id DESC LIMIT ?
+                ORDER BY job_id DESC LIMIT %s
                 """,
                 (bounded,),
             ).fetchall()
@@ -419,15 +419,15 @@ class DurableJobStore:
                     ELSE 'failed'
                 END,
                 attempts = CASE WHEN resume_on_lease_loss=1 AND attempts>0 THEN attempts-1 ELSE attempts END,
-                next_attempt_at = ?, lease_owner = '', lease_until = NULL,
+                next_attempt_at = %s, lease_owner = '', lease_until = NULL,
                 last_error = 'worker lease expired; task recovered',
-                updated_at = ?,
+                updated_at = %s,
                 finished_at = CASE
                     WHEN resume_on_lease_loss=1 OR attempts < max_attempts THEN NULL
-                    ELSE ?
+                    ELSE %s
                 END
             WHERE status = 'running' AND lease_until IS NOT NULL
-              AND lease_until <= ?
+              AND lease_until <= %s
             """,
             (timestamp, timestamp, timestamp, timestamp),
         )

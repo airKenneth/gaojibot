@@ -20,29 +20,29 @@ def change(cursor, endpoint, action, *, now, actor, authorized):
     """Trusted host callback only; chat never supplies the authorized argument."""
     if not isinstance(endpoint,EndpointKey) or action not in OPERATIONS:
         raise ValueError('invalid_conversation_control')
-    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=? FOR UPDATE',(endpoint.account.key,))
-    if cursor.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=? AND account_key=?',(endpoint.key,endpoint.account.key)).fetchone() is None:
+    cursor.execute('SELECT account_key FROM platform_accounts WHERE account_key=%s FOR UPDATE',(endpoint.account.key,))
+    if cursor.execute('SELECT 1 FROM platform_endpoints WHERE endpoint_key=%s AND account_key=%s',(endpoint.key,endpoint.account.key)).fetchone() is None:
         raise ValueError('conversation_endpoint_missing')
     result = {'action':action,'status':'denied','text':'只有本群群主、管理员或宿主 owner 可以控制本会话。','cancelled_jobs':0}
     if authorized:
-        cursor.execute('INSERT INTO conversation_settings(scope_key) VALUES (?) ON CONFLICT DO NOTHING',(endpoint.scope.key,))
-        current = cursor.execute('SELECT * FROM conversation_settings WHERE scope_key=? FOR UPDATE',(endpoint.scope.key,)).fetchone()
+        cursor.execute('INSERT INTO conversation_settings(scope_key) VALUES (%s) ON CONFLICT DO NOTHING',(endpoint.scope.key,))
+        current = cursor.execute('SELECT * FROM conversation_settings WHERE scope_key=%s FOR UPDATE',(endpoint.scope.key,)).fetchone()
         if action == 'stop' and not current['stopped']:
-            cursor.execute('UPDATE conversation_settings SET stopped=TRUE,stop_generation=stop_generation+1 WHERE scope_key=?',(endpoint.scope.key,))
+            cursor.execute('UPDATE conversation_settings SET stopped=TRUE,stop_generation=stop_generation+1 WHERE scope_key=%s',(endpoint.scope.key,))
         elif action == 'start':
-            cursor.execute('UPDATE conversation_settings SET stopped=FALSE WHERE scope_key=?',(endpoint.scope.key,))
+            cursor.execute('UPDATE conversation_settings SET stopped=FALSE WHERE scope_key=%s',(endpoint.scope.key,))
         if action in {'stop','kill'}:
-            cursor.execute('UPDATE conversation_settings SET command_generation=command_generation+1 WHERE scope_key=?',(endpoint.scope.key,))
-            jobs = cursor.execute('''UPDATE background_jobs SET state='cancelled',finished_at=?,error='会话控制命令取消'
-                WHERE endpoint_key=? AND state IN ('queued','running') RETURNING job_id''',(now,endpoint.key)).fetchall()
+            cursor.execute('UPDATE conversation_settings SET command_generation=command_generation+1 WHERE scope_key=%s',(endpoint.scope.key,))
+            jobs = cursor.execute('''UPDATE background_jobs SET state='cancelled',finished_at=%s,error='会话控制命令取消'
+                WHERE endpoint_key=%s AND state IN ('queued','running') RETURNING job_id''',(now,endpoint.key)).fetchall()
             for job in jobs:
-                cursor.execute('''UPDATE durable_jobs SET status='cancelled',lease_owner='',lease_until=NULL,finished_at=?,updated_at=?
-                    WHERE job_id=? AND status IN ('pending','running')''',(now,now,job['job_id']))
+                cursor.execute('''UPDATE durable_jobs SET status='cancelled',lease_owner='',lease_until=NULL,finished_at=%s,updated_at=%s
+                    WHERE job_id=%s AND status IN ('pending','running')''',(now,now,job['job_id']))
             result['cancelled_jobs'] = len(jobs)
             result['cancelled_job_ids'] = [job['job_id'] for job in jobs]
         if action in {'stop','kill'}:
-            cursor.execute('''UPDATE background_jobs SET delivered_at=?,error=concat_ws('；',NULLIF(error,''),'会话控制已取消结果通知')
-                WHERE endpoint_key=? AND delivered_at IS NULL AND (?='stop' OR state='cancelled')''',(now,endpoint.key,action))
+            cursor.execute('''UPDATE background_jobs SET delivered_at=%s,error=concat_ws('；',NULLIF(error,''),'会话控制已取消结果通知')
+                WHERE endpoint_key=%s AND delivered_at IS NULL AND (%s='stop' OR state='cancelled')''',(now,endpoint.key,action))
         text = {'stop':'本会话已停止：消息仍记录，但不再回复普通消息；用 /start 恢复。',
             'start':'本会话已恢复；不会补答停止期间的消息。','kill':'已请求取消本会话的全部后台任务；停止状态不变。'}[action]
         if result['cancelled_jobs']:
@@ -63,7 +63,7 @@ def ingest(cursor, *, inbox_id, decoded, text, now, authority=None):
     """
     row = cursor.execute('''SELECT i.conversation_control,m.sender_actor_key FROM platform_inbound_events i
         JOIN messages m ON m.canonical_message_id=i.canonical_message_id
-        WHERE i.inbox_id=? AND i.account_key=? AND i.endpoint_key=? AND i.native_message_id=? FOR UPDATE OF i''',
+        WHERE i.inbox_id=%s AND i.account_key=%s AND i.endpoint_key=%s AND i.native_message_id=%s FOR UPDATE OF i''',
         (inbox_id,decoded.endpoint.account.key,decoded.endpoint.key,decoded.native_message_id)).fetchone()
     if row is None or row['sender_actor_key'] != decoded.actor.key:
         raise ValueError('control_inbox_missing')
@@ -84,15 +84,15 @@ def ingest(cursor, *, inbox_id, decoded, text, now, authority=None):
                 receipt['text'] = f'## 会话控制\n\n{summary}\n\n## 后台任务\n\n- {cancelled}'
     current = state(cursor,decoded.endpoint)
     from ..conversation_config import proactive_state
-    cursor.execute('''UPDATE platform_inbound_events SET conversation_generation=?,conversation_stopped=?,conversation_control=?,proactive_generation=?
-        WHERE inbox_id=?''',(current['stop_generation'],current['stopped'],json.dumps(receipt) if receipt else None,
+    cursor.execute('''UPDATE platform_inbound_events SET conversation_generation=%s,conversation_stopped=%s,conversation_control=%s,proactive_generation=%s
+        WHERE inbox_id=%s''',(current['stop_generation'],current['stopped'],json.dumps(receipt) if receipt else None,
             proactive_state(cursor,decoded.endpoint)[1],inbox_id))
     return receipt,current
 
 
 def receipt_result(cursor, inbox_id, parsed):
     """The command reply is the receipt the inbox transaction already applied."""
-    row = cursor.execute('SELECT conversation_control FROM platform_inbound_events WHERE inbox_id=?',
+    row = cursor.execute('SELECT conversation_control FROM platform_inbound_events WHERE inbox_id=%s',
         (inbox_id,)).fetchone()
     result = row['conversation_control'] if row else None
     if result is None or result['action'] != parsed.name:

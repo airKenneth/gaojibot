@@ -54,7 +54,7 @@ class PostgresJsonState:
     def load(self) -> Any | None:
         with self._lock:
             row = self._connection.execute(
-                "SELECT payload_json FROM state_blobs WHERE namespace = ?",
+                "SELECT payload_json FROM state_blobs WHERE namespace = %s",
                 (self.namespace,),
             ).fetchone()
         if row is None:
@@ -77,7 +77,7 @@ class PostgresJsonState:
                 cursor.execute(
                     """
                     INSERT INTO state_blobs(namespace, payload_json, updated_at)
-                    VALUES (?, ?, ?)
+                    VALUES (%s, %s, %s)
                     ON CONFLICT(namespace) DO UPDATE SET
                         payload_json = excluded.payload_json,
                         updated_at = excluded.updated_at

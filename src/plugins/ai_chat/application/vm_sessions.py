@@ -63,7 +63,7 @@ class VMSessions:
         assert_epoch(cursor,self.lease,for_update=rotate)
         if not isinstance(endpoint,EndpointKey) or endpoint.account.key!=self.lease.account_key:
             raise PermissionError('vm_endpoint_unavailable')
-        row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=? FOR UPDATE',
+        row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s FOR UPDATE',
             (endpoint.key,)).fetchone()
         if row is None or row['membership_state']!='present' or row['binding_state']=='revoked':
             raise PermissionError('vm_endpoint_unavailable')
@@ -94,7 +94,7 @@ class VMSessions:
             row = cursor.execute('''INSERT INTO platform_vm_sessions
                 (endpoint_key,sandbox_id,boot_id,token_hash,token_generation,account_epoch,
                  endpoint_generation,route_epoch,created_at,updated_at)
-                VALUES (?,?,?,?,1,?,?,?,?,?) ON CONFLICT(endpoint_key) DO UPDATE SET
+                VALUES (%s,%s,%s,%s,1,%s,%s,%s,%s,%s) ON CONFLICT(endpoint_key) DO UPDATE SET
                   sandbox_id=excluded.sandbox_id,boot_id=excluded.boot_id,token_hash=excluded.token_hash,
                   token_generation=platform_vm_sessions.token_generation+1,
                   account_epoch=excluded.account_epoch,endpoint_generation=excluded.endpoint_generation,
@@ -113,13 +113,13 @@ class VMSessions:
             route = self._route(cursor,endpoint,rotate=True)
             if (route['generation'],route['route_epoch'])!=expected_route:
                 raise PermissionError('vm_route_replaced')
-            row = cursor.execute('SELECT * FROM platform_vm_sessions WHERE endpoint_key=?',(endpoint.key,)).fetchone()
+            row = cursor.execute('SELECT * FROM platform_vm_sessions WHERE endpoint_key=%s',(endpoint.key,)).fetchone()
             if (row is None or row['revoked_at'] is not None or row['sandbox_id']!=sandbox_id
                     or row['boot_id']!=observed['boot_id'] or row['token_hash']!=observed['token_hash']
                     or (row['endpoint_generation'],row['route_epoch'])!=expected_route):
                 return None
-            updated = cursor.execute('''UPDATE platform_vm_sessions SET account_epoch=?,updated_at=?
-                WHERE endpoint_key=? RETURNING *''',(self.lease.epoch,int(self.clock()),endpoint.key)).fetchone()
+            updated = cursor.execute('''UPDATE platform_vm_sessions SET account_epoch=%s,updated_at=%s
+                WHERE endpoint_key=%s RETURNING *''',(self.lease.epoch,int(self.clock()),endpoint.key)).fetchone()
             return source(updated)
 
     def discard(self, current):
@@ -128,8 +128,8 @@ class VMSessions:
             assert_epoch(cursor,self.lease,for_update=True)
             if current.endpoint.account.key!=self.lease.account_key:
                 raise PermissionError('vm_endpoint_unavailable')
-            cursor.execute('''UPDATE platform_vm_sessions SET revoked_at=?,updated_at=?
-                WHERE endpoint_key=? AND token_hash=?''',
+            cursor.execute('''UPDATE platform_vm_sessions SET revoked_at=%s,updated_at=%s
+                WHERE endpoint_key=%s AND token_hash=%s''',
                 (int(self.clock()),int(self.clock()),current.endpoint.key,current.token_hash))
 
     def _current(self, cursor, row):
@@ -144,7 +144,7 @@ class VMSessions:
     def authenticate_cursor(self, cursor, token):
         digest = fingerprint(token)
         assert_epoch(cursor,self.lease)
-        row = cursor.execute('SELECT * FROM platform_vm_sessions WHERE token_hash=?',(digest,)).fetchone()
+        row = cursor.execute('SELECT * FROM platform_vm_sessions WHERE token_hash=%s',(digest,)).fetchone()
         return self._current(cursor,row)
 
     def authenticate(self, token):
@@ -154,7 +154,7 @@ class VMSessions:
     def check(self, cursor, current):
         """Recheck a host-authenticated source inside each short action transaction."""
         assert_epoch(cursor,self.lease)
-        row = cursor.execute('SELECT * FROM platform_vm_sessions WHERE endpoint_key=?',
+        row = cursor.execute('SELECT * FROM platform_vm_sessions WHERE endpoint_key=%s',
             (current.endpoint.key,)).fetchone()
         if self._current(cursor,row)!=current:
             raise PermissionError('vm_token_revoked')
@@ -165,12 +165,12 @@ class VMSessions:
         with self.transaction() as cursor:
             assert_epoch(cursor,self.lease,for_update=True)
             if idle_owner is not None:
-                agents = cursor.execute("SELECT DISTINCT endpoint_key FROM background_jobs WHERE account_key=? AND state IN ('queued','running')",
+                agents = cursor.execute("SELECT DISTINCT endpoint_key FROM background_jobs WHERE account_key=%s AND state IN ('queued','running')",
                     (self.lease.account_key,)).fetchall()
                 if any(workspace_owner(EndpointKey.parse(row['endpoint_key']))==idle_owner for row in agents):
                     return False
-            cursor.execute('''UPDATE platform_vm_sessions SET revoked_at=?,updated_at=? WHERE sandbox_id=?
-                AND endpoint_key IN (SELECT endpoint_key FROM platform_endpoints WHERE account_key=?)''',
+            cursor.execute('''UPDATE platform_vm_sessions SET revoked_at=%s,updated_at=%s WHERE sandbox_id=%s
+                AND endpoint_key IN (SELECT endpoint_key FROM platform_endpoints WHERE account_key=%s)''',
                 (int(self.clock()),int(self.clock()),sandbox_id,self.lease.account_key))
             return True
 
@@ -179,5 +179,5 @@ class VMSessions:
             assert_epoch(cursor,self.lease,for_update=True)
             if endpoint.account.key!=self.lease.account_key:
                 raise PermissionError('vm_endpoint_unavailable')
-            cursor.execute('''UPDATE platform_vm_sessions SET revoked_at=?,updated_at=? WHERE endpoint_key=?''',
+            cursor.execute('''UPDATE platform_vm_sessions SET revoked_at=%s,updated_at=%s WHERE endpoint_key=%s''',
                 (int(self.clock()),int(self.clock()),endpoint.key))

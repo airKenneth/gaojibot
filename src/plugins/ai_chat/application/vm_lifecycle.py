@@ -43,7 +43,7 @@ class VMLifecycle:
         with self.transaction() as cursor:
             assert_epoch(cursor, self.lease)
             rows = cursor.execute(
-                'SELECT endpoint_key,generation,route_epoch FROM platform_endpoints WHERE account_key=?',
+                'SELECT endpoint_key,generation,route_epoch FROM platform_endpoints WHERE account_key=%s',
                 (self.lease.account_key,),
             ).fetchall()
             for row in rows:

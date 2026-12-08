@@ -75,7 +75,7 @@ class TurnPlatform:
         now = int(self._clock())
         with self.outbox.deliveries.transaction() as cursor:
             assert_epoch(cursor, self.execution.token)
-            route = cursor.execute("SELECT * FROM platform_endpoints WHERE account_key=? AND endpoint_key=? FOR UPDATE",
+            route = cursor.execute("SELECT * FROM platform_endpoints WHERE account_key=%s AND endpoint_key=%s FOR UPDATE",
                                    (self.account.key, self.endpoint.key)).fetchone()
             if route is None:
                 return TurnReadiness("endpoint_unavailable")
@@ -140,7 +140,7 @@ class TurnPlatform:
             expires_at=handle.deadline_at, purpose=handle.result_purpose,
             source_native_message_id=self.inbound.native_message_id, transaction_cursor=cursor,
         )
-        cursor.execute("UPDATE platform_turn_executions SET checkpoint_json=NULL,state='handed_off',plan_id=?,handed_off_at=?,updated_at=? WHERE execution_id=?",
+        cursor.execute("UPDATE platform_turn_executions SET checkpoint_json=NULL,state='handed_off',plan_id=%s,handed_off_at=%s,updated_at=%s WHERE execution_id=%s",
                        (ref.plan_id, now, now, handle.execution_id))
         return ref.plan_id
 
@@ -196,7 +196,7 @@ class TurnPlatform:
                 now = int(self._clock())
                 with self.outbox.deliveries.transaction() as cursor:
                     plan_id = self.enqueue_reply(cursor, request.body, now=now)
-                    rows = cursor.execute("SELECT delivery_id FROM deliveries WHERE plan_id=? ORDER BY part_index",
+                    rows = cursor.execute("SELECT delivery_id FROM deliveries WHERE plan_id=%s ORDER BY part_index",
                                           (plan_id,)).fetchall()
                     return SendOutcome("pending", receipt={"plan_id": plan_id,
                         "delivery_ids": tuple(row["delivery_id"] for row in rows)}, reason="delivery_pending")

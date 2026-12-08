@@ -37,8 +37,8 @@ def bot_streak(cursor: Any, endpoint_key: str, now: int) -> int:
     """Inbound bot messages since the latest human message in this endpoint."""
     rows = cursor.execute(
         """SELECT direction, raw_event_json FROM messages
-        WHERE source_endpoint_key=? AND occurred_at>=?
-        ORDER BY canonical_message_id DESC LIMIT ?""",
+        WHERE source_endpoint_key=%s AND occurred_at>=%s
+        ORDER BY canonical_message_id DESC LIMIT %s""",
         (endpoint_key, int(now) - WINDOW_SECONDS, _SCAN),
     ).fetchall()
     streak = 0
