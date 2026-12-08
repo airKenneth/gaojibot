@@ -61,7 +61,7 @@ class OfficialSender(SenderPump):
         except LeaseLost:
             self._halt()
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report optional bot-state probe failure and keep sender progress
             frames = traceback.extract_tb(error.__traceback__)[-4:]
             logging.getLogger(__name__).warning('QQ bot_state failed: %s %s', type(error).__name__,
                 ' > '.join(f'{frame.name}:{frame.lineno}' for frame in frames))
