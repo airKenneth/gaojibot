@@ -1,5 +1,6 @@
 """Two OS processes start the same two-account application on local fakes."""
 import asyncio
+from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
@@ -94,7 +95,7 @@ class ApplicationCompetitionTests(unittest.IsolatedAsyncioTestCase):
                                            'lock_backend_pid': ready['leases'][platform]['backend_pid']})
                 await asyncio.gather(
                     qq.emit('C2C_MESSAGE_CREATE', {'id': 'TEST_COMPETITION', 'content': 'TEST_QQ',
-                        'author': {'user_openid': both.NATIVE}, 'timestamp': both.datetime.now(both.timezone.utc).isoformat()}),
+                        'author': {'user_openid': both.NATIVE}, 'timestamp': datetime.now(UTC).isoformat()}),
                     discord.emit('MESSAGE_CREATE', both.message(id='TEST_COMPETITION', guild_id=None,
                         channel_id=both.NATIVE, author={**both.USER, 'id': both.NATIVE}, content='TEST_DISCORD')))
                 await self.wait(lambda: len(self.rows("SELECT * FROM deliveries WHERE status='committed'")) == 2)

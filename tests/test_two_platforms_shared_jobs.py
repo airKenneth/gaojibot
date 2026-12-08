@@ -1,6 +1,7 @@
 """Two real account compositions share the job worker and VM callback router."""
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -64,7 +65,7 @@ class SharedJobAndVMTests(unittest.IsolatedAsyncioTestCase):
     async def seed(self, qq, discord):
         await asyncio.gather(
             qq.emit('C2C_MESSAGE_CREATE', {'id': 'TEST_SOURCE', 'content': 'TEST_QQ',
-                'author': {'user_openid': both.NATIVE}, 'timestamp': both.datetime.now(both.timezone.utc).isoformat()}),
+                'author': {'user_openid': both.NATIVE}, 'timestamp': datetime.now(UTC).isoformat()}),
             discord.emit('MESSAGE_CREATE', both.message(id='TEST_SOURCE', guild_id=None, channel_id=both.NATIVE,
                 author={**both.USER, 'id': both.NATIVE}, content='TEST_DISCORD')))
         await self.wait(lambda: len(self.rows("SELECT * FROM deliveries WHERE status='committed'")) == 2)
