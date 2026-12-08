@@ -165,7 +165,7 @@ async def execute(turn, arguments):
     if raw_path:
         try:
             rel_path = workspace_path(raw_path)
-        except Exception:
+        except ValueError:
             return json.dumps({"ok": False, "code": "invalid_path", "error": "path 必须是 /work 下的合法相对路径。"}, ensure_ascii=False)
     else:
         rel_path = f"generated/img_{int(time.time())}_{secrets.token_hex(3)}.png"
