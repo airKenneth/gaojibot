@@ -8,6 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
+from src.bot_storage import PostgresDatabase
+
 
 T = TypeVar("T")
 _RESOURCE_KEY = re.compile(r"^[a-z0-9][a-z0-9:._-]{0,199}$")
@@ -34,10 +36,8 @@ class MutationResult:
 class AdminControlStore:
     """Serializes admin mutations and keeps their versions and audit trail."""
 
-    def __init__(self, database: Any = None) -> None:
-        self._database = (
-            database if callable(getattr(database, "store_connection", None)) else None
-        )
+    def __init__(self, database: PostgresDatabase | None = None) -> None:
+        self._database = database
         self._lock = threading.RLock()
         self._memory_versions: dict[str, int] = {}
         self._memory_audit: list[dict[str, object]] = []

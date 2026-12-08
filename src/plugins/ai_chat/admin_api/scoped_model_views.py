@@ -48,7 +48,7 @@ def scoped_model_rows(catalog: Any, preferences: Any, reasoning: Any, ledger: An
         except (OSError, RuntimeError, TypeError, ValueError):
             observed_scopes = []
         for scope in observed_scopes:
-            if scope.kind == "group" and scope.platform != "onebot-v11" and getattr(scope, "account", None) is not None:
+            if scope.kind == "group" and scope.platform != "onebot-v11" and scope.account is not None:
                 scopes[scope.key] = scope
     rows = []
     for key, scope in sorted(scopes.items()):

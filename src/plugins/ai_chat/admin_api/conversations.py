@@ -75,7 +75,7 @@ def create_router(context):
             cursor.close()
             connection.close()
         account = services.accounts.get(endpoint.account.key)
-        notify = getattr(account.adapter,'control_changed',None) if account is not None else None
+        notify = account.adapter.control_changed if account is not None else None
         if notify is not None:
             notify(endpoint.key,result.value)
         context.event_broker.publish('conversations','tasks','backgroundAgents')

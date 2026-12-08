@@ -6,7 +6,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.bot_security.store import SecurityStore
+from src.bot_storage import PostgresDatabase
 from ..application.accounts import AccountRuntime
+from ..model_preferences import ModelPreferenceStore
 
 
 
@@ -27,8 +29,8 @@ class AdminServices:
     model_catalog: Any = None
     llm_gateway: Any = None
     local_model: Any = None
-    model_preferences: Any = None
-    reasoning_preferences: Any = None
+    model_preferences: ModelPreferenceStore | None = None
+    reasoning_preferences: ModelPreferenceStore | None = None
     user_profiles: Any = None
     message_ledger: Any = None
     conversations: Any = None
@@ -39,7 +41,7 @@ class AdminServices:
     media_cleanup: Any = None
     vision_worker: Any = None
     turn_journal: Any = None
-    database: Any = None
+    database: PostgresDatabase | None = None
     telemetry: Any = None
     console_store: SecurityStore | None = None
     accounts: dict[str, AccountRuntime] = field(default_factory=dict)

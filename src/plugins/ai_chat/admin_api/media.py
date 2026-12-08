@@ -151,9 +151,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             raise HTTPException(status_code=422, detail="媒体编号必须是正整数")
         if review.state not in {"approved", "pending", "rejected"}:
             raise HTTPException(status_code=422, detail="审核状态无效")
-        if services.media_library is None or not callable(
-            getattr(services.media_library, "set_review_state", None)
-        ):
+        if services.media_library is None:
             raise HTTPException(status_code=503, detail="媒体审核服务不可用")
         try:
             result = mutate(

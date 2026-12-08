@@ -208,7 +208,7 @@ class AdminRealtimeMonitor:
 
     def _database_counters(self) -> dict[str, tuple[int, int, int]] | None:
         database = self.services.database
-        if database is None or not callable(getattr(database, "store_connection", None)):
+        if database is None:
             return None
         try:
             connection = database.store_connection()
@@ -243,9 +243,8 @@ class AdminRealtimeMonitor:
             self.services.model_preferences,
             self.services.reasoning_preferences,
         ):
-            items = getattr(store, "items", None)
-            if callable(items):
-                values.extend((str(key), str(value)) for key, value in items())
+            if store is not None:
+                values.extend((str(key), str(value)) for key, value in store.items())
         return tuple(sorted(values))
 
     def _task_signature(self) -> tuple[tuple[str, str], ...]:

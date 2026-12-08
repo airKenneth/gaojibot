@@ -34,7 +34,9 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             return versioned("local-model", {"configured": False})
         snapshot = runtime.snapshot()
         health = services.llm_gateway.health_snapshot().get(runtime.profile.name, {}) if services.llm_gateway else {}
-        selected = getattr(services.settings, "model_simple_chat_profile", "") == runtime.profile.name
+        settings = services.settings
+        selected = (settings is not None
+                    and settings.model_simple_chat_profile == runtime.profile.name)
         return versioned("local-model", {
             **snapshot, "configured": True,
             "simple_chat_selected": selected,
@@ -86,21 +88,22 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         authorize(authorization)
         if group_id <= 0:
             raise HTTPException(status_code=422, detail="群号必须是正整数")
-        if services.model_preferences is None:
+        preferences = services.model_preferences
+        if preferences is None:
             raise HTTPException(status_code=503, detail="模型偏好存储不可用")
         profile = _admin_model_profile(services.model_catalog, selection.profile)
 
         def update_group_model(_version: int) -> dict[str, object]:
             _preserve_admin_model_selections(
                 services.model_catalog,
-                services.model_preferences,
+                preferences,
                 services.settings,
                 group_id,
             )
             if profile is None:
-                services.model_preferences.clear_group_default(group_id)
+                preferences.clear_group_default(group_id)
             else:
-                services.model_preferences.set_group_default(group_id, profile.name)
+                preferences.set_group_default(group_id, profile.name)
             return {"profile": profile.name if profile is not None else None}
 
         result = mutate(
@@ -108,7 +111,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             "groups",
             action="group.model.set",
             target=str(group_id),
-            before={"profile": services.model_preferences.get_group_default(group_id)},
+            before={"profile": preferences.get_group_default(group_id)},
             operation=update_group_model,
         )
         event_broker.publish("groups", "overview")
@@ -129,7 +132,8 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         authorize(authorization)
         if group_id <= 0:
             raise HTTPException(status_code=422, detail="群号必须是正整数")
-        if services.model_preferences is None:
+        preferences = services.model_preferences
+        if preferences is None:
             raise HTTPException(status_code=503, detail="群状态存储不可用")
         result = mutate(
             mutation_info,
@@ -137,15 +141,10 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             action="group.enabled.set",
             target=str(group_id),
             before={
-                "enabled": services.model_preferences.get_group_enabled_override(
-                    group_id
-                )
+                "enabled": preferences.get_group_enabled_override(group_id)
             },
             operation=lambda _version: (
-                services.model_preferences.set_group_enabled(
-                    group_id,
-                    selection.enabled,
-                )
+                preferences.set_group_enabled(group_id, selection.enabled)
                 or {"enabled": selection.enabled}
             ),
         )
@@ -166,7 +165,8 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         authorize(authorization)
         if group_id <= 0:
             raise HTTPException(status_code=422, detail="群号必须是正整数")
-        if services.model_preferences is None:
+        preferences = services.model_preferences
+        if preferences is None:
             raise HTTPException(status_code=503, detail="群状态存储不可用")
         result = mutate(
             mutation_info,
@@ -175,16 +175,11 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             target=str(group_id),
             before={
                 "enabled": (
-                    services.model_preferences.get_group_vision_auto_describe_override(
-                        group_id
-                    )
+                    preferences.get_group_vision_auto_describe_override(group_id)
                 )
             },
             operation=lambda _version: (
-                services.model_preferences.set_group_vision_auto_describe(
-                    group_id,
-                    selection.enabled,
-                )
+                preferences.set_group_vision_auto_describe(group_id, selection.enabled)
                 or {"vision_auto_describe": selection.enabled}
             ),
         )
@@ -206,16 +201,17 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         authorize(authorization)
         if group_id <= 0 or user_id <= 0:
             raise HTTPException(status_code=422, detail="群号和 QQ 号必须是正整数")
-        if services.model_preferences is None:
+        preferences = services.model_preferences
+        if preferences is None:
             raise HTTPException(status_code=503, detail="模型偏好存储不可用")
         profile = _admin_model_profile(services.model_catalog, selection.profile)
         conversation_id = f"group:{group_id}:user:{user_id}"
 
         def update_user_model(_version: int) -> dict[str, object]:
             if profile is None:
-                services.model_preferences.clear(conversation_id)
+                preferences.clear(conversation_id)
             else:
-                services.model_preferences.set(conversation_id, profile.name)
+                preferences.set(conversation_id, profile.name)
             return {"profile": profile.name if profile is not None else None}
 
         result = mutate(
@@ -224,9 +220,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             action="group.user-model.set",
             target=f"{group_id}:{user_id}",
             before={
-                "profile": services.model_preferences.get_explicit(conversation_id)
-                if callable(getattr(services.model_preferences, "get_explicit", None))
-                else dict(services.model_preferences.items()).get(conversation_id)
+                "profile": preferences.get_explicit(conversation_id)
             },
             operation=update_user_model,
         )

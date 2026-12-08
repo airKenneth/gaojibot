@@ -114,6 +114,35 @@ class AdminRouterBoundaryTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(method.lower(), paths[mounted])
         self.assertFalse(any("/v1/v1/" in path for path in paths))
 
+    async def test_local_model_without_optional_settings_is_not_selected(self):
+        app = FastAPI()
+        runtime = SimpleNamespace(
+            profile=SimpleNamespace(name="TEST_PROFILE", circuit_breaker_enabled=True),
+            snapshot=lambda: {"ready": False},
+        )
+        register_admin(
+            app,
+            AdminServices(
+                version="router-test",
+                started_at=1,
+                settings=None,
+                local_model=runtime,
+            ),
+            test_case=self,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="https://test",
+            headers={"Origin": "https://test"},
+        ) as client:
+            login = await client.post("/bot-admin/api/v1/auth/login", json={
+                "username": "kenneth", "password": PASSWORD,
+            })
+            self.assertEqual(login.status_code, 200, login.text)
+            response = await client.get("/bot-admin/api/local-model")
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertFalse(response.json()["simple_chat_selected"])
+
     async def test_every_api_route_rejects_anonymous_requests_before_validation(self):
         operations = list(self.api_operations(self.app))
         self.assertGreater(len(operations), 100)

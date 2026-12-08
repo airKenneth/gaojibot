@@ -37,7 +37,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             return versioned("sandboxes", {
                 "items": [],
                 "active_commands": 0,
-                "backend": getattr(services.sandbox_manager, "backend", "oci"),
+                "backend": services.sandbox_manager.backend,
                 "configured": True,
                 "available": False,
                 "error": str(exc)[:500],

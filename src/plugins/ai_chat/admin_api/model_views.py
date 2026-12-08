@@ -5,19 +5,22 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from ..config import Settings
+from ..llm_gateway import LLMGateway
 from ..model_catalog import SUPPORTED_REASONING_EFFORTS
+from ..model_preferences import ModelPreferenceStore
 from .scoped_model_views import scoped_model_rows
 
 
 def _model_overview(
     catalog: Any,
-    gateway: Any = None,
+    gateway: LLMGateway | None = None,
 ) -> dict[str, object]:
     if catalog is None:
         return {"default": "", "profiles": []}
     health = (
         gateway.health_snapshot()
-        if gateway is not None and hasattr(gateway, "health_snapshot")
+        if gateway is not None
         else {}
     )
     return {
@@ -80,33 +83,26 @@ def _admin_reasoning_effort(requested: str | None) -> str | None:
     return normalized
 
 
-def _explicit_preference(preferences: Any, key: str) -> str | None:
-    getter = getattr(preferences, "get_explicit", None)
-    if callable(getter):
-        return getter(key)
-    return dict(preferences.items()).get(key)
+def _explicit_preference(preferences: ModelPreferenceStore, key: str) -> str | None:
+    return preferences.get_explicit(key)
 
 
 def _preserve_admin_model_selections(
     catalog: Any,
-    preferences: Any,
-    settings: Any,
+    preferences: ModelPreferenceStore,
+    settings: Settings | None,
     group_id: int,
 ) -> None:
     """Keep the admin lane independent when the shared member model changes."""
     admin_user_ids = set(
-        getattr(settings, "admin_user_ids", set()) or set()
+        (settings.admin_user_ids if settings is not None else set()) or set()
     )
     if not admin_user_ids or catalog is None:
         return
 
-    dynamic_default = (
-        preferences.get_group_default(group_id)
-        if hasattr(preferences, "get_group_default")
-        else None
-    )
+    dynamic_default = preferences.get_group_default(group_id)
     deployed_default = (
-        (getattr(settings, "group_model_profiles", {}) or {}).get(group_id)
+        (settings.group_model_profiles or {}).get(group_id)
         if settings is not None
         else None
     )
@@ -138,9 +134,9 @@ _GROUP_MEMBER_REASONING_PATTERN = re.compile(
 
 def _group_model_overview(
     catalog: Any,
-    preferences: Any,
-    reasoning_preferences: Any,
-    settings: Any,
+    preferences: ModelPreferenceStore | None,
+    reasoning_preferences: ModelPreferenceStore | None,
+    settings: Settings | None,
     message_ledger: Any,
     user_profiles: Any = None,
 ) -> dict[str, object]:
@@ -150,11 +146,9 @@ def _group_model_overview(
     default_profile = catalog.default
     group_ids: set[int] = set()
     if settings is not None:
-        group_ids.update(getattr(settings, "enabled_groups", set()) or set())
-        group_ids.update(getattr(settings, "disabled_groups", set()) or set())
-        group_ids.update(
-            (getattr(settings, "group_model_profiles", {}) or {}).keys()
-        )
+        group_ids.update(settings.enabled_groups)
+        group_ids.update(settings.disabled_groups)
+        group_ids.update(settings.group_model_profiles.keys())
 
     if message_ledger is not None:
         try:
@@ -231,7 +225,7 @@ def _group_model_overview(
 
     rows: list[dict[str, object]] = []
     admin_user_ids = set(
-        getattr(settings, "admin_user_ids", set()) or set()
+        (settings.admin_user_ids if settings is not None else set()) or set()
     )
     for group_id in sorted(group_ids):
         overrides = sorted(
@@ -244,10 +238,7 @@ def _group_model_overview(
             else True
         )
         enabled_override = None
-        if preferences is not None and hasattr(
-            preferences,
-            "get_group_enabled_override",
-        ):
+        if preferences is not None:
             enabled_override = preferences.get_group_enabled_override(group_id)
         enabled = (
             enabled_override
@@ -255,15 +246,12 @@ def _group_model_overview(
             else deployed_enabled
         )
         vision_override = None
-        if preferences is not None and hasattr(
-            preferences,
-            "get_group_vision_auto_describe_override",
-        ):
+        if preferences is not None:
             vision_override = preferences.get_group_vision_auto_describe_override(
                 group_id
             )
         vision_deployed = bool(
-            getattr(settings, "vision_auto_describe", False)
+            settings.vision_auto_describe
             if settings is not None
             else False
         )
@@ -271,12 +259,12 @@ def _group_model_overview(
             vision_override if vision_override is not None else vision_deployed
         )
         deployed_group_default = (
-            (getattr(settings, "group_model_profiles", {}) or {}).get(group_id)
+            (settings.group_model_profiles or {}).get(group_id)
             if settings is not None
             else None
         )
         dynamic_group_default = None
-        if preferences is not None and hasattr(preferences, "get_group_default"):
+        if preferences is not None:
             dynamic_group_default = preferences.get_group_default(group_id)
         stored_group_default = dynamic_group_default or deployed_group_default
         group_default = catalog.resolve_preference(stored_group_default)

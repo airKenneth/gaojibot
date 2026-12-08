@@ -68,7 +68,7 @@ def register_admin(
     token: str = "",  # Obsolete: never reopens token login.
 ) -> None:
     prefix = "/" + path.strip("/")
-    origin = str(getattr(services.settings, "admin_origin", "") or "")
+    origin = str(services.settings.admin_origin or "") if services.settings is not None else ""
     route_class = secure_route(services.console_store, prefix=prefix, origin=origin)
     control_store = AdminControlStore(services.database)
     configure_tool_overrides(control_store.tool_overrides())

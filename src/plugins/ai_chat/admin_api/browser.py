@@ -53,7 +53,11 @@ def create_router(context):
             cursor.close(); connection.close()
 
     def browser_for(current):
-        lifecycle = getattr(current.services.agent_service,'vm_lifecycle',None) if current is not None else None
+        lifecycle = (
+            current.services.agent_service.vm_lifecycle
+            if current is not None and current.services.agent_service is not None
+            else None
+        )
         return None if lifecycle is None or lifecycle.closed else lifecycle.browser
 
     def runtime(endpoint):
