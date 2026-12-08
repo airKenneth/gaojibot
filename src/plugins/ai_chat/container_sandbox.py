@@ -35,6 +35,63 @@ logger = logging.getLogger(__name__)
 IMAGE = "nixos-container"
 CONTAINER_PREFIX = "gct-"
 
+# Use a bounded fallback when a foreground command has no caller deadline.
+DEFAULT_EXEC_TIMEOUT_SECONDS = 120
+# Keep lock acquisition bounded while allowing short file and command operations.
+IO_LOCK_TIMEOUT_SECONDS = 10
+# Distinguish the no-wait lock check from a timed lock acquisition.
+NONBLOCKING_TIMEOUT_SECONDS = 0
+# Reject configured command defaults too short for guest command startup.
+MIN_DEFAULT_TIMEOUT_SECONDS = 5
+# Keep caller-selected guest command deadlines positive.
+MIN_COMMAND_TIMEOUT_SECONDS = 1
+# Cap command execution to bound guest resource use.
+MAX_COMMAND_TIMEOUT_SECONDS = 300
+# Bound ordinary guest commands when callers do not choose a deadline.
+DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS = 60
+# Give a new container time for systemd and the guest to become ready.
+DEFAULT_GUEST_READY_TIMEOUT_SECONDS = 300
+# A conversation guest gets a short readiness check before use.
+RUNNING_GUEST_READY_TIMEOUT_SECONDS = 60
+# Give a starting container time to become ready after the broker starts it.
+CONTAINER_STARTUP_READY_TIMEOUT_SECONDS = 120
+# Marker and readiness probes should fail promptly if the guest is unresponsive.
+QUICK_GUEST_COMMAND_TIMEOUT_SECONDS = 10
+# Workspace metadata commands need only a short bounded execution window.
+GUEST_METADATA_COMMAND_TIMEOUT_SECONDS = 20
+# File staging allows time for guest-side copies and ownership changes.
+GUEST_FILE_TRANSFER_TIMEOUT_SECONDS = 120
+# Large workspace reads can take longer than metadata inspection.
+GUEST_FILE_READ_TIMEOUT_SECONDS = 300
+# Bounded artifact staging needs time for copying and size verification.
+BOUNDED_ARTIFACT_EXPORT_TIMEOUT_SECONDS = 300
+# Multimodal staging has its own bounded export deadline.
+MULTIMODAL_EXPORT_TIMEOUT_SECONDS = 180
+# Directory archives need a bounded window for traversal and compression.
+DIRECTORY_ARCHIVE_TIMEOUT_SECONDS = 120
+# Operations SSH configuration is a short guest-side setup command.
+OPERATIONS_SSH_CONFIG_TIMEOUT_SECONDS = 30
+# Broker status checks should not wait as long as state-changing operations.
+BROKER_STATUS_TIMEOUT_SECONDS = 20
+# Starting a container may take several minutes while systemd prepares it.
+BROKER_START_TIMEOUT_SECONDS = 300
+# Allow the broker time to stop the guest cleanly.
+BROKER_STOP_TIMEOUT_SECONDS = 120
+# Let a terminated guest command shut down before the timeout escalates.
+GUEST_COMMAND_KILL_AFTER_SECONDS = 5
+# Let the broker return command output after the guest command's own timeout.
+GUEST_COMMAND_BROKER_TIMEOUT_GRACE_SECONDS = 15
+# Allow the guest execution wrapper to report output after its command deadline.
+GUEST_EXECUTION_BROKER_TIMEOUT_GRACE_SECONDS = 30
+# Allow a broker socket operation to outlast its requested operation deadline.
+BROKER_OPERATION_TIMEOUT_GRACE_SECONDS = 60
+# Bound SSH connection establishment to fleet hosts.
+OPERATIONS_SSH_CONNECT_TIMEOUT_SECONDS = 15
+# Guest readiness is checked once per second while startup is in progress.
+GUEST_READY_POLL_INTERVAL_SECONDS = 1
+# Broker calls have a bounded default response window.
+DEFAULT_BROKER_TIMEOUT_SECONDS = 60
+
 INSTALL_FILE_SCRIPT = """
 import os, shutil, sys, uuid
 source, target, readonly = sys.argv[1], sys.argv[2], sys.argv[3] == '1'
@@ -127,7 +184,7 @@ class WorkspaceSandboxManager:
         root: str,
         max_per_owner: int = 2,
         max_total: int = 8,
-        default_timeout_seconds: int = 120,
+        default_timeout_seconds: int = DEFAULT_EXEC_TIMEOUT_SECONDS,
         max_output_chars: int = 12000,
         max_file_bytes: int = 20 * 1024 * 1024,
         memory_mib: int = 4096,
@@ -139,7 +196,7 @@ class WorkspaceSandboxManager:
         self.root = Path(root)
         self.max_per_owner = max(1, max_per_owner)
         self.max_total = max(1, max_total)
-        self.default_timeout_seconds = max(5, default_timeout_seconds)
+        self.default_timeout_seconds = max(MIN_DEFAULT_TIMEOUT_SECONDS, default_timeout_seconds)
         self.max_output_chars = max(1000, max_output_chars)
         self.max_file_bytes = max(0, max_file_bytes)
         if type(memory_mib) is not int or not 256 <= memory_mib <= 8192:
@@ -171,12 +228,12 @@ class WorkspaceSandboxManager:
                 yield
 
     @asynccontextmanager
-    async def io_lock(self, sandbox_id: str, *, timeout: int = 10):
+    async def io_lock(self, sandbox_id: str, *, timeout: int = IO_LOCK_TIMEOUT_SECONDS):
         from src.sandbox_runtime.project_vm_io import host_lock
 
         self._directory(sandbox_id)
         lock = self._exec_locks.setdefault(sandbox_id, asyncio.Lock())
-        if timeout == 0 and lock.locked():
+        if timeout == NONBLOCKING_TIMEOUT_SECONDS and lock.locked():
             raise SandboxError("Workspace has an active command or file transfer")
         async with lock:
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -285,20 +342,20 @@ class WorkspaceSandboxManager:
         raise NotImplementedError
 
     async def _guest_exec_raw(
-        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = 60,
+        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,
         input_bytes: bytes | None = None,
     ) -> tuple[int, bytes, bytes]:
         raise NotImplementedError
 
-    async def _wait_guest(self, sandbox_id: str, *, timeout: int = 300) -> None:
+    async def _wait_guest(self, sandbox_id: str, *, timeout: int = DEFAULT_GUEST_READY_TIMEOUT_SECONDS) -> None:
         raise NotImplementedError
 
     async def _guest_exec(
-        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = 60,
+        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,
         input_bytes: bytes | None = None,
     ) -> tuple[int, bytes, bytes]:
         if sandbox_id in self._conversation_guests:
-            await self._wait_guest(sandbox_id, timeout=60)
+            await self._wait_guest(sandbox_id, timeout=RUNNING_GUEST_READY_TIMEOUT_SECONDS)
         return await self._guest_exec_raw(sandbox_id, path, args, timeout=timeout, input_bytes=input_bytes)
 
     async def list(self, owner: str) -> list[dict[str, str]]:
@@ -343,7 +400,7 @@ class WorkspaceSandboxManager:
         async with self.io_lock(sandbox_id):
             await self._owned_running(owner, sandbox_id)
             pids_limit = self.pids_limit
-            timeout = min(max(timeout_seconds or self.default_timeout_seconds, 1), 300)
+            timeout = min(max(timeout_seconds or self.default_timeout_seconds, MIN_COMMAND_TIMEOUT_SECONDS), MAX_COMMAND_TIMEOUT_SECONDS)
             activity_id = secrets.token_hex(8)
             activity = SandboxExecutionActivity(
                 activity_id=activity_id, sandbox_id=sandbox_id,
@@ -356,7 +413,7 @@ class WorkspaceSandboxManager:
             marker_ready = False
             try:
                 marker_code, _, _ = await self._guest_exec(
-                    sandbox_id, "/usr/bin/touch", [marker], timeout=10,
+                    sandbox_id, "/usr/bin/touch", [marker], timeout=QUICK_GUEST_COMMAND_TIMEOUT_SECONDS,
                 )
                 marker_ready = marker_code == 0
                 code, out, err = await self._guest_exec(
@@ -364,9 +421,9 @@ class WorkspaceSandboxManager:
                         "-u", "sandbox", "--", "/usr/bin/prlimit",
                         f"--nproc={pids_limit}:{pids_limit}", "--",
                         "/usr/bin/timeout", "--signal=TERM",
-                        "--kill-after=5s", str(timeout), "/bin/sh", "-lc",
+                        f"--kill-after={GUEST_COMMAND_KILL_AFTER_SECONDS}s", str(timeout), "/bin/sh", "-lc",
                         "cd /workspace && " + command,
-                    ], timeout=timeout + 15,
+                    ], timeout=timeout + GUEST_COMMAND_BROKER_TIMEOUT_GRACE_SECONDS,
                 )
                 self._last_execs[sandbox_id] = SandboxExecutionActivity(
                     **{**activity.__dict__, "status": "completed" if code == 0 else "failed",
@@ -379,7 +436,7 @@ class WorkspaceSandboxManager:
                             sandbox_id, "/usr/bin/find", [
                                 "/workspace", "-xdev", "-type", "f", "-newer", marker,
                                 "-print",
-                            ], timeout=20,
+                            ], timeout=GUEST_METADATA_COMMAND_TIMEOUT_SECONDS,
                         )
                         if scan_code == 0:
                             changed_paths = tuple(
@@ -405,7 +462,7 @@ class WorkspaceSandboxManager:
                 if marker_ready:
                     try:
                         await self._guest_exec(
-                            sandbox_id, "/usr/bin/rm", ["-f", marker], timeout=10,
+                            sandbox_id, "/usr/bin/rm", ["-f", marker], timeout=QUICK_GUEST_COMMAND_TIMEOUT_SECONDS,
                         )
                     except SandboxError:
                         pass
@@ -436,7 +493,7 @@ class WorkspaceSandboxManager:
         else:
             rel = self._workspace_path(raw_wd).removeprefix("/workspace/")
             wd = "/work/" + rel
-        timeout = min(max(timeout_seconds or self.default_timeout_seconds, 1), 300)
+        timeout = min(max(timeout_seconds or self.default_timeout_seconds, MIN_COMMAND_TIMEOUT_SECONDS), MAX_COMMAND_TIMEOUT_SECONDS)
         # These commands run as guest root, whose RLIMIT_NPROC count includes the
         # resident Chromium's ~250 threads; the sandbox-user limit left ffmpeg and
         # other threaded tools unable to start while the browser was open. The
@@ -467,13 +524,13 @@ class WorkspaceSandboxManager:
                     "--",
                     "/usr/bin/timeout",
                     "--signal=TERM",
-                    "--kill-after=5s",
+                    f"--kill-after={GUEST_COMMAND_KILL_AFTER_SECONDS}s",
                     str(timeout),
                     "/bin/sh",
                     "-c",
                     wrapper,
                 ],
-                timeout=timeout + 15,
+                timeout=timeout + GUEST_COMMAND_BROKER_TIMEOUT_GRACE_SECONDS,
                 input_bytes=input_bytes,
             )
             self._last_execs[sandbox_id] = SandboxExecutionActivity(
@@ -535,13 +592,13 @@ class WorkspaceSandboxManager:
         try:
             code, _, err = await self._guest_exec_raw(
                 sandbox_id, "/bin/sh", ["-c", "umask 077; cat > " + shlex.quote(staged)],
-                timeout=120, input_bytes=content,
+                timeout=GUEST_FILE_TRANSFER_TIMEOUT_SECONDS, input_bytes=content,
             )
             if code:
                 raise SandboxError(f"容器文件写入失败：{err.decode(errors='replace')[-500:]}")
             code, _, err = await self._guest_exec(
                 sandbox_id, "/usr/bin/python3",
-                ["-c", INSTALL_FILE_SCRIPT, staged, target, "1" if readonly else "0"], timeout=120,
+                ["-c", INSTALL_FILE_SCRIPT, staged, target, "1" if readonly else "0"], timeout=GUEST_FILE_TRANSFER_TIMEOUT_SECONDS,
             )
             if code:
                 raise SandboxError(f"容器文件导入失败：{err.decode(errors='replace')[-500:]}")
@@ -555,7 +612,7 @@ class WorkspaceSandboxManager:
         limit = None if ignore_manager_cap else (self.max_file_bytes or None)
         if max_bytes and max_bytes > 0:
             limit = min(limit, max_bytes) if limit else max_bytes
-        code, out, _ = await self._guest_exec(sandbox_id, "/usr/bin/stat", ["-c", "%F:%s", target], timeout=20)
+        code, out, _ = await self._guest_exec(sandbox_id, "/usr/bin/stat", ["-c", "%F:%s", target], timeout=GUEST_METADATA_COMMAND_TIMEOUT_SECONDS)
         if code:
             raise SandboxError("文件不存在或无法读取。")
         try:
@@ -574,7 +631,7 @@ class WorkspaceSandboxManager:
                 "import os,sys;fd=os.open(sys.argv[1],os.O_RDONLY|os.O_NOFOLLOW);"
                 "f=os.fdopen(fd,'rb');sys.stdout.buffer.write(f.read())",
                 target,
-            ], timeout=300,
+            ], timeout=GUEST_FILE_READ_TIMEOUT_SECONDS,
         )
         if code:
             raise SandboxError("文件读取失败：" + err.decode(errors="replace")[-300:])
@@ -615,7 +672,7 @@ class WorkspaceSandboxManager:
                 try:
                     code, _, _ = await self._guest_exec(
                         sandbox_id, "/usr/bin/python3",
-                        ["-I", "-c", STAGE_FILE_SCRIPT, target, str(limit), staged], timeout=300,
+                        ["-I", "-c", STAGE_FILE_SCRIPT, target, str(limit), staged], timeout=BOUNDED_ARTIFACT_EXPORT_TIMEOUT_SECONDS,
                     )
                     if code:
                         raise SandboxError("Bounded regular-file export failed")
@@ -651,7 +708,7 @@ class WorkspaceSandboxManager:
                     sandbox_id,
                     "/usr/bin/python3",
                     ["-I", "-c", STAGE_FILE_SCRIPT, target, str(max_bytes), staged],
-                    timeout=180,
+                    timeout=MULTIMODAL_EXPORT_TIMEOUT_SECONDS,
                 )
                 if code:
                     raise SandboxError("Bounded multimodal file export failed")
@@ -686,7 +743,7 @@ class WorkspaceSandboxManager:
             code, _, err = await self._guest_exec(
                 sandbox_id, "/usr/bin/python3", [
                     "-c", ARCHIVE_DIRECTORY_SCRIPT, target, archive,
-                ], timeout=120,
+                ], timeout=DIRECTORY_ARCHIVE_TIMEOUT_SECONDS,
             )
             if code:
                 raise SandboxError(f"目录打包失败：{err.decode(errors='replace')[-500:]}")
@@ -703,10 +760,10 @@ class WorkspaceSandboxManager:
             return
         config = (
             "Host * !*.*\n  HostName %h." + self.operations_domain + "\n"
-            "Host *\n  User gaoji\n  BatchMode yes\n  ConnectTimeout 15\n  StrictHostKeyChecking accept-new\n"
+            f"Host *\n  User gaoji\n  BatchMode yes\n  ConnectTimeout {OPERATIONS_SSH_CONNECT_TIMEOUT_SECONDS}\n  StrictHostKeyChecking accept-new\n"
         )
         script = "mkdir -p /etc/ssh/ssh_config.d && printf %s " + shlex.quote(config) + " > /etc/ssh/ssh_config.d/gaoji-operations.conf"
-        code, _, err = await self._guest_exec(sandbox_id, "/bin/sh", ["-c", script], timeout=30)
+        code, _, err = await self._guest_exec(sandbox_id, "/bin/sh", ["-c", script], timeout=OPERATIONS_SSH_CONFIG_TIMEOUT_SECONDS)
         if code:
             raise SandboxError("容器的运维 SSH 配置失败：" + err.decode(errors="replace")[-200:])
 
@@ -743,7 +800,7 @@ class WorkspaceSandboxManager:
                 await self._conversation_event("starting", owner, sandbox_id)
                 await self._start(sandbox_id)
                 started = True
-                await self._wait_guest(sandbox_id, timeout=120)
+                await self._wait_guest(sandbox_id, timeout=CONTAINER_STARTUP_READY_TIMEOUT_SECONDS)
                 await self._conversation_event("ready", owner, sandbox_id)
                 metadata.update(state="ready", last_used=int(time.time()))
                 self._save_metadata(sandbox_id, metadata)
@@ -787,7 +844,7 @@ class WorkspaceSandboxManager:
                 self._save_metadata(sandbox_id, metadata)
             if await self._running(sandbox_id):
                 if owner.startswith("qqo:conversation:"):
-                    await self._wait_guest(sandbox_id, timeout=60)
+                    await self._wait_guest(sandbox_id, timeout=RUNNING_GUEST_READY_TIMEOUT_SECONDS)
                     await self._conversation_event("ready", owner, sandbox_id, **event_args)
                 return
             existing = await self._all_metadata()
@@ -799,7 +856,7 @@ class WorkspaceSandboxManager:
             async with self.io_lock(sandbox_id):
                 await self._conversation_event("starting", owner, sandbox_id, **event_args)
                 await self._start(sandbox_id)
-            await self._wait_guest(sandbox_id, timeout=120)
+            await self._wait_guest(sandbox_id, timeout=CONTAINER_STARTUP_READY_TIMEOUT_SECONDS)
             await self._conversation_event("ready", owner, sandbox_id, **event_args)
             metadata["last_started"] = int(time.time())
             self._save_metadata(sandbox_id, metadata)
@@ -901,14 +958,14 @@ class ContainerSandboxManager(WorkspaceSandboxManager):
         super().__init__(root=root, **options)
         self.broker = broker
 
-    async def _broker(self, request, stdin=b"", *, timeout=60):
+    async def _broker(self, request, stdin=b"", *, timeout=DEFAULT_BROKER_TIMEOUT_SECONDS):
         from src.sandbox_runtime.source_fence import assert_sandbox_source
 
         await assert_sandbox_source()
         if stdin:
             request = {**request, "stdin": len(stdin)}
         try:
-            async with asyncio.timeout(timeout + 60):
+            async with asyncio.timeout(timeout + BROKER_OPERATION_TIMEOUT_GRACE_SECONDS):
                 reader, writer = await asyncio.open_unix_connection(self.broker, limit=1 << 20)
                 try:
                     writer.write(json.dumps(request).encode() + b"\n" + stdin)
@@ -930,18 +987,18 @@ class ContainerSandboxManager(WorkspaceSandboxManager):
         return self._operations_sandbox(sandbox_id)
 
     async def _running(self, sandbox_id: str) -> bool:
-        header, _, _ = await self._broker({"op": "status", "sid": sandbox_id}, timeout=20)
+        header, _, _ = await self._broker({"op": "status", "sid": sandbox_id}, timeout=BROKER_STATUS_TIMEOUT_SECONDS)
         return bool(header.get("active"))
 
     async def _start(self, sandbox_id: str) -> None:
         header, _, err = await self._broker(
-            {"op": "start", "sid": sandbox_id, "ops": self._ops(sandbox_id)}, timeout=300,
+            {"op": "start", "sid": sandbox_id, "ops": self._ops(sandbox_id)}, timeout=BROKER_START_TIMEOUT_SECONDS,
         )
         if header.get("code"):
             raise SandboxError("容器启动失败：" + err.decode(errors="replace")[-500:])
 
     async def _stop(self, sandbox_id: str) -> None:
-        header, _, err = await self._broker({"op": "stop", "sid": sandbox_id}, timeout=120)
+        header, _, err = await self._broker({"op": "stop", "sid": sandbox_id}, timeout=BROKER_STOP_TIMEOUT_SECONDS)
         if header.get("code"):
             raise SandboxError("容器停止失败：" + err.decode(errors="replace")[-500:])
 
@@ -949,23 +1006,23 @@ class ContainerSandboxManager(WorkspaceSandboxManager):
         await self._broker({"op": "remove", "sid": sandbox_id})
 
     async def _guest_exec_raw(
-        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = 60,
+        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,
         input_bytes: bytes | None = None,
     ) -> tuple[int, bytes, bytes]:
         header, out, err = await self._broker(
             {"op": "exec", "sid": sandbox_id, "argv": [path, *args], "timeout": max(1, int(timeout))},
-            input_bytes or b"", timeout=timeout + 30,
+            input_bytes or b"", timeout=timeout + GUEST_EXECUTION_BROKER_TIMEOUT_GRACE_SECONDS,
         )
         return int(header.get("code", -1)), out, err
 
-    async def _wait_guest(self, sandbox_id: str, *, timeout: int = 300) -> None:
+    async def _wait_guest(self, sandbox_id: str, *, timeout: int = DEFAULT_GUEST_READY_TIMEOUT_SECONDS) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:
-                code, _, _ = await self._guest_exec_raw(sandbox_id, "/bin/sh", ["-c", "true"], timeout=10)
+                code, _, _ = await self._guest_exec_raw(sandbox_id, "/bin/sh", ["-c", "true"], timeout=QUICK_GUEST_COMMAND_TIMEOUT_SECONDS)
                 if code == 0:
                     return
             except SandboxError:
                 pass
-            await asyncio.sleep(1)
+            await asyncio.sleep(GUEST_READY_POLL_INTERVAL_SECONDS)
         raise SandboxError("容器启动超时。")
