@@ -19,6 +19,6 @@
 
 ## 命令
 
-- 测试环境：`source tools/dev/testenv.sh <库名_test>`；全套测试：`python -m unittest discover -s tests -p 'test_*.py'`（约 10 分钟）。
-- 代码检查：`ruff check bot.py src tests tools migrations nix`。
-- 删代码后跑 `tools/dev/` 里的导入检查，并 grep 按文件路径读取的 `.py` 文件（例如 `nix/guest/tools.nix` 会打包 `sandbox_pdf.py`）。
+- 在仓库根目录运行 `tools/dev/check.sh` 作为唯一提交前检查入口；完整运行包含静态检查和全套测试，`tools/dev/check.sh --static` 只跑静态检查。
+- 测试环境：`source tools/dev/testenv.sh <库名_test>`，然后 `env -u AI_POSTGRES_DSN -u AI_POSTGRES_SCHEMA tools/dev/check.sh`（不清掉继承的生产库变量，测试会连错库）。
+- 删代码后检查按文件路径读取的 `.py` 文件（例如 `nix/guest/tools.nix` 会打包 `sandbox_pdf.py`）。

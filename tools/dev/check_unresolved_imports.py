@@ -38,3 +38,4 @@ for p in files:
                     if not exists(full) and a.name not in mods[base].read_text(): bad.setdefault(str(p), []).append(full)
 for f, b in sorted(bad.items()): print(f, '->', ', '.join(sorted(set(x.replace('src.plugins.ai_chat.', '~')for x in b))))
 print(len(bad), 'files with unresolved imports')
+sys.exit(bool(bad))

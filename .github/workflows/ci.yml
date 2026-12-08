@@ -61,10 +61,6 @@ jobs:
         run: |
           uv export --locked --no-dev --no-emit-project --no-header --output-file "$RUNNER_TEMP/requirements.txt"
           diff -u requirements.txt "$RUNNER_TEMP/requirements.txt"
-      - name: Check Python correctness
-        run: ruff check bot.py src tests tools migrations nix
-      - name: Compile all Python modules
-        run: python -m compileall -q bot.py src migrations tests
       - name: Create an isolated acceptance database and install vector
         run: |
           python - <<'PY'
@@ -82,8 +78,8 @@ jobs:
           python -m src.bot_storage.cli check
           AI_POSTGRES_DSN="$TEST_POSTGRES_DSN" python -m src.bot_storage.cli upgrade
           AI_POSTGRES_DSN="$TEST_POSTGRES_DSN" python -m src.bot_storage.cli check
-      - name: Run unit and PostgreSQL integration tests
-        run: python -m unittest discover -s tests -p 'test_*.py'
+      - name: Check Python quality gate
+        run: tools/dev/check.sh
 
   admin-ui:
     name: Admin UI

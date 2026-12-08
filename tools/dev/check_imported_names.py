@@ -35,6 +35,7 @@ roots=sys.argv[1:] or ['src']
 files=[]
 for r in roots:
     rp=Path(r); files+= [rp] if rp.is_file() else list(rp.rglob('*.py'))
+errors=0
 for p in files:
     cur='.'.join(p.with_suffix('').parts); pkg=p.name=='__init__.py'
     if pkg: cur=cur[:-9]
@@ -51,3 +52,5 @@ for p in files:
             if a.name=='*' or star: continue
             if a.name not in names and (base+'.'+a.name) not in mods:
                 print(f'{p}:{node.lineno}: {base.replace("src.plugins.ai_chat.","~")} has no {a.name}')
+                errors += 1
+sys.exit(bool(errors))
