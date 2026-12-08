@@ -458,7 +458,7 @@ class OwnedSandboxExecutor:
                 'retryable': True,
                 'message_accepted': False,
             })
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # return a safe retryable tool result for arbitrary export failures
             return _json({
                 'ok': False,
                 'code': str(error) if isinstance(error, GenerationError) else 'image_export_failed',
@@ -577,7 +577,7 @@ class OwnedSandboxExecutor:
                         sid, spath, max_bytes=32 * 1024 * 1024, delete_after=True,
                     )
                     media_urls.append(f"data:video/mp4;base64,{base64.b64encode(raw_vid).decode('ascii')}")
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # report this attachment warning and continue rendering the tool result
                 warnings.append(f'{spath}: {exc}')
         body: dict[str, object] = {'ok': bool(envelope.get('ok'))}
         if envelope.get('ok'):
@@ -687,14 +687,14 @@ class OwnedSandboxExecutor:
             try:
                 async with asyncio.timeout(_OWNED_SANDBOX_FILE_EXPORT_TIMEOUT_SECONDS):
                     exported = await self.export_file(sid, path, arguments.get('filename') or PurePosixPath(path).name)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # return a safe retryable tool result for arbitrary export failures
                 return _json({'ok': False, 'code': str(error) if isinstance(error, GenerationError) else 'file_export_failed',
                     'error': '文件尚未发送，读取或校验失败，可以重试。', 'retryable': True, 'message_accepted': False})
             return await self.send_file_content(exported.content, exported.filename,
                 provenance=exported, logical_request_key=logical)
         except GenerationError as error:
             return _json({'ok': False, 'code': str(error), 'message_accepted': False})
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report safe diagnostic frames and return a fixed tool failure
             frames = traceback.extract_tb(error.__traceback__)[-4:]
             logger.warning('sandbox operation=%s error=%s frames=%s', name, type(error).__name__,
                            [(frame.name, frame.lineno) for frame in frames])
