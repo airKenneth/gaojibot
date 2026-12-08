@@ -12,6 +12,7 @@ from src.plugins.ai_chat.adapters.qq_official.background_factory import backgrou
 from src.plugins.ai_chat.adapters.qq_official.host_config import HostConfiguration
 from src.plugins.ai_chat.application.accounts import AccountServices
 from src.plugins.ai_chat.application.gateway_router import build_gateway
+from src.plugins.ai_chat.application.vm_lifecycle import VMLifecycle
 from src.plugins.ai_chat.background_tools import workspace_owner
 from src.plugins.ai_chat.config import settings
 from src.plugins.ai_chat.model_catalog import ModelCatalog,ModelProfile
@@ -73,6 +74,14 @@ class VMLifecycleTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         await self.lifecycle.stopping('qqo:conversation:TEST_RETIRED','s654321')
 
     async def test_idle_stop_keeps_scopes_until_background_jobs_are_finished(self):
+        guest_exec = self.manager._guest_exec.side_effect
+
+        async def guest_exec_with_no_jobs(*args, **kwargs):
+            if args[1] == '/run/current-system/sw/bin/systemctl':
+                return 0, b'', b''
+            return await guest_exec(*args, **kwargs)
+
+        self.manager._guest_exec.side_effect = guest_exec_with_no_jobs
         from src.plugins.ai_chat.background_jobs import BackgroundJobs
         from src.plugins.ai_chat.ledger import MessageLedger
         from src.plugins.ai_chat.message_ir import MessageBody, TextNode
@@ -114,6 +123,58 @@ class VMLifecycleTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.manager.conversation_lifecycle,replacement)
         self.assertIsNone(self.query('SELECT revoked_at FROM platform_vm_sessions')[0]['revoked_at'])
         self.assertEqual((await self.client.get(self.url)).status_code,401)
+
+
+class VMLifecycleFailureReportingTests(unittest.IsolatedAsyncioTestCase):
+    def lifecycle(self):
+        manager = SimpleNamespace(
+            _metadata=AsyncMock(side_effect=RuntimeError('TEST_METADATA_FAILURE')),
+            _save_metadata=Mock(),
+            _guest_exec=AsyncMock(side_effect=RuntimeError('TEST_GUEST_QUERY_FAILURE')),
+        )
+        instance = object.__new__(VMLifecycle)
+        instance.manager = manager
+        instance.app = SimpleNamespace(logger=logging.getLogger(__name__))
+        instance.logger = instance.app.logger
+        instance.closed = False
+        instance.resident_sandboxes = set()
+        instance.route = lambda owner: (object(), (1, 1))
+
+        async def calls(function, *args):
+            return function(*args)
+
+        instance.calls = calls
+        instance.credentials = SimpleNamespace(prepare=AsyncMock(return_value=object()))
+        instance.api = SimpleNamespace(rotated=Mock())
+        instance._disk_systemd_unit_count = Mock(return_value=0)
+        instance.lease = SimpleNamespace(account_key='TEST_ACCOUNT')
+        instance.app.gateway_router = SimpleNamespace(owns=AsyncMock())
+        return instance
+
+    async def test_metadata_guest_and_restore_failures_are_reported_and_safe(self):
+        instance = self.lifecycle()
+        with self.assertLogs('tests.test_vm_lifecycle', level='WARNING') as captured:
+            await instance._set_resident_metadata('TEST_OWNER', 's123456', 1)
+            await instance.ready('TEST_OWNER', 's123456')
+        self.assertIn('VM resident metadata update failed', captured.output[0])
+        self.assertTrue(any('VM resident metadata read failed' in line for line in captured.output))
+
+        instance.manager._all_metadata = AsyncMock(return_value=[
+            {'id': 's123456', 'owner_ref': 'qqo:conversation:TEST_ONE', 'resident_units': 0},
+            {'id': 's654321', 'owner_ref': 'qqo:conversation:TEST_TWO', 'resident_units': 1},
+        ])
+        instance.manager._running = AsyncMock(return_value=False)
+        instance.manager.start_owned = AsyncMock(side_effect=RuntimeError('TEST_BOOT_FAILURE'))
+        instance.app.gateway_router.owns.side_effect = [RuntimeError('TEST_OWNERSHIP_FAILURE'), True]
+        with self.assertLogs('tests.test_vm_lifecycle', level='WARNING') as captured:
+            await instance.restore()
+        self.assertTrue(any('VM credential restore failed' in line for line in captured.output))
+        self.assertTrue(any('Resident container boot failed' in line for line in captured.output))
+
+        instance.manager._all_metadata.side_effect = RuntimeError('TEST_SCAN_FAILURE')
+        with self.assertLogs('tests.test_vm_lifecycle', level='WARNING') as captured:
+            await instance.restore()
+        self.assertIn('VM credential scan failed', captured.output[0])
 
 
 class VMManagerLifecycleTests(unittest.IsolatedAsyncioTestCase):

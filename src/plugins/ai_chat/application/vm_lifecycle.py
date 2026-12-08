@@ -76,8 +76,8 @@ class VMLifecycle:
             meta = await self.manager._metadata(owner, sandbox_id)
             meta['resident_units'] = int(count)
             self.manager._save_metadata(sandbox_id, meta)
-        except Exception:
-            pass
+        except Exception as error:  # noqa: BLE001  # preserve sandbox availability and report failed metadata persistence
+            self.app.logger.warning("VM resident metadata update failed error=%s", type(error).__name__)
 
     async def keepalive(self, scope, count: int) -> dict[str, object]:
         await scope.current()
@@ -164,7 +164,8 @@ class VMLifecycle:
             try:
                 meta = await self.manager._metadata(owner, sandbox_id)
                 meta_count = int(meta.get('resident_units') or 0)
-            except Exception:
+            except Exception as error:  # noqa: BLE001  # report stale metadata while retaining the disk-based fallback
+                self.app.logger.warning("VM resident metadata read failed error=%s", type(error).__name__)
                 meta_count = 0
         disk_count = self._disk_systemd_unit_count(sandbox_id)
         if (meta_count > 0 or disk_count > 0) and (
@@ -215,7 +216,7 @@ class VMLifecycle:
                         await self.ready(owner, sid, automatic=True)
                     elif int(item.get('resident_units') or 0) > 0 or self._disk_systemd_unit_count(sid) > 0:
                         stopped_with_units.append((owner, sid))
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # isolate this VM restore failure and report a safe summary
                     self.logger.warning('VM credential restore failed vm=%s error=%s', sid, type(error).__name__)
             for owner, sid in stopped_with_units:
                 if self.closed or len(self.resident_sandboxes) >= MAX_RESIDENT_CONTAINERS:
@@ -223,9 +224,9 @@ class VMLifecycle:
                 try:
                     await self.manager.start_owned(owner, sid, automatic=True)
                     self.resident_sandboxes.add(sid)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # isolate this VM boot failure and report a safe summary
                     self.logger.warning('Resident container boot failed vm=%s error=%s', sid, type(error).__name__)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report a failed full restore scan and let supervision continue
             self.logger.warning('VM credential scan failed error=%s', type(error).__name__)
 
     async def close(self):
