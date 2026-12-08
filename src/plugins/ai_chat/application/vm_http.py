@@ -135,7 +135,7 @@ class VMReads:
             return JSONResponse({"error": "invalid_program_request"}, 400)
         except TimeoutError:
             return JSONResponse({"error": "program_read_timeout"}, 408)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report a safe API failure for arbitrary VM read errors
             self.app.logger.warning("VM read failed error=%s", type(error).__name__)
             return JSONResponse({"error": "program_read_unavailable"}, 503)
         finally:
