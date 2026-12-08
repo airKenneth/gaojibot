@@ -6,8 +6,11 @@ Placed at the end of user turn context so the system prompt prefix stays cached.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_WINDOW_SECONDS = 600
 _PRAISE_RE = re.compile(
@@ -32,8 +35,17 @@ def _triggered_ids(ledger, message_ids: list[int]) -> set[int]:
             tuple(message_ids),
         ).fetchall()
         return {int(row["canonical_message_id"]) for row in rows if row["canonical_message_id"] is not None}
-    except Exception:
+    except Exception as error:  # noqa: BLE001  # report unavailable trigger metadata while omitting optional mood context
+        logger.warning('Status-line trigger query failed error=%s', type(error).__name__)
         return set()
+
+
+def _history_rows(ledger, scope):
+    try:
+        return True, ledger.history(scope, limit=120, newest=True)
+    except Exception as error:  # noqa: BLE001  # report ledger read failure while omitting optional mood context
+        logger.warning('Status-line history query failed error=%s', type(error).__name__)
+        return False, ()
 
 
 def compute_status_line(
@@ -50,9 +62,8 @@ def compute_status_line(
         return ""
     current_now = int(time.time()) if now is None else int(now)
     cutoff = current_now - max(60, int(window_seconds))
-    try:
-        rows = ledger.history(scope, limit=120, newest=True)
-    except Exception:
+    loaded, rows = _history_rows(ledger, scope)
+    if not loaded:
         return ""
 
     recent = sorted(

@@ -79,7 +79,23 @@ class StatusLineTests(unittest.TestCase):
             def history(self, *args, **kwargs):
                 raise RuntimeError("boom")
 
-        self.assertEqual(compute_status_line(Broken(), self.scope, now=1020), "")
+        with self.assertLogs("src.plugins.ai_chat.status_line", level="WARNING") as captured:
+            self.assertEqual(compute_status_line(Broken(), self.scope, now=1020), "")
+        self.assertIn("Status-line history query failed", captured.output[0])
+
+    def test_trigger_metadata_failure_is_reported_but_summary_survives(self):
+        class BrokenConnection:
+            def execute(self, *_args):
+                raise RuntimeError("TEST_TRIGGER_QUERY_FAILURE")
+
+        class Ledger(_FakeLedger):
+            _connection = BrokenConnection()
+
+        ledger = Ledger([_FakeMessage(1, "inbound", 1000, "gaoji 谢谢", prompt_text="gaoji 谢谢")])
+        with self.assertLogs("src.plugins.ai_chat.status_line", level="WARNING") as captured:
+            result = compute_status_line(ledger, self.scope, now=1020)
+        self.assertIn("被夸了 1 次", result)
+        self.assertIn("Status-line trigger query failed", captured.output[0])
 
     def test_turn_window_appends_status_line_without_changing_prefix(self):
         from types import SimpleNamespace
