@@ -301,7 +301,7 @@ class ProactiveIngress:
         except (MigrationDenied,LeaseLost):
             await self.calls(self._discard,source,decision)
             return None
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report this attention failure and discard the one-shot source
             logger.warning('QQ attention glance failed: %s',type(error).__name__)
             await self.calls(self._discard,source,decision)
             return None
