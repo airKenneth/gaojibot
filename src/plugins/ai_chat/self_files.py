@@ -227,7 +227,7 @@ class SelfFilesStore:
             if code != 0 and self.logger is not None:
                 self.logger.warning("self git sync failed sid=%s err=%s", sid, err.decode("utf-8", "replace")[:200])
             return code == 0
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # report best-effort sync failure and keep the original file result
             if self.logger is not None:
                 self.logger.warning("self git sync skipped owner=%s error=%s", owner, type(exc).__name__)
             return False
