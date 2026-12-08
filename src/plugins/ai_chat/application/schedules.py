@@ -62,7 +62,7 @@ class ScheduleRuntime:
                     f"[定时任务 #{sched_id} 到点触发]\n任务要求：{sched_text}",
                     unit=f"schedule-{sched_id}",
                 )
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # report arbitrary wake failures while continuing other schedules
                 self.agents.app.logger.warning('Schedule %s turn wake failed: %s', sched_id, error)
         if self.runtime.sender is not None:
             self.runtime.sender.wake()
