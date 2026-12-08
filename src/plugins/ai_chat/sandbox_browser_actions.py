@@ -75,7 +75,7 @@ async def execute(request, perform, *, journal=JOURNAL, boot=None, clock=time.ti
         try:
             async with asyncio.timeout(BROWSER_ACTION_TIMEOUT_SECONDS):
                 result = await perform(request)
-        except Exception:
+        except Exception:  # noqa: BLE001  # persist an unknown result and never repeat a possibly executed browser action
             result = {'error':'browser_action_unknown'}
         # Cancellation/process death leaves started; a later call never repeats it.
         save(path,{'fingerprint':fingerprint,'state':'done','result':result})
