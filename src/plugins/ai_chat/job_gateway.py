@@ -159,7 +159,7 @@ class _ModelRequest:
                 return await JSONResponse({'error':error.detail},error.status_code)(scope,receive,send)
             except PermissionError:
                 return await JSONResponse({'error':'invalid vm token'},401)(scope,receive,send)
-            except Exception:
+            except Exception:  # noqa: BLE001  # report arbitrary authorization failures as a fixed HTTP response
                 return await JSONResponse({'error':'vm_authorization_unavailable'},503)(scope,receive,send)
         if channel is None or channel.revoked:
             return await JSONResponse({'error':'invalid caller token'},401)(scope,receive,send)
@@ -541,7 +541,7 @@ class JobGateway:
                 raise
             self.logger.warning('Background tool authority check denied a stale job')
             return False
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # report unavailable authority and deny this tool request
             self.logger.warning('Background tool authority check failed: %s', type(exc).__name__)
             return False
 
@@ -611,7 +611,7 @@ class JobGateway:
                     if channel.revoked or owner is None or owner.cancelling():
                         raise
                     error = RuntimeError('后台工具已取消')
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001  # report arbitrary tool failures in the result stream
                     error = exc
                 # The original job can lose authority while a slow read or
                 # ask is in flight, before its token is explicitly revoked.
