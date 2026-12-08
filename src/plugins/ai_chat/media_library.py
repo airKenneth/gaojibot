@@ -260,7 +260,7 @@ class MediaLibrary:
                         await self.process_job(job)
                     except asyncio.CancelledError:
                         raise
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001  # persist the failed job state instead of abandoning the worker loop
                         await asyncio.to_thread(self.fail_job, job, exc)
 
             await asyncio.gather(*(run(job) for job in jobs))
