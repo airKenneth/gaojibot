@@ -111,7 +111,7 @@ class RouteFence:
     def assert_current(self) -> None:
         try:
             current = self.check()
-        except Exception:
+        except Exception:  # noqa: BLE001  # fail closed and expose only the fixed route-authority error
             raise RouteAuthorityLost("source_route_unavailable") from None
         if current is not True:
             raise RouteAuthorityLost("source_route_unavailable")
