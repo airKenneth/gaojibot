@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from src.plugins.ai_chat.application.turn_context import turn_window
+from src.plugins.ai_chat.lifecycle import BackgroundTaskSupervisor
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey, InboundMessage
 from src.plugins.ai_chat.self_files import _CONTAINER_SYNC_SCRIPT, SelfFilesStore
@@ -63,10 +65,14 @@ class _FakeConversations:
 class PromiseTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.store = SelfFilesStore(self.tmp.name)
+        self.background_tasks = BackgroundTaskSupervisor(logging.getLogger(__name__))
+        self.store = SelfFilesStore(self.tmp.name, background_tasks=self.background_tasks)
         acc = AccountKey("qq-official", "TEST_APP", "sandbox")
         self.ep = EndpointKey(acc, "group", "TEST_G1")
         self.actor = ActorKey(acc, "group_member", "TEST_G1", "TEST_U1")
+
+    async def asyncTearDown(self):
+        await self.background_tasks.stop_all()
 
     def tearDown(self):
         self.tmp.cleanup()

@@ -16,6 +16,8 @@ from pathlib import Path
 import re
 import time
 
+from .lifecycle import BackgroundTaskSupervisor
+
 MAX_PROMISES_IN_TURN = 5
 
 
@@ -114,10 +116,16 @@ if git('diff', '--cached', '--quiet', allowed=(0, 1)) == 1:
 class SelfFilesStore:
     """Host mirror and container git sync for per-conversation promises."""
 
-    def __init__(self, state_dir: str | Path, *, logger=None) -> None:
+    def __init__(
+        self,
+        state_dir: str | Path,
+        *,
+        background_tasks: BackgroundTaskSupervisor,
+        logger=None,
+    ) -> None:
         self.base_dir = Path(state_dir) / "self"
+        self.background_tasks = background_tasks
         self.logger = logger
-        self._bg_tasks: set[asyncio.Task] = set()
 
     def scope_dir(self, scope_key: str) -> Path:
         return self.base_dir / scope_digest(scope_key)
@@ -226,17 +234,16 @@ class SelfFilesStore:
         commit_message: str = "update self",
     ) -> None:
         try:
-            loop = asyncio.get_running_loop()
+            asyncio.get_running_loop()
         except RuntimeError:
             return
-        task = loop.create_task(
+        self.background_tasks.spawn(
+            "self-files-sync",
             self.sync_to_container(
                 sandbox_manager,
                 owner,
                 writes=writes,
                 commit_message=commit_message,
                 ensure_started=False,
-            )
+            ),
         )
-        self._bg_tasks.add(task)
-        task.add_done_callback(self._bg_tasks.discard)

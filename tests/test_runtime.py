@@ -53,6 +53,39 @@ class BackgroundTaskSupervisorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(stopped.is_set())
         self.assertEqual(supervisor.running(), ())
 
+    async def test_spawn_reports_and_reaps_one_shot_failure(self) -> None:
+        logger = RecordingLogger()
+        supervisor = BackgroundTaskSupervisor(logger)
+
+        async def fail() -> None:
+            raise RuntimeError("one-shot boom")
+
+        task = supervisor.spawn("one-shot", fail())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        self.assertTrue(task.done())
+        self.assertFalse(supervisor._spawned)
+        self.assertTrue(any("one-shot" in message and "one-shot boom" in message for message in logger.errors))
+        self.assertEqual(await supervisor.stop_all(), 0)
+
+    async def test_spawn_is_cancelled_by_shutdown(self) -> None:
+        supervisor = BackgroundTaskSupervisor(RecordingLogger())
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def worker() -> None:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        task = supervisor.spawn("one-shot", worker())
+        await started.wait()
+        self.assertEqual(await supervisor.stop_all(), 1)
+        self.assertTrue(task.cancelled())
+        self.assertTrue(stopped.is_set())
+
     async def test_unexpected_failure_is_observable(self) -> None:
         logger = RecordingLogger()
         supervisor = BackgroundTaskSupervisor(logger)

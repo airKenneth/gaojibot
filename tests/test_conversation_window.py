@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import logging
 from types import SimpleNamespace
 from pathlib import Path
 import tempfile
@@ -15,6 +16,7 @@ from src.plugins.ai_chat.application.turn_context import render_memory, turn_win
 from src.plugins.ai_chat.conversation_scope import ConversationScope
 from src.plugins.ai_chat.conversation_window import ConversationStore, build_tail
 from src.plugins.ai_chat.ledger import MessageLedger
+from src.plugins.ai_chat.lifecycle import BackgroundTaskSupervisor
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey, InboundMessage
 from src.plugins.ai_chat.prompt import system_prompt
@@ -37,6 +39,8 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
         self.scope = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
         self.calls = DatabaseCalls()
         self.addAsyncCleanup(self.calls.close)
+        self.background_tasks = BackgroundTaskSupervisor(logging.getLogger(__name__))
+        self.addAsyncCleanup(self.background_tasks.stop_all)
         self.ids = []
 
     def say(self, text, *, who="小明", at=DAY, direction="inbound"):
@@ -136,7 +140,7 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
         memory = "## 人\n- TEST_MEMBER：喜欢 Python（11-18 #42）\n"
         self.store.write_memory(endpoint.scope.key, memory)
         with tempfile.TemporaryDirectory() as folder:
-            files = SelfFilesStore(folder)
+            files = SelfFilesStore(folder, background_tasks=self.background_tasks)
             directory = files.scope_dir(endpoint.scope.key)
             (directory / "people").mkdir(parents=True)
             legacy = {

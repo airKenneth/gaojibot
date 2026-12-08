@@ -494,13 +494,14 @@ def _build_app_context(
             job_worker = None
             logger.error(f"Durable application job queue could not be opened: {exc}")
 
+    background_tasks = BackgroundTaskSupervisor(logger)
     return AppContext(
         settings=settings,
         state_dir=state_dir,
         project_root=project_root,
         started_at=int(time.time()) if started_at is None else started_at,
         logger=logger,
-        background_tasks=BackgroundTaskSupervisor(logger),
+        background_tasks=background_tasks,
         database=database,
         running_tasks=running_tasks,
         user_profiles=user_profiles,
@@ -526,5 +527,5 @@ def _build_app_context(
         vision_worker=vision_worker,
         cold_archive=cold_archive,
         console_store=console_store,
-        self_files=SelfFilesStore(state_dir, logger=logger),
+        self_files=SelfFilesStore(state_dir, background_tasks=background_tasks, logger=logger),
     )
