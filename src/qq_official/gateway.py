@@ -216,7 +216,8 @@ class GatewayConnection:
         observer = getattr(self, 'observer', None)
         if previous != value and observer is not None:
             try: observer.observe('gateway', value)
-            except Exception: pass
+            except Exception as error:  # noqa: BLE001  # report telemetry failure without changing gateway state
+                logger.warning("QQ gateway state observer failed: %s", type(error).__name__)
 
     @property
     def message_gap(self) -> bool:
@@ -297,7 +298,7 @@ class GatewayConnection:
         if self.on_checkpoint is not None:
             try:
                 await self.on_checkpoint(None)
-            except Exception:
+            except Exception:  # noqa: BLE001  # report only a safe callback error to the reconnect supervisor
                 raise GatewayCallbackError("checkpoint invalidation failed") from None
         self.checkpoint = None
         self._session_id = None
@@ -382,7 +383,7 @@ class GatewayConnection:
             next_checkpoint = GatewayCheckpoint(self._session_id, max(previous or 0, seq))
             if self.on_checkpoint is not None:
                 await self.on_checkpoint(next_checkpoint)
-        except Exception:
+        except Exception:  # noqa: BLE001  # report only a safe durable acknowledgement error to the gateway supervisor
             raise GatewayCallbackError("durable dispatch acknowledgement failed") from None
         self.checkpoint = next_checkpoint
         self._observed_seq = seq
@@ -491,7 +492,7 @@ class GatewayConnection:
                             if task in done:
                                 try:
                                     await task
-                                except Exception as exc:
+                                except Exception as exc:  # noqa: BLE001  # collect session-task errors before canceling sibling tasks
                                     if failure is None or isinstance(exc, GatewayCallbackError):
                                         failure = exc
                         if failure is not None or any(task in done for task in (worker, receiver, heartbeat)):
@@ -564,7 +565,7 @@ class GatewayConnection:
                     raise
                 except asyncio.CancelledError:
                     raise
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001  # report a safe network summary and reconnect the gateway session
                     # Network/HTTP details may contain credential-bearing URLs.
                     frames = " > ".join(
                         f"{frame.name}:{frame.lineno}"
