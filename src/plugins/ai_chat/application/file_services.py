@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Protocol
 
 from src.plugins.ai_chat.application.owned_sandbox import (
     ArtifactAvailability,
@@ -9,6 +10,8 @@ from src.plugins.ai_chat.application.owned_sandbox import (
     ExportedArtifact,
     GenerationError,
     OwnedSandboxExecutor,
+    SandboxManagerPort,
+    GenerationLimits,
 )
 from src.plugins.ai_chat.execution_control import LeaseLost
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, BackgroundToolSource, EndpointKey
@@ -21,6 +24,20 @@ from ..platform_delivery.lease import assert_epoch
 _BACKGROUND_FILE_SESSION_MAX_LIFETIME_SECONDS = 86400
 # Keep timer-triggered file-service sessions bounded to one hour.
 _WAKE_FILE_SESSION_MAX_LIFETIME_SECONDS = 3600
+
+class FileServiceConfigPort(Protocol):
+    @property
+    def manager(self) -> SandboxManagerPort | None: ...
+
+    @property
+    def generation_enabled(self) -> bool: ...
+
+    @property
+    def generation_limits(self) -> GenerationLimits: ...
+
+    @property
+    def max_file_bytes(self) -> int: ...
+
 
 GENERATION_TOOLS = frozenset({
     "sandbox_read_file",
@@ -112,12 +129,12 @@ class _DirectDelivery:
 
 
 class _DirectSandboxSession:
-    def __init__(self, service: FileServices, binding: _SourceBinding):
+    def __init__(self, service: FileServices, binding: _SourceBinding, manager: SandboxManagerPort):
         self.service = service
         self.binding = binding
         self.closed = False
         self.executor = OwnedSandboxExecutor(
-            manager=service.config.manager,
+            manager=manager,
             binding=binding,
             delivery=_DirectDelivery(self),
             limits=service.config.generation_limits,
@@ -144,7 +161,9 @@ class FileRuntime:
         service = self.service
         if not service.config.generation_enabled or service.config.manager is None:
             return None
-        life = getattr(platform, "execution", None)
+        if platform is None:
+            raise LeaseLost("file_runtime_source_mismatch")
+        life = platform.execution
         if (life is None or life.token is not service.token or platform.account != service.account
                 or inbound.endpoint.account != service.account
                 or (life.handle.endpoint, life.handle.actor, life.handle.source_native_message_id,
@@ -237,7 +256,10 @@ class FileRuntime:
         return await self._open_session(binding)
 
     async def _open_session(self, binding: _SourceBinding):
-        session = _DirectSandboxSession(self.service, binding)
+        manager = self.service.config.manager
+        if manager is None:
+            return None
+        session = _DirectSandboxSession(self.service, binding, manager)
         try:
             await session.executor.readiness()
         except GenerationError:
@@ -246,7 +268,7 @@ class FileRuntime:
 
 
 class FileServices:
-    def __init__(self, runtime, token, config, *, uploader, max_file_bytes, artifact_prefix):
+    def __init__(self, runtime, token, config: FileServiceConfigPort, *, uploader, max_file_bytes, artifact_prefix):
         self.uploader, self.max_file_bytes, self.artifact_prefix = uploader, max_file_bytes, artifact_prefix
         self.runtime, self.token, self.config = runtime, token, config
         self.account = AccountKey.parse(token.account_key)
@@ -275,9 +297,9 @@ class FileServices:
 
 
     async def maintain(self):
-        cleanup = getattr(self.config.manager, "maintain_conversations", None)
-        if cleanup is not None:
-            await cleanup()
+        manager = self.config.manager
+        if manager is not None:
+            await manager.maintain_conversations()
 
     async def close(self):
         self.closed = True

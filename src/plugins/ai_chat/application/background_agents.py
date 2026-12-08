@@ -10,6 +10,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from ..background_jobs import BackgroundJobs, BackgroundRunner, outcome_of
+from ..config import Settings
 from ..background_reports import text_report
 from ..background_tools import BackgroundToolSession, VM_ACTION_TOOLS, workspace_owner
 from ..pi_engine import BackgroundModelSettings, PiEngine
@@ -69,11 +70,11 @@ def handoff_task(original, objective, acceptance, search=''):
         + search)
 
 
-def make_engine(settings, gateway, model_settings, *, start_vm, guest_exec, clock):
-    if getattr(settings, 'sandbox_backend', 'container') != 'container':
+def make_engine(settings: Settings, gateway, model_settings, *, start_vm, guest_exec, clock):
+    if settings.sandbox_backend != 'container':
         raise RuntimeError('Pi 后台引擎需要 NixOS 容器沙盒（AI_SANDBOX_BACKEND=container）。')
     return PiEngine(gateway, model_settings, start_vm=start_vm, guest_exec=guest_exec, clock=clock,
-                    context_window=getattr(settings, 'background_context_window', 200000))
+                    context_window=settings.background_context_window)
 
 
 def job_number(value):
@@ -110,7 +111,7 @@ class BackgroundAgents:
 
         self.gateway = app.job_gateway
         self.vm_lifecycle = None
-        if getattr(getattr(app,'sandbox_manager',None),'backend',None) in {'vm','container'}:
+        if app.sandbox_manager is not None and app.sandbox_manager.backend in {'vm','container'}:
             self.vm_lifecycle = vm_factory(transaction=runtime.store.transaction,lease=token,
                 private_admission=runtime.store.admitted,manager=app.sandbox_manager,calls=self.calls,
                 gateway=self.gateway,logger=app.logger,clock=self.clock,runtime=runtime,app=app)
@@ -125,7 +126,7 @@ class BackgroundAgents:
     def billing(self,channel):
         from ..billing_context import BillingContext
         from ..model_billing import BillingSource
-        store = getattr(self.app,'model_billing',None)
+        store = self.app.model_billing
         if store is None:return None
         row = channel.source
         source = BillingSource(EndpointKey.parse(row['endpoint_key']),'background_agent',
@@ -365,7 +366,7 @@ class BackgroundAgents:
 
     async def execute(self, job):
         row = await self.calls(self.store.get,job.job_id)
-        tasks = getattr(self.runtime,'conversation_tasks',None)
+        tasks = self.runtime.conversation_tasks
         with tasks.track(row['endpoint_key'],row['conversation_generation'],kind='agent',job_id=job.job_id) if tasks else nullcontext():
             return await self.runner.execute(job)
 

@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 import re
 import shlex
 import time
-from typing import Protocol
+from typing import Any, Protocol
 import unicodedata
 import mimetypes
 import logging
@@ -20,7 +20,7 @@ import traceback
 logger = logging.getLogger(__name__)
 
 from src.plugins.ai_chat.execution_control import LeaseLost, assert_job_owned
-from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey
+from src.plugins.ai_chat.platform_types import ActorKey, BackgroundToolSource, EndpointKey
 from src.plugins.ai_chat.tool_images import ToolImage
 from src.plugins.ai_chat.tool_invocation import active_tool_call_id
 
@@ -62,7 +62,19 @@ class GenerationLimits:
             'max_read_bytes': 64 * 1024, 'max_seconds': _OWNED_SANDBOX_EXECUTION_LIMIT_SECONDS, 'max_sandboxes': 16,
             'max_artifacts': 16, 'max_total_artifact_bytes': 512 * 1024 * 1024, 'max_output_chars': 100000, 'max_zip_entries': 10000,
             'max_zip_expanded_bytes': 256 * 1024 * 1024}
-        if any(type(getattr(self, k)) is not int or not 1 <= getattr(self, k) <= v for k, v in bounds.items()):
+        values = (
+            (self.max_file_bytes, bounds['max_file_bytes']),
+            (self.max_write_bytes, bounds['max_write_bytes']),
+            (self.max_read_bytes, bounds['max_read_bytes']),
+            (self.max_seconds, bounds['max_seconds']),
+            (self.max_sandboxes, bounds['max_sandboxes']),
+            (self.max_artifacts, bounds['max_artifacts']),
+            (self.max_total_artifact_bytes, bounds['max_total_artifact_bytes']),
+            (self.max_output_chars, bounds['max_output_chars']),
+            (self.max_zip_entries, bounds['max_zip_entries']),
+            (self.max_zip_expanded_bytes, bounds['max_zip_expanded_bytes']),
+        )
+        if any(type(value) is not int or not 1 <= value <= bound for value, bound in values):
             raise GenerationError('invalid_generation_limits')
 
 
@@ -108,7 +120,34 @@ class GenerationBinding(Protocol):
     deadline_at: int
     source_native_message_id: str | None
 
+    def allows_missing_native_source(self) -> bool: ...
+    def matches_tool_source(self, source: BackgroundToolSource) -> bool: ...
     async def assert_current(self) -> None: ...
+
+
+class SandboxManagerPort(Protocol):
+    _conversation_locks: dict[str, asyncio.Lock]
+    max_file_bytes: int
+    requires_export_handshake: bool
+    health: Any
+
+    async def create(self, owner: str, runtime: str = "python", *, purpose: str = "task") -> dict[str, str]: ...
+    async def ensure_default(self, owner: str) -> dict[str, str]: ...
+    async def list(self, owner: str) -> list[dict[str, str]]: ...
+    async def start_owned(self, owner: str, sandbox_id: str) -> None: ...
+    async def destroy(self, owner: str, sandbox_id: str) -> None: ...
+    async def exec(self, owner: str, sandbox_id: str, command: str,
+                   timeout_seconds: int | None = None, packages: list[str] | None = None) -> Any: ...
+    async def run_container_command(self, owner: str, sandbox_id: str, command: str, *,
+                                    workdir: str = "/work", timeout_seconds: int = 120,
+                                    input_bytes: bytes | None = None) -> Any: ...
+    async def write_file(self, owner: str, sandbox_id: str, path: str, content: bytes,
+                         *, allow_large: bool = False) -> int: ...
+    async def export_artifact(self, owner: str, sandbox_id: str, path: str, *,
+                              file_only: bool = False, max_bytes: int | None = None) -> tuple[bytes, bool]: ...
+    async def export_temp_bytes(self, owner: str, sandbox_id: str, path: str, *,
+                                max_bytes: int, delete_after: bool = False) -> bytes: ...
+    async def maintain_conversations(self) -> None: ...
 
 
 class ArtifactDeliveryPort(Protocol):
@@ -167,13 +206,12 @@ def _identity(binding):
 
 
 class OwnedSandboxExecutor:
-    def __init__(self, *, manager, binding: GenerationBinding, delivery: ArtifactDeliveryPort,
+    def __init__(self, *, manager: SandboxManagerPort, binding: GenerationBinding, delivery: ArtifactDeliveryPort,
                  limits=GenerationLimits(), clock=time.time):
         identity = _identity(binding)
         endpoint, actor, source, deadline, native = identity
-        background = getattr(binding,'allows_missing_native_source',None)
         valid_native = (isinstance(native,str) and bool(native)) or (native is None
-            and callable(background) and background() is True)
+            and binding.allows_missing_native_source() is True)
         if (not isinstance(endpoint, EndpointKey)
                 or not isinstance(actor, ActorKey) or not actor.matches_endpoint(endpoint)
                 or actor.identity_kind == 'bot' or not isinstance(source, str) or not source
@@ -185,9 +223,7 @@ class OwnedSandboxExecutor:
         self.limits, self.clock, self._identity = limits, clock, identity
         self.owner = 'qqo:conversation:' + hashlib.sha256(endpoint.key.encode()).hexdigest()
         self.generation_enabled = False
-        locks = getattr(manager, '_conversation_locks', None)
-        if locks is None:
-            manager._conversation_locks = locks = {}
+        locks = manager._conversation_locks
         self._allocation_lock = locks.setdefault(self.owner, asyncio.Lock())
         self._export_lock = asyncio.Lock()
         self._resources = {}  # Workspaces owned by this conversation.
@@ -197,8 +233,7 @@ class OwnedSandboxExecutor:
     def matches(self, inbound):
         from ..platform_types import BackgroundToolSource
         if isinstance(inbound,BackgroundToolSource):
-            match = getattr(self.binding,'matches_tool_source',None)
-            return match is not None and match(inbound) is True
+            return self.binding.matches_tool_source(inbound) is True
         return (inbound is not None and inbound.endpoint == self._identity[0]
                 and inbound.actor == self._identity[1]
                 and inbound.native_message_id == self._identity[4])
@@ -232,12 +267,12 @@ class OwnedSandboxExecutor:
 
     async def readiness(self):
         await self._fence()
-        cap = getattr(self.sandbox_manager, 'max_file_bytes', None)
+        cap = self.sandbox_manager.max_file_bytes
         signature = inspect.signature(self.sandbox_manager.export_artifact)
         if (type(cap) is not int or not 1 <= cap <= 256 * 1024 * 1024
                 or not {'file_only', 'max_bytes'} <= set(signature.parameters)):
             raise GenerationError('bounded_export_unavailable')
-        if getattr(self.sandbox_manager, 'requires_export_handshake', False):
+        if self.sandbox_manager.requires_export_handshake:
             health = await self._call(self.sandbox_manager.health)
             if (not isinstance(health, dict) or type(health.get('bounded_file_export_version')) is not int
                     or health['bounded_file_export_version'] != 1
@@ -290,61 +325,47 @@ class OwnedSandboxExecutor:
     async def _ensure_workspace(self) -> str:
         async with self._allocation_lock:
             await self.readiness()
-            if hasattr(self.sandbox_manager, 'ensure_default'):
-                def remember_default(result):
-                    if isinstance(result, dict) and result.get('sandbox_id'):
-                        self._resources[(self.owner, result['sandbox_id'])] = True
-                info = await self._call(self.sandbox_manager.ensure_default, self.owner, observed=remember_default)
-                sid = info['sandbox_id']
-                self._resources[(self.owner, sid)] = True
-                await self._call(self.sandbox_manager.start_owned, self.owner, sid)
-                return sid
-            return await self._create_locked('python', owner=self.owner)
+
+            def remember_default(result):
+                if isinstance(result, dict) and result.get('sandbox_id'):
+                    self._resources[(self.owner, result['sandbox_id'])] = True
+
+            info = await self._call(self.sandbox_manager.ensure_default, self.owner, observed=remember_default)
+            sid = info['sandbox_id']
+            self._resources[(self.owner, sid)] = True
+            await self._call(self.sandbox_manager.start_owned, self.owner, sid)
+            return sid
 
     async def _run_in_container(
         self, sid: str, command: str, *, workdir: str = '/work', timeout: int = _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS, input_bytes: bytes | None = None,
     ):
-        if hasattr(self.sandbox_manager, 'run_container_command'):
-            return await self._call(
-                self.sandbox_manager.run_container_command,
-                self.owner,
-                sid,
-                command,
-                workdir=workdir,
-                timeout_seconds=timeout,
-                input_bytes=input_bytes,
-            )
-        return await self._call(self.sandbox_manager.exec, self.owner, sid, command, timeout)
+        return await self._call(
+            self.sandbox_manager.run_container_command,
+            self.owner,
+            sid,
+            command,
+            workdir=workdir,
+            timeout_seconds=timeout,
+            input_bytes=input_bytes,
+        )
 
     async def _read_multimodal_bytes(self, sid: str, path: str, *, max_bytes: int, delete_after: bool = False) -> bytes:
         rel = workspace_path(path)
-        if hasattr(self.sandbox_manager, 'export_temp_bytes'):
-            return await self._call(
-                self.sandbox_manager.export_temp_bytes,
-                self.owner,
-                sid,
-                rel,
-                max_bytes=max_bytes,
-                delete_after=delete_after,
-            )
-        content, directory = await self._call(
-            self.sandbox_manager.export_artifact,
+        return await self._call(
+            self.sandbox_manager.export_temp_bytes,
             self.owner,
             sid,
             rel,
-            file_only=True,
             max_bytes=max_bytes,
+            delete_after=delete_after,
         )
-        if directory or not isinstance(content, bytes) or not 0 < len(content) <= max_bytes:
-            raise GenerationError('invalid_export_receipt')
-        return content
 
     @staticmethod
     def _supports_video(model_profile) -> bool:
         return bool(
             model_profile is not None
-            and getattr(model_profile, 'protocol', None) == 'openai-chat'
-            and getattr(getattr(model_profile, 'capabilities', None), 'video', False)
+            and model_profile.protocol == 'openai-chat'
+            and model_profile.capabilities.video
         )
 
     async def _execute_shell(self, arguments: dict) -> str:
@@ -420,8 +441,7 @@ class OwnedSandboxExecutor:
             async with asyncio.timeout(_OWNED_SANDBOX_IMAGE_DELIVERY_TIMEOUT_SECONDS):
                 raw_bytes = await self._read_multimodal_bytes(sid, path, max_bytes=16 * 1024 * 1024)
                 # Automatically convert WebP (common on the web) to PNG inside container before sending.
-                if (len(raw_bytes) >= 12 and raw_bytes[:4] == b'RIFF' and raw_bytes[8:12] == b'WEBP'
-                        and hasattr(self.sandbox_manager, 'run_container_command')):
+                if len(raw_bytes) >= 12 and raw_bytes[:4] == b'RIFF' and raw_bytes[8:12] == b'WEBP':
                     conv_rel = f'.gaoji/shown/conv-{hashlib.sha256(raw_bytes[:256]).hexdigest()[:12]}.png'
                     py = (
                         'from pathlib import Path; from PIL import Image; import sys; '

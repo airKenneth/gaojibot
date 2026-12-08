@@ -32,6 +32,7 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(temporary.cleanup)
         self.app.state_dir = Path(temporary.name)
         self.app.sandbox_manager = self.app.media_library = None
+        self.app.vision_worker = None
         self.app.accounts = {}
         self.app.job_store = DurableJobStore(self.database)
         self.addCleanup(self.app.job_store.close)

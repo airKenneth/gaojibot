@@ -2,6 +2,11 @@
 import asyncio
 from pathlib import Path
 import time
+from typing import TYPE_CHECKING, Any, Protocol, cast
+
+if TYPE_CHECKING:
+    from ..container_sandbox import ContainerSandboxManager
+    from .vm_sessions import VMSource
 
 from ..background_tools import ContainerToolSession, workspace_owner
 from ..platform_types import EndpointKey
@@ -19,8 +24,14 @@ MAX_WAKES_PER_WINDOW = 12
 UNIT_EXTS = ('.service', '.socket', '.timer', '.path', '.target')
 
 
+class VMToolScope(Protocol):
+    identity: "VMSource"
+
+    async def current(self) -> None: ...
+
+
 class VMLifecycle:
-    def __init__(self, *, sessions, manager, calls, gateway, logger, clock, runtime, app, http_factory, tool_inbound=None):
+    def __init__(self, *, sessions, manager: "ContainerSandboxManager", calls, gateway, logger, clock, runtime, app, http_factory, tool_inbound=None):
         self.transaction, self.lease, self.manager, self.calls = sessions.transaction, sessions.lease, manager, calls
         self.gateway, self.logger, self.app = gateway, logger, app
         self.clock = clock
@@ -70,8 +81,6 @@ class VMLifecycle:
             return 0
 
     async def _set_resident_metadata(self, owner: str, sandbox_id: str, count: int) -> None:
-        if not hasattr(self.manager, '_metadata') or not hasattr(self.manager, '_save_metadata'):
-            return
         try:
             meta = await self.manager._metadata(owner, sandbox_id)
             meta['resident_units'] = int(count)
@@ -79,12 +88,12 @@ class VMLifecycle:
         except Exception as error:  # noqa: BLE001  # preserve sandbox availability and report failed metadata persistence
             self.app.logger.warning("VM resident metadata update failed error=%s", type(error).__name__)
 
-    async def keepalive(self, scope, count: int) -> dict[str, object]:
+    async def keepalive(self, scope: VMToolScope, count: int) -> dict[str, object]:
         await scope.current()
         endpoint = scope.identity.endpoint
         owner = workspace_owner(endpoint)
-        sid = str(getattr(scope.identity, 'sandbox_id', '') or '')
-        if not sid and hasattr(self.manager, 'ensure_default'):
+        sid = scope.identity.sandbox_id
+        if not sid:
             sb = await self.manager.ensure_default(owner)
             sid = str(sb.get('sandbox_id') or '')
         count = max(0, int(count))
@@ -106,7 +115,7 @@ class VMLifecycle:
             'said': f'常驻容器数量已达上限（{MAX_RESIDENT_CONTAINERS} 个），空闲时本容器仍可能休眠。',
         }
 
-    async def wake(self, scope, text: str, *, unit: str = '') -> dict[str, object]:
+    async def wake(self, scope: VMToolScope, text: str, *, unit: str = '') -> dict[str, object]:
         await scope.current()
         clean = (text or '').strip()[:4000]
         if not clean:
@@ -134,11 +143,8 @@ class VMLifecycle:
             self.logger.exception('Container unit wake delivery failed endpoint=%s unit=%s', endpoint.key, unit)
 
     async def _has_active_guest_jobs(self, sandbox_id: str) -> bool:
-        guest_exec = getattr(self.manager, '_guest_exec', None)
-        if not callable(guest_exec):
-            return False
         try:
-            code, out, _ = await guest_exec(
+            code, out, _ = await self.manager._guest_exec(
                 sandbox_id,
                 '/run/current-system/sw/bin/systemctl',
                 ['list-units', '--no-legend', '--plain', '--state=active,activating', 'gaoji-cmd-*.service', 'gaoji-job-*.service'],
@@ -160,13 +166,12 @@ class VMLifecycle:
         self.api.rotated(current)
         # Re-register resident status if this workspace carries persistent units.
         meta_count = 0
-        if hasattr(self.manager, '_metadata'):
-            try:
-                meta = await self.manager._metadata(owner, sandbox_id)
-                meta_count = int(meta.get('resident_units') or 0)
-            except Exception as error:  # noqa: BLE001  # report stale metadata while retaining the disk-based fallback
-                self.app.logger.warning("VM resident metadata read failed error=%s", type(error).__name__)
-                meta_count = 0
+        try:
+            meta = await self.manager._metadata(owner, sandbox_id)
+            meta_count = int(cast(Any, meta.get('resident_units')) or 0)
+        except Exception as error:  # noqa: BLE001  # report stale metadata while retaining the disk-based fallback
+            self.app.logger.warning("VM resident metadata read failed error=%s", type(error).__name__)
+            meta_count = 0
         disk_count = self._disk_systemd_unit_count(sandbox_id)
         if (meta_count > 0 or disk_count > 0) and (
             sandbox_id in self.resident_sandboxes or len(self.resident_sandboxes) < MAX_RESIDENT_CONTAINERS
@@ -214,7 +219,7 @@ class VMLifecycle:
                         continue
                     if await self.manager._running(sid):
                         await self.ready(owner, sid, automatic=True)
-                    elif int(item.get('resident_units') or 0) > 0 or self._disk_systemd_unit_count(sid) > 0:
+                    elif int(cast(Any, item.get('resident_units')) or 0) > 0 or self._disk_systemd_unit_count(sid) > 0:
                         stopped_with_units.append((owner, sid))
                 except Exception as error:  # noqa: BLE001  # isolate this VM restore failure and report a safe summary
                     self.logger.warning('VM credential restore failed vm=%s error=%s', sid, type(error).__name__)

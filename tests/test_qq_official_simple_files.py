@@ -253,7 +253,7 @@ class WakeSessionTests(ExecutionFixture, unittest.IsolatedAsyncioTestCase):
         from dataclasses import replace
         from src.plugins.ai_chat.message_ir import MessageBody, TextNode
         from src.plugins.ai_chat.platform_types import ActorKey, InboundMessage
-        self.service.config = replace(self.service.config, manager=SimpleNamespace())
+        self.service.config = replace(self.service.config, manager=SimpleNamespace(_conversation_locks={}))
         peer = ActorKey(self.endpoint.account, 'group_member', self.endpoint.native_conversation_id, 'container')
         inbound = InboundMessage(
             endpoint=self.endpoint, actor=peer, event_id=None, native_message_id='wake',
@@ -273,5 +273,5 @@ class WakeSessionTests(ExecutionFixture, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(binding.source_key.startswith('wake:schedule-38:'))
         self.assertFalse(binding.reply_to_source)
         from src.plugins.ai_chat.application.owned_sandbox import OwnedSandboxExecutor
-        executor = OwnedSandboxExecutor(manager=SimpleNamespace(), binding=binding, delivery=None)
+        executor = OwnedSandboxExecutor(manager=SimpleNamespace(_conversation_locks={}), binding=binding, delivery=None)
         self.assertTrue(executor.matches(inbound))

@@ -37,6 +37,10 @@ class Binding:
         self.source_key, self.source_native_message_id = source, 'TEST_NATIVE'
         self.deadline_at, self.valid = 200, True
         self.reservations, self.released, self.checks = [], [], 0
+    def allows_missing_native_source(self):
+        return False
+    def matches_tool_source(self, source):
+        return False
     async def assert_current(self):
         self.checks += 1
         if not self.valid:
@@ -53,6 +57,8 @@ class FakeManager:
     """Real manager signatures, in-memory owned guest; no subprocess/network."""
     backend = 'vm'
     max_file_bytes = 1024 * 1024
+    requires_export_handshake = False
+    health = None
     def __init__(self):
         self.items, self.calls = {}, []
         self._conversation_locks = {}
@@ -130,6 +136,13 @@ class FakeManager:
         self.event('exec', owner, sandbox_id)
         from src.plugins.ai_chat.sandbox import SandboxResult
         return SandboxResult(returncode=0, stdout=stdout, stderr='')
+    async def run_container_command(self, owner, sandbox_id, command, *, timeout_seconds=120, **_options):
+        return await self.exec(owner, sandbox_id, command, timeout_seconds=timeout_seconds)
+    async def export_temp_bytes(self, owner, sandbox_id, path, *, max_bytes, delete_after=False):
+        content, _ = await self.export_artifact(owner, sandbox_id, path, file_only=True, max_bytes=max_bytes)
+        if delete_after:
+            del self.own(owner, sandbox_id)['files'][path]
+        return content
     async def export_artifact(self, owner, sandbox_id, path, *, file_only=False, max_bytes=None):
         assert file_only is True and type(max_bytes) is int and max_bytes > 0
         content = self.own(owner, sandbox_id)['files'][path]
@@ -410,8 +423,10 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
             reply_to_native_message_id=None, occurred_at=100, reply_credential=None)
         async def db_call(fn, *args):
             return fn(*args)
-        context = ToolContext(SimpleNamespace(context=SimpleNamespace(db_call=db_call)),
-            inbound=inbound, platform=SimpleNamespace(account=inbound.endpoint.account, features=PlatformFeatures()),
+        context = ToolContext(SimpleNamespace(context=SimpleNamespace(db_call=db_call, model_catalog=None)),
+            inbound=inbound, platform=SimpleNamespace(account=inbound.endpoint.account, features=PlatformFeatures(),
+                                                       progress_enabled=False, execution=None, media_session=None,
+                                                       progress=None, recall_own_message=None),
             agent_executor=self.executor, capabilities=frozenset({'sandbox'}))
         registry = ToolRegistry(HANDLERS)
         # Production neutral catalog uses the same narrow gate, and defaults closed.
