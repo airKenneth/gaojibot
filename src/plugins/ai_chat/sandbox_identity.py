@@ -107,6 +107,6 @@ def run(payload, *, directory=Path('/run/gaoji'), boot_file=None):
 if __name__=='__main__':
     try:
         print(json.dumps(run(json.loads(sys.stdin.read(2048)))))
-    except Exception:
+    except Exception:  # noqa: BLE001  # return a fixed safe error from the standalone guest capability helper
         print('{"error":"vm_token_io_failed"}')
         sys.exit(1)
