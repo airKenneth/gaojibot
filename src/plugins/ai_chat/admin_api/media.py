@@ -134,7 +134,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
                 'expected_version':error.expected,'current_version':error.current}) from None
         except (TypeError,ValueError):
             raise HTTPException(409,'图片说明会话或设置无效') from None
-        except Exception:
+        except Exception:  # noqa: BLE001  # report a fixed failure after the setting transaction rolls back
             raise HTTPException(503,'图片说明设置未能提交，请刷新后重试') from None
         event_broker.publish('captions','media')
         return mutation_payload(result, **(result.value if isinstance(result.value, dict) else {}))
