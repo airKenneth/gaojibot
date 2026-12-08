@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 import time
 
 from ..platform_types import AccountKey, InboundMessage, SendOutcome, SendRequest
@@ -9,6 +10,9 @@ from .conversation_control import state
 from .identity_store import snapshot
 from .lease import LeaseLost, assert_epoch
 from .progress import ProgressContext
+
+
+logger = logging.getLogger(__name__)
 
 
 class PlatformBoundaryError(RuntimeError):
@@ -106,7 +110,7 @@ class TurnPlatform:
         self._endpoint(endpoint)
         try:
             transport = self._transport_state()
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary transport errors as a safe readiness blocker
             return TurnReadiness("transport_unavailable")
         if not isinstance(transport, TransportState) or transport.account != self.account:
             return TurnReadiness("transport_account_mismatch")
@@ -114,7 +118,7 @@ class TurnPlatform:
             return await self._calls(self._readiness, transport)
         except LeaseLost:
             return TurnReadiness("account_lease_unavailable")
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary storage errors as a safe readiness blocker
             return TurnReadiness("execution_or_storage_unavailable")
 
     async def ready(self, endpoint):
@@ -180,8 +184,8 @@ class TurnPlatform:
     def wake(self):
         try:
             self._sender_wake()
-        except Exception:
-            pass
+        except Exception as error:  # noqa: BLE001  # report a failed best-effort wake without changing the send result
+            logger.warning("Platform sender wake failed error=%s", type(error).__name__)
 
     async def send(self, request):
         if not isinstance(request, SendRequest):
@@ -206,7 +210,7 @@ class TurnPlatform:
             return SendOutcome("failed", reason=reason)
         except LeaseLost:
             return SendOutcome("failed", reason="account_lease_unavailable")
-        except Exception:
+        except Exception:  # noqa: BLE001  # report arbitrary send preparation errors with a safe outcome
             return SendOutcome("failed", reason="execution_or_storage_unavailable")
         self.wake()
         return outcome

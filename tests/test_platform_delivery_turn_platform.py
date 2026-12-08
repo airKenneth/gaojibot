@@ -89,6 +89,12 @@ class SharedTurnTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((queued['turn_id'], queued['expires_at']), (8, 100))
         self.wake.assert_called_once_with()
 
+    async def test_sender_wake_failure_is_reported_without_changing_result(self):
+        self.wake.side_effect = RuntimeError("TEST_WAKE_FAILURE")
+        with self.assertLogs("src.plugins.ai_chat.platform_delivery.turn_platform", level="WARNING") as captured:
+            self.platform.wake()
+        self.assertIn("Platform sender wake failed", captured.output[0])
+
     async def test_progress_uses_typed_execution_source_and_adapter_limit(self):
         context = self.platform._current_progress(self.cursor, 1)
         self.assertIsInstance(context, ProgressContext)
