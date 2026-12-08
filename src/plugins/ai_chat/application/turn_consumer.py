@@ -157,7 +157,7 @@ class TurnConsumer:
             raise
         except (ScopeLeaseBusy, ToolLeaseLost, LeaseLost):
             return await self._lease_abort(life)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # fail the durable execution and report a safe error summary
             logger.warning("Turn error=%s frames=%s", type(error).__name__,
                            [(frame.name, frame.lineno) for frame in traceback.extract_tb(error.__traceback__)[-4:]])
 
