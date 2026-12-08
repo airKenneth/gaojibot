@@ -38,7 +38,7 @@ def endpoint_mention_roster(cursor, endpoint: EndpointKey) -> dict[int, tuple[Ac
             continue
         try:
             actor = ActorKey.parse(str(row["sender_actor_key"]))
-        except Exception:
+        except ValueError:
             continue
         if actor.identity_kind != "group_member" or not actor.matches_endpoint(endpoint):
             continue
