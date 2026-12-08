@@ -808,28 +808,28 @@ class WorkspaceSandboxManager:
                     "sandbox_id": sandbox_id, "runtime": runtime, "image": IMAGE,
                     "status": "running", "purpose": str(metadata["purpose"]), "toolset": "vm",
                 }
-            except (Exception, asyncio.CancelledError):
+            except (Exception, asyncio.CancelledError):  # clean up a partially created VM, then preserve the original failure
                 try:
                     await self._conversation_event("failed", owner, sandbox_id)
                     if started:
                         await self._conversation_event("stopping", owner, sandbox_id)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # report bookkeeping failure without replacing the VM startup error
                     logger.warning("container failure bookkeeping error=%s", type(error).__name__)
                 try:
                     await self._stop(sandbox_id)
                     await self._remove(sandbox_id)
                     shutil.rmtree(directory)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # report cleanup failure while propagating the startup error
                     logger.warning("container cleanup failed sandbox=%s error=%s", sandbox_id, type(error).__name__)
                 raise
 
     async def start_owned(self, owner: str, sandbox_id: str, *, automatic: bool = False) -> None:
         try:
             await self._start_owned(owner, sandbox_id, automatic=automatic)
-        except (Exception, asyncio.CancelledError):
+        except (Exception, asyncio.CancelledError):  # preserve startup failure after recording lifecycle cleanup
             try:
                 await self._conversation_event("failed", owner, sandbox_id)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # report bookkeeping failure without replacing the start error
                 logger.warning("container failure bookkeeping error=%s", type(error).__name__)
             raise
 
@@ -909,7 +909,7 @@ class WorkspaceSandboxManager:
                         await self.destroy(owner, sid, if_unused=True)
                     elif age >= idle_seconds:
                         await self.stop_owned(owner, sid, if_idle=True)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # isolate this maintenance item and report the failure
                     logger.warning(
                         "sandbox maintenance sandbox=%s error=%s: %s",
                         sid, type(error).__name__, str(error)[:200],
