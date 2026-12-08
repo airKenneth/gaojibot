@@ -41,6 +41,7 @@ package = false
 [dependency-groups]
 dev = [
     "basedpyright>=1.40.2",
+    "deptry>=0.25.1",
     "import-linter>=2.17",
     "ruff>=0.14,<1",
 ]
@@ -387,3 +388,13 @@ name = "agent_loop has no platform dependencies"
 type = "forbidden"
 source_modules = ["src.plugins.ai_chat.agent_loop"]
 forbidden_modules = ["src.plugins.ai_chat.adapters", "src.qq_official", "src.discord_api"]
+
+[tool.deptry.per_rule_ignores]
+# These imports belong to tools copied into the guest image; nix/guest/tools.nix
+# installs their libraries separately from the host application's dependencies.
+DEP001 = ["faster_whisper", "gaoji_browser", "playwright", "pypdf", "reportlab", "sandbox_gaoji_units", "sandbox_search", "trafilatura"]
+# Uvicorn discovers its selected WebSocket runtime dynamically.
+DEP002 = ["websockets"]
+# psycopg_pool is installed by psycopg's [pool] extra; Pydantic and Starlette
+# are intentional runtime APIs in the FastAPI dependency stack.
+DEP003 = ["psycopg_pool", "pydantic", "starlette"]
