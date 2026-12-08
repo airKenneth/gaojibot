@@ -10,6 +10,7 @@ ruff check bot.py src tests tools migrations nix
 python tools/dev/check_unresolved_imports.py
 python tools/dev/check_imported_names.py
 python -m compileall -q bot.py src migrations tests
+basedpyright
 if [[ ${1:-} != "--static" ]]; then
     python -m unittest discover -s tests -p 'test_*.py'
 fi

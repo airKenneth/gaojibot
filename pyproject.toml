@@ -41,7 +41,10 @@ Issues = "https://github.com/airKenneth/gaojibot/issues"
 package = false
 
 [dependency-groups]
-dev = ["ruff>=0.14,<1"]
+dev = [
+    "basedpyright>=1.40.2",
+    "ruff>=0.14,<1",
+]
 
 [tool.ruff]
 target-version = "py312"
@@ -358,3 +361,10 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "asyncio.create_task" = { msg = "统一后台任务入口（第二批）之前，现有调用列入欠债" }
 "asyncio.ensure_future" = { msg = "统一后台任务入口（第二批）之前，现有调用列入欠债" }
+
+[tool.basedpyright]
+include = ["src"]
+typeCheckingMode = "standard"
+strict = ["src/bot_storage", "src/plugins/ai_chat/agent_loop.py"]
+pythonVersion = "3.12"
+baselineFile = ".basedpyright/baseline.json"
