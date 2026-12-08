@@ -81,6 +81,19 @@ jobs:
       - name: Check Python quality gate
         run: tools/dev/check.sh
 
+  dependency-audit:
+    name: Production dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: python -m pip install --disable-pip-version-check pip-audit
+      - name: Audit locked production dependencies
+        run: pip-audit --disable-pip --require-hashes -r requirements.txt
+
   admin-ui:
     name: Admin UI
     runs-on: ubuntu-latest
