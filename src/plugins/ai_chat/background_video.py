@@ -87,7 +87,7 @@ class VideoSession:
                 return await self.analyze(source,arguments)
         except MediaDenied:
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # sanitize arbitrary provider/VM failures before reporting to the tool caller
             # A provider/VM error can contain URLs, credentials or file contents.
             safe = {'empty_video_summary','video_not_configured_use_frames','video_profile_requires_chat_video_capability',
                 'video_profile_input_bound_too_small','video_size_limit','video_duration_limit','invalid_mp4_boxes',
