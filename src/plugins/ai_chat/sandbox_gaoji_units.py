@@ -16,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 UNIT_EXTS = ('.service', '.socket', '.timer', '.path', '.target')
 CMD_UNIT_RE = re.compile(r'^gaoji-cmd-[a-z0-9-]+$')
+# Bound each systemd command so a stuck manager cannot block unit updates indefinitely.
+_SYSTEMD_COMMAND_TIMEOUT_SECONDS = 30
+# Allow asynchronous systemd unit transitions to settle before reporting their final state.
+_SYSTEMD_TRANSITION_POLL_INTERVAL_SECONDS = 0.1
 
 
 def _format_duration(seconds: int) -> str:
@@ -27,7 +31,7 @@ def _format_duration(seconds: int) -> str:
     return f'{seconds // 3600} 小时 {(seconds % 3600) // 60} 分钟'
 
 
-def _run(argv: list[str], *, timeout: int = 30, check: bool = False) -> subprocess.CompletedProcess[str]:
+def _run(argv: list[str], *, timeout: int = _SYSTEMD_COMMAND_TIMEOUT_SECONDS, check: bool = False) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=check)
 
 
@@ -115,7 +119,7 @@ def apply_units(
                     break
             if not busy:
                 break
-            time.sleep(0.1)
+            time.sleep(_SYSTEMD_TRANSITION_POLL_INTERVAL_SECONDS)
 
         units_out: list[dict[str, str]] = []
         for name in wanted:

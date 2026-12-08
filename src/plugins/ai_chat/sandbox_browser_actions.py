@@ -15,6 +15,17 @@ from uuid import UUID
 JOURNAL = Path('/var/lib/gaoji/browser-actions')
 PROFILE = Path('/work/.gaoji/chromium')
 
+# Keep action requests within a short future expiry horizon.
+MAX_BROWSER_ACTION_EXPIRY_HORIZON_SECONDS = 120
+# Bound the browser mutation after its write-ahead receipt is recorded.
+BROWSER_ACTION_TIMEOUT_SECONDS = 30
+# Allow systemd a short window to stop the dedicated browser service.
+BROWSER_SERVICE_STOP_TIMEOUT_SECONDS = 20
+# Give browser processes five seconds to exit after termination is requested.
+BROWSER_PROCESS_EXIT_TIMEOUT_SECONDS = 5
+# Check for process exit frequently while the bounded shutdown wait is active.
+BROWSER_PROCESS_POLL_INTERVAL_SECONDS = 0.1
+
 
 def save(path, value):
     temporary = path.with_suffix('.tmp')
@@ -86,7 +97,7 @@ def processes(profile):
 async def stop_browser(profile):
     if profile == PROFILE and os.geteuid() == 0 and Path('/run/systemd/system').is_dir() and shutil.which('systemctl'):
         await asyncio.to_thread(subprocess.run, ['systemctl', 'stop', 'gaoji-browser.service'],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=True)
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=BROWSER_SERVICE_STOP_TIMEOUT_SECONDS, check=True)
     for pid in processes(profile):
         try:
             descriptor = os.pidfd_open(pid)
@@ -100,9 +111,9 @@ async def stop_browser(profile):
                     pass
         finally:
             os.close(descriptor)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(BROWSER_PROCESS_EXIT_TIMEOUT_SECONDS):
         while processes(profile):
-            await asyncio.sleep(.1)
+            await asyncio.sleep(BROWSER_PROCESS_POLL_INTERVAL_SECONDS)
 
 
 async def clear_profile(request, *, profile=PROFILE):

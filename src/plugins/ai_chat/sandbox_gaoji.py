@@ -13,6 +13,13 @@ from urllib.parse import urlsplit
 MAX_RESPONSE = 4 * 1024 * 1024
 MAX_REQUEST = 256 * 1024
 
+# Bound each host HTTP exchange, including the connection and response wait.
+HTTP_REQUEST_TIMEOUT_SECONDS = 120
+# Tool calls may stream for longer than ordinary metadata requests.
+TOOL_CALL_TIMEOUT_SECONDS = 180
+# Bound the default runtime for a background systemd unit.
+DEFAULT_BACKGROUND_UNIT_TIMEOUT_SECONDS = 21600
+
 
 class ClientError(RuntimeError):
     pass
@@ -63,7 +70,7 @@ class Client:
             raise ClientError('VM credentials unavailable; the host must initialize this boot') from None
 
     @contextmanager
-    def open(self, method, route, data=None, *, timeout=120):
+    def open(self, method, route, data=None, *, timeout=HTTP_REQUEST_TIMEOUT_SECONDS):
         host, port, token = self.credentials()  # Re-read for every request/boot.
         body = None if data is None else json.dumps(data, ensure_ascii=False).encode()
         if body is not None and len(body) > MAX_REQUEST:
@@ -82,7 +89,7 @@ class Client:
         finally:
             connection.close()
 
-    def request(self, method, route, data=None, *, timeout=120):
+    def request(self, method, route, data=None, *, timeout=HTTP_REQUEST_TIMEOUT_SECONDS):
         with self.open(method, route, data, timeout=timeout) as response:
             content = response.read(MAX_RESPONSE + 1)
             if len(content) > MAX_RESPONSE:
@@ -99,7 +106,7 @@ class Client:
             return status, value
         return status, value
 
-    def call_tool(self, name: str, arguments: dict, *, timeout=180):
+    def call_tool(self, name: str, arguments: dict, *, timeout=TOOL_CALL_TIMEOUT_SECONDS):
         with self.open('POST', '/job/tool', {'name': name, 'arguments': arguments}, timeout=timeout) as response:
             if response.status >= 400:
                 raw = response.read(MAX_RESPONSE + 1)
@@ -212,7 +219,7 @@ def parser():
     u_start.add_argument('cmd_text', help='shell command to run in background, or - for stdin')
     u_start.add_argument('--title', default='')
     u_start.add_argument('--workdir', default='/work')
-    u_start.add_argument('--limit', type=int, default=21600)
+    u_start.add_argument('--limit', type=int, default=DEFAULT_BACKGROUND_UNIT_TIMEOUT_SECONDS)
     u_start.add_argument('--unit', default='')
     u_apply = units_sub.add_parser('apply')
     u_apply.add_argument('--boot', action='store_true')

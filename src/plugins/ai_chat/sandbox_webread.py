@@ -8,6 +8,11 @@ from urllib.request import Request, urlopen
 
 import trafilatura
 
+# Bound public page downloads before applying the content-size limit.
+_WEBREAD_URL_TIMEOUT_SECONDS = 25
+# PDF text extraction runs in a local subprocess with a finite deadline.
+_WEBREAD_PDF_EXTRACTION_TIMEOUT_SECONDS = 30
+
 
 def read(url, offset=0, *, directory=Path('/work/.gaoji/web')):
     directory.mkdir(parents=True, exist_ok=True)
@@ -15,7 +20,7 @@ def read(url, offset=0, *, directory=Path('/work/.gaoji/web')):
     if not offset or not cache.exists():
         if not url.startswith(('http://', 'https://')):
             raise ValueError('webread 只接受 HTTP(S) URL。')
-        with urlopen(Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; webread)'}), timeout=25) as response:
+        with urlopen(Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; webread)'}), timeout=_WEBREAD_URL_TIMEOUT_SECONDS) as response:
             content = response.read(20 * 1024 * 1024 + 1)
             mime = response.headers.get_content_type()
         if len(content) > 20 * 1024 * 1024:
@@ -24,7 +29,7 @@ def read(url, offset=0, *, directory=Path('/work/.gaoji/web')):
             with tempfile.TemporaryDirectory() as temporary:
                 pdf = Path(temporary) / 'input.pdf'
                 pdf.write_bytes(content)
-                result = subprocess.run(['pdftotext', '-layout', str(pdf), '-'], capture_output=True, timeout=30, check=True)
+                result = subprocess.run(['pdftotext', '-layout', str(pdf), '-'], capture_output=True, timeout=_WEBREAD_PDF_EXTRACTION_TIMEOUT_SECONDS, check=True)
                 text = result.stdout.decode('utf-8')
         elif mime in {'text/html', 'application/xhtml+xml'}:
             text = trafilatura.extract(content, output_format='markdown', include_links=True, include_tables=True)

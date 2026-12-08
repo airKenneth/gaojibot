@@ -10,6 +10,14 @@ from urllib.parse import urlsplit
 
 PROFILE = Path('/work/.gaoji/chromium')
 DOMAIN_LIMIT = 200
+# Avoid waiting indefinitely for a browser profile database read lock.
+_BROWSER_SQLITE_CONNECT_TIMEOUT_SECONDS = 1
+# Interrupt a browser-cookie database query if it exceeds five seconds.
+_BROWSER_SQLITE_QUERY_TIMEOUT_SECONDS = 5
+# Give CDP enough time to detach and close its temporary page cleanly.
+_BROWSER_LOGOUT_CLEANUP_TIMEOUT_SECONDS = 3
+# Bound complete browser state clearing, including each origin operation.
+_BROWSER_LOGOUT_TIMEOUT_SECONDS = 30
 
 
 class ParentDomainRequired(ValueError):
@@ -44,11 +52,11 @@ def domains(*, profile=PROFILE, now=None):
     database = next((path for path in paths if path.is_file()),None)
     if database is None:
         return {'domains':[],'truncated':False}
-    connection = sqlite3.connect(database.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)
+    connection = sqlite3.connect(database.resolve().as_uri()+'?mode=ro',uri=True,timeout=_BROWSER_SQLITE_CONNECT_TIMEOUT_SECONDS)
     try:
         connection.execute('PRAGMA query_only=ON')
         connection.execute('PRAGMA trusted_schema=OFF')
-        deadline = time.monotonic()+5
+        deadline = time.monotonic() + _BROWSER_SQLITE_QUERY_TIMEOUT_SECONDS
         connection.set_progress_handler(lambda: int(time.monotonic()>deadline),1000)
         rows = connection.execute('''SELECT DISTINCT host_key FROM cookies
             WHERE expires_utc=0 OR expires_utc>? ORDER BY host_key LIMIT ?''',
@@ -111,7 +119,7 @@ async def logout(domain, *, context=None):
             raise RuntimeError('browser_logout_incomplete')
         return {'domain':domain,'cleared':True}
     finally:
-        async with asyncio.timeout(3):
+        async with asyncio.timeout(_BROWSER_LOGOUT_CLEANUP_TIMEOUT_SECONDS):
             try:
                 if session is not None:
                     await session.detach()
@@ -130,7 +138,7 @@ def main(argv=None):
             result = domains()
         else:
             async def bounded():
-                async with asyncio.timeout(30):
+                async with asyncio.timeout(_BROWSER_LOGOUT_TIMEOUT_SECONDS):
                     return await logout(args.domain)
             result = asyncio.run(bounded())
         print(json.dumps(result,separators=(',',':')))

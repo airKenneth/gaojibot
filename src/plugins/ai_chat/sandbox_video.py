@@ -10,6 +10,10 @@ import uuid
 MAX_SECONDS = 600
 MAX_BYTES = 32 * 1024 * 1024
 WORK_ROOT = Path('/work')
+# ffprobe only inspects bounded local media metadata.
+_FFPROBE_TIMEOUT_SECONDS = 20
+# ffmpeg may process a ten-minute source, so preparation gets a longer bounded window.
+_FFMPEG_PREPARATION_TIMEOUT_SECONDS = 180
 
 
 class VideoError(ValueError):
@@ -20,7 +24,7 @@ def probe_duration(path):
     response = subprocess.run(['ffprobe','-v','error','-protocol_whitelist','file,pipe',
         '-select_streams','v:0','-read_intervals','%+#1','-count_packets',
         '-show_entries','format=duration:stream=nb_read_packets',
-        '-of','json',str(path)],capture_output=True,check=True,timeout=20)
+        '-of','json',str(path)],capture_output=True,check=True,timeout=_FFPROBE_TIMEOUT_SECONDS)
     info = json.loads(response.stdout)
     seconds = float(info.get('format',{}).get('duration',0))
     if not math.isfinite(seconds) or not 0 < seconds <= MAX_SECONDS:
@@ -54,7 +58,7 @@ def prepare(path, output=None):
             "fps=1:eof_action=pass,scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
             '-c:v','libx264','-preset','veryfast','-crf','28','-bf','0','-pix_fmt','yuv420p',
             '-c:a','aac','-ac','1','-ar','32000','-t',str(MAX_SECONDS),'-movflags','+faststart',
-            '-map_metadata','-1','-y',str(temporary)],capture_output=True,check=True,timeout=180)
+            '-map_metadata','-1','-y',str(temporary)],capture_output=True,check=True,timeout=_FFMPEG_PREPARATION_TIMEOUT_SECONDS)
         size = temporary.stat().st_size
         if not 0 < size <= MAX_BYTES:
             raise VideoError('prepared_video_exceeds_32_mib')

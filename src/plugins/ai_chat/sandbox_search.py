@@ -7,6 +7,17 @@ import sys
 import syslog
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
+# Bound the whole search workflow, including browser setup and cleanup.
+SEARCH_TIMEOUT_SECONDS = 20
+# Limit navigation while waiting for the search document to become usable.
+SEARCH_NAVIGATION_TIMEOUT_MILLISECONDS = 15000
+# Allow a brief page interval for result or CAPTCHA elements to appear.
+SEARCH_RESULT_ELEMENT_WAIT_SECONDS = 3
+# Check for the result element immediately; do not add a separate wait.
+IMMEDIATE_RESULT_CHECK_TIMEOUT_MILLISECONDS = 0
+# Bound browser context cleanup even when the page is unresponsive.
+SEARCH_CONTEXT_CLOSE_TIMEOUT_SECONDS = 3
+
 # host, path, query parameter, card, link, title, snippet
 ENGINES = {
     'bing': ('www.bing.com', '/search', 'q', 'li.b_algo', 'h2 a', 'h2', '.b_caption p'),
@@ -77,7 +88,7 @@ async def _search(engine, query, connect):
     host, path, param, card, link, title, snippet = ENGINES[engine]
     url = f'https://{host}{path}?' + urlencode({param: query})
     captcha_redirect = False
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(SEARCH_TIMEOUT_SECONDS):
         context = await (await connect()).new_context(service_workers='block')
         try:
             async def route_request(route):
@@ -132,7 +143,7 @@ async def _search(engine, query, connect):
                     break
             return {'status': 'ok' if results else 'empty', 'results': results}
         finally:
-            await asyncio.wait_for(context.close(), 3)
+            await asyncio.wait_for(context.close(), SEARCH_CONTEXT_CLOSE_TIMEOUT_SECONDS)
 
 
 if __name__ == '__main__':
