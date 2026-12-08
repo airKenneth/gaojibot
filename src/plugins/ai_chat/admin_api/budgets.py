@@ -52,7 +52,7 @@ def create_router(context):
                 expected_version=error.expected,current_version=error.current)) from None
         except ValueError:
             connection.rollback(); raise HTTPException(404,'找不到该 QQ 会话') from None
-        except Exception:
+        except Exception:  # noqa: BLE001  # roll back and report a safe transaction failure to the console caller
             connection.rollback(); raise HTTPException(503,'预算设置未提交，请刷新后重试') from None
         finally:cursor.close(); connection.close()
         context.event_broker.publish('budgets','conversations')
