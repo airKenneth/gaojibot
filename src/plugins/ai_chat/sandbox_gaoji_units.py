@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -10,6 +11,8 @@ import secrets
 import shutil
 import subprocess
 import time
+
+logger = logging.getLogger(__name__)
 
 UNIT_EXTS = ('.service', '.socket', '.timer', '.path', '.target')
 CMD_UNIT_RE = re.compile(r'^gaoji-cmd-[a-z0-9-]+$')
@@ -128,9 +131,8 @@ def apply_units(
         st, resp = client.call_tool('units_keepalive', {'units': len(wanted)})
         if 200 <= st < 300 and isinstance(resp, dict):
             said = str(resp.get('said') or '')
-    except Exception:
-        if not boot:
-            pass
+    except Exception as error:  # noqa: BLE001  # report a failed keepalive registration while returning unit status
+        logger.warning('Container unit keepalive update failed error=%s', type(error).__name__)
 
     payload: dict[str, object] = {
         'ok': True,

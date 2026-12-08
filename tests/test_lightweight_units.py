@@ -81,6 +81,25 @@ class GuestUnitsTests(unittest.TestCase):
             self.assertFalse((rdir / 'demo.service').exists())
             self.assertEqual(client.calls[-1], ('units_keepalive', {'units': 0}))
 
+    def test_keepalive_failure_is_reported_without_discarding_unit_status(self) -> None:
+        class BrokenClient:
+            def call_tool(self, *_args, **_kwargs):
+                raise RuntimeError('TEST_KEEPALIVE_FAILURE')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertLogs('src.plugins.ai_chat.sandbox_gaoji_units', level='WARNING') as captured:
+                status, payload = units_mod.apply_units(
+                    BrokenClient(), systemd_dir=root / 'systemd', runtime_dir=root / 'run_systemd',
+                    installed_dir=root / 'installed', etc_systemd=root / 'etc_systemd',
+                    lock_path=root / 'units.lock',
+                    run_cmd=lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, '', ''),
+                )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload['units'], [])
+        self.assertNotIn('said', payload)
+        self.assertIn('Container unit keepalive update failed', captured.output[0])
+
     def test_start_ended_notify_and_explicit_stop(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
