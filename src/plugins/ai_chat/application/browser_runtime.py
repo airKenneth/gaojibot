@@ -53,7 +53,7 @@ class BrowserRuntime:
                 return result
         except (PermissionError,BrowserUnavailable):
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001  # hide guest diagnostics and return a fixed browser error
             # Guest stderr and exception strings may contain browser secrets.
             raise BrowserUnavailable('browser_unavailable') from None
         finally:
