@@ -10,6 +10,9 @@ from ..platform_delivery.lease import assert_epoch
 from .vm_api import VMAPIAuthority, VMWriteAdmission
 from .vm_credentials import VMCredentials
 
+# Checking whether guest jobs are active uses a short systemctl command deadline.
+ACTIVE_GUEST_JOBS_COMMAND_TIMEOUT_SECONDS = 10
+
 MAX_RESIDENT_CONTAINERS = 12
 WAKE_WINDOW_SECONDS = 600
 MAX_WAKES_PER_WINDOW = 12
@@ -139,11 +142,15 @@ class VMLifecycle:
                 sandbox_id,
                 '/run/current-system/sw/bin/systemctl',
                 ['list-units', '--no-legend', '--plain', '--state=active,activating', 'gaoji-cmd-*.service', 'gaoji-job-*.service'],
-                timeout=10,
+                timeout=ACTIVE_GUEST_JOBS_COMMAND_TIMEOUT_SECONDS,
             )
-            return code == 0 and bool(out.strip())
-        except Exception:
-            return False
+            if code != 0:
+                self.app.logger.warning("VM guest job check returned status=%s", code)
+                return True
+            return bool(out.strip())
+        except Exception as error:  # noqa: BLE001  # fail closed and report unknown guest-job state before automatic stop
+            self.app.logger.warning("VM guest job check failed error=%s", type(error).__name__)
+            return True
 
     async def ready(self, owner, sandbox_id, *, automatic=False):
         if self.closed:
