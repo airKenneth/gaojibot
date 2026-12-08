@@ -76,7 +76,7 @@ class OfficialCaptionWorker:
                 await self._process(job, reservations)
         except asyncio.CancelledError:
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # persist a sanitized failure category for the durable job caller
             # Error text may contain a signed URL or provider request; retain only a fixed category.
             category = str(error) if isinstance(error, MediaDenied) else type(error).__name__
             # After model admission, another attempt may pay for the same caption twice.
