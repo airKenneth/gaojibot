@@ -234,7 +234,7 @@ def register_voice_call(app, context):
         except VoiceError as exc:
             await ws.send_json({'type': 'error', 'message': str(exc)})
             await ws.close(code=1011, reason='语音通话出错')
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # report arbitrary websocket/session errors through the safe voice boundary
             LOG.error('Voice call failed: %s', type(exc).__name__)
             await ws.close(code=1011, reason='语音通话连接或处理失败')
         finally:
