@@ -3,11 +3,12 @@ from contextlib import nullcontext
 import time
 
 from ...execution_control import MigrationDenied
+from ...conversation_scope import ConversationScope
 
 
 class BoundRoutes:
     def assert_active_route(self, cursor, *, canonical_scope, endpoint, route_epoch=0, operation='read'):
-        scope = canonical_scope.key if hasattr(canonical_scope, 'key') else canonical_scope
+        scope = canonical_scope.key if isinstance(canonical_scope, ConversationScope) else canonical_scope
         row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s', (endpoint.key,)).fetchone()
         if row is None or row['binding_state'] == 'revoked' or row['membership_state'] == 'absent':
             raise MigrationDenied('conversation_unavailable')

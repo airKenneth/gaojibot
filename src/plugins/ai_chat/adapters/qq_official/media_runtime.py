@@ -46,8 +46,8 @@ class MediaConfig:
     model_max_tokens: int = 65536
 
     def __post_init__(self):
-        if (any(type(getattr(self, name)) is not bool for name in (
-                'ocr','asr','local_asr','documents','forwards','stickers','emoji'))
+        if (any(type(value) is not bool for value in (
+                self.ocr, self.asr, self.local_asr, self.documents, self.forwards, self.stickers, self.emoji))
                 or any(type(value) is not int or not low <= value <= high for value, low, high in (
                     (self.max_download_bytes,1,2*1024*1024), (self.timeout_seconds,1,60),
                     (self.model_max_tokens,1,1000000))) or (self.local_asr and not self.asr)):
@@ -81,9 +81,9 @@ class MediaSession(SharedMediaSession):
             'view_forward': cfg.forwards,
             'send_forward_summary': cfg.forwards,
             'send_sticker': cfg.stickers and self.service.runtime.services.file_service is not None
-                            and getattr(self.service.app,'media_library',None) is not None and self.image_available,
+                            and self.service.app.media_library is not None and self.image_available,
             'reply_with_voice': self.service.runtime.services.file_service is not None and self.file_available,
-            'import_file_to_sandbox': getattr(self.service.app, 'sandbox_manager', None) is not None,
+            'import_file_to_sandbox': self.service.app.sandbox_manager is not None,
         }.get(name, False))
 
 

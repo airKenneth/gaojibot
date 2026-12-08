@@ -8,7 +8,7 @@ import time
 
 from src.plugins.ai_chat.agent_loop import summarize_reply
 from src.plugins.ai_chat.application.commands import CommandPolicy, CommandServices
-from src.plugins.ai_chat.application.turn_consumer import TurnConsumer, build_turn_orchestrator
+from src.plugins.ai_chat.application.turn_consumer import TurnConsumer, TurnSource, build_turn_orchestrator
 from src.plugins.ai_chat.ledger import MessageLedger
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
 from src.plugins.ai_chat.model_catalog import SUPPORTED_REASONING_EFFORTS
@@ -113,12 +113,12 @@ class OfficialTurnConsumer(TurnConsumer):
         self.observer, self.shutting_down = observer, shutting_down
         self.application_services = application_services
 
-    def _drain_mid_turn_lines(self, handle: ExecutionHandle, items: list[object]) -> list[str]:
+    def _drain_mid_turn_lines(self, handle: ExecutionHandle, items: list[TurnSource]) -> list[str]:
         lines: list[str] = []
         with self.outbox.deliveries.transaction() as cursor:
             assert_epoch(cursor, self.token)
             for item in items:
-                item_inbox = str(getattr(item, "inbox_id", "") or "")
+                item_inbox = str(item.payload.get("inbox_id") or "")
                 if not item_inbox:
                     continue
                 row = cursor.execute(
@@ -138,7 +138,7 @@ class OfficialTurnConsumer(TurnConsumer):
                 msg = MessageLedger._row_to_message(msg_row)
                 if msg.direction != "inbound":
                     continue
-                reason = str(getattr(item, "proactive_reason", "") or "").strip()
+                reason = str(item.payload.get("proactive_reason") or "").strip()
                 rendered = render_line(msg, max_chars=2000)
                 if reason:
                     lines.append(f"[判定：{reason}]\n{rendered}")
@@ -283,7 +283,7 @@ def build_turn_consumer(runtime, token, app):
                           or app.settings.model_profile_for_scope(inbound.endpoint.scope))
             profile = app.model_catalog.resolve_preference(preference)
             efforts = tuple(SUPPORTED_REASONING_EFFORTS) if profile.configured and profile.provider in {"openai", "cliproxy"} else ()
-            auto_effort = bool(getattr(app.settings, "reasoning_router_profile", "") and profile.reasoning_effort and efforts)
+            auto_effort = bool(app.settings.reasoning_router_profile and profile.reasoning_effort and efforts)
             return CommandPolicy(
                 models=profiles, efforts=efforts, default_model=profile.name,
                 default_effort=profile.reasoning_effort or "",
@@ -328,7 +328,7 @@ def build_turn_consumer(runtime, token, app):
             host_policy=host_policy, usage=usage_callback(runtime.deliveries.transaction, runtime._calls),
             browser=browser if agents is not None and agents.vm_lifecycle is not None else None,
             background=(background_command(runtime, life, app, agents)
-                        if getattr(agents, 'model_settings', None) is not None else None),
+                        if agents is not None and agents.model_settings is not None else None),
         )
         return guarded_services(services, inbound, effect_scope=effect_scope, database_call=runtime._calls)
 
@@ -339,7 +339,7 @@ def build_turn_consumer(runtime, token, app):
 
     from .business_commands import build_business_services
     return OfficialTurnConsumer(
-        operations_owners=app.settings.sandbox_operations_owners, observer=getattr(runtime, 'observer', None),
+        operations_owners=app.settings.sandbox_operations_owners, observer=runtime.observer,
         shutting_down=lambda: runtime._stopping or runtime._gateway is None,
         token=token, store=runtime.store, outbox=runtime.outbox, journal=runtime.journal,
         database_calls=runtime._calls, lease_calls=runtime._lease_calls,

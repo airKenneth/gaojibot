@@ -44,7 +44,7 @@ def background_factory(*,proactive_configuration=ProactiveConfiguration()):
                 persona_resolver=lambda ep: (
                     (
                         app.model_preferences.get_scope_persona(ep.scope)
-                        if callable(getattr(getattr(app, "model_preferences", None), "get_scope_persona", None))
+                        if app.model_preferences is not None
                         else None
                     )
                     or app.settings.system_prompt
@@ -55,7 +55,7 @@ def background_factory(*,proactive_configuration=ProactiveConfiguration()):
             proactive=ProactiveIngress(token=token,transaction=runtime.store.transaction,admission=runtime.store.admitted,
                 outbox=runtime.outbox,scorer=scorer,clock=runtime.store.clock,database_calls=runtime._calls,
                 billing=lambda endpoint,actor,current:scoped(app,endpoint,'proactive',actor,current=current),
-                wake_turn=getattr(runtime,'wake_proactive_turn',None),media=runtime.services.media_service)
+                wake_turn=runtime.wake_proactive_turn,media=runtime.services.media_service)
             if app.settings.interest_state_dir:
                 proactive.sharing=InterestSharing(proactive,state_dir=Path(app.settings.interest_state_dir),wake=runtime.sender.wake)
         service=NativeBackgroundService(runtime=runtime,token=token,proactive=proactive)

@@ -100,7 +100,7 @@ class OfficialObservability:
             await asyncio.gather(self._task,return_exceptions=True)
             self._task=None
         self.metrics.health.set(0)
-        if self._runtime is not None and getattr(self._runtime,'observer',None) is self.metrics:
+        if self._runtime is not None and self._runtime.observer is self.metrics:
             self._runtime.observer=None
 
     async def _run(self):
@@ -110,12 +110,12 @@ class OfficialObservability:
 
     async def sample(self):
         now=int(self.clock());runtime=self.account.adapter
-        enabled=runtime is not None and getattr(getattr(runtime,'config',None),'enabled',False) is True
+        enabled=runtime is not None and runtime.config.enabled is True
         value=_disabled(now,enabled,reason='runtime_unavailable' if enabled else 'disabled')
-        if enabled:
+        if runtime is not None and enabled:
             # This observer contains only counters; it is not an authority port.
             runtime.observer=self.metrics;self._runtime=runtime
-            token=getattr(runtime,'_token',None)
+            token=runtime._token
             if token is not None:
                 try:value=await runtime._calls(self._read,runtime,token,now)
                 except Exception as error:  # noqa: BLE001  # report failed health sampling and publish a degraded snapshot
@@ -123,7 +123,7 @@ class OfficialObservability:
                     value=_disabled(now,True,'diagnostics_unavailable')
             else:value['reason']='lease_unavailable';value['state']='degraded'
             # Replacement/stop during the query cannot produce a healthy result.
-            if runtime is not self.account.adapter or token is not getattr(runtime,'_token',None):
+            if runtime is not self.account.adapter or token is not runtime._token:
                 value['healthy']=False;value['state']='degraded';value['reason']='runtime_changed'
         self._value=value;self._observed_monotonic=time.monotonic();self.metrics.snapshot(value)
         return self.snapshot()
@@ -160,20 +160,20 @@ class OfficialObservability:
             # No verified physical contracts for these capabilities are implied.
             value['capabilities'] += [{'kind':kind,'status':'unknown','verified_at':None,'expires_at':None}
                 for kind in ('recall','moderation','member_events','reactions','voice_output')]
-        health=getattr(getattr(runtime,'_gateway',None),'health',{})
+        health=runtime._gateway.health if runtime._gateway is not None else {}
         if type(health) is not dict:health={}
         value['gateway']={'state':finite(health.get('state'),GATEWAY_STATES,'closed'),
             'message_gap':health.get('message_gap') is True,
             'queue_depth':_count(health.get('dispatch_queue_depth')),
             'queue_limit':_count(health.get('dispatch_queue_limit'))}
-        sender=getattr(runtime,'sender',None)
-        value['sender']={'running':getattr(sender,'_running',False) is True,
-            'active':len(getattr(sender,'_tasks',())),
-            'unrecorded':len(getattr(sender,'_unrecorded',()))}
+        sender=runtime.sender
+        value['sender']={'running':sender is not None and sender._running is True,
+            'active':len(sender._tasks) if sender is not None else 0,
+            'unrecorded':len(sender._unrecorded) if sender is not None else 0}
         # A recent gap is a warning, not a claim that a new
         # READY session is offline (nor that missing messages were replayed).
         healthy=(current and health.get('state')=='ready' and value['sender']['running']
-            and not getattr(runtime,'_stopping',False))
+            and not runtime._stopping)
         value['healthy']=bool(healthy);value['state']='ready' if healthy else 'degraded'
         value['reason']=(('ready_with_message_gap' if value['gateway']['message_gap'] else 'ready')
             if healthy else 'lease_unavailable' if not current else 'gateway_unavailable'

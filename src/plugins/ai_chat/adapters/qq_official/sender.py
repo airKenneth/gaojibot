@@ -9,6 +9,7 @@ import traceback
 from src.plugins.ai_chat.billing_context import drain
 from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey
 from src.qq_official.errors import QQAPIError
+from src.qq_official.http import RestClient
 from .binding import BindingEffect
 from ...platform_delivery.lease import LeaseLost, assert_epoch
 from ...delivery_types import SendOutcome
@@ -29,7 +30,7 @@ _SLOTS = SenderSlots(MAX_IN_FLIGHT, BoundedSemaphore(MAX_IN_FLIGHT), BoundedSema
 
 
 class OfficialSender(SenderPump):
-    def __init__(self, account, token, outbox, rest, ledger, *, database_calls, ensure_current,
+    def __init__(self, account, token, outbox, rest: RestClient, ledger, *, database_calls, ensure_current,
                  journal=None, rate_gate=None, clock=time.monotonic, wall_clock=time.time,
                  sleep=asyncio.sleep, poll_seconds=SENDER_POLL_INTERVAL_SECONDS,
                  request_timeout=QQ_SEND_REQUEST_TIMEOUT_SECONDS, observer=None):
@@ -168,9 +169,7 @@ class OfficialSender(SenderPump):
                     self._passive[endpoint.key]['used'] = 5 if endpoint.kind == 'group' else 4
                 reason = PASSIVE_UNAVAILABLE
             elif error.status == 401 or error.category == 'authentication':
-                token_manager = getattr(self.rest, 'token_manager', None)
-                if token_manager is not None:
-                    token_manager.invalidate()
+                self.rest.token_manager.invalidate()
                 retry, reason = not auth_retry, 'authentication'
                 auth_retry = True
             elif error.status == 429 or error.category == 'rate_limited':

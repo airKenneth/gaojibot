@@ -62,6 +62,7 @@ class OfficialTurnFixture:
                 "other": {"provider": "openai", "model": "TEST_OTHER_MODEL", "api_key_required": False},
             }}), default_profile="test", environ={}),
             message_ledger=ledger, turn_journal=journal, conversations=projection, usage_store=usage,
+            model_billing=None, sandbox_manager=SimpleNamespace(backend='oci'), self_files=None,
             skill_registry=SkillRegistry(Path(temporary.name) / "skills"),
         )
         fake_gateway(app)

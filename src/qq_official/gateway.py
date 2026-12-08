@@ -209,8 +209,8 @@ class GatewayConnection:
         self.max_dispatch_queue = max_dispatch_queue
         self._dispatch_queue: asyncio.Queue | None = None
         self._dispatch_task: asyncio.Task | None = None
-        self.observer = None
-        self.state = "closed"
+        self.observer: Any = None
+        self._state = "closed"
         self.reason = "not_started"
         self.last_close_code: int | None = None
         self.last_rest_error: dict | None = None
@@ -233,9 +233,9 @@ class GatewayConnection:
 
     @state.setter
     def state(self, value):
-        previous = getattr(self, '_state', None)
+        previous = self._state
         self._state = value
-        observer = getattr(self, 'observer', None)
+        observer = self.observer
         if previous != value and observer is not None:
             try: observer.observe('gateway', value)
             except Exception as error:  # noqa: BLE001  # report telemetry failure without changing gateway state

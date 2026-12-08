@@ -23,7 +23,7 @@ def build_business_services(runtime, app):
                     return receipt_result(cursor, life.handle.inbox_id, parsed)
             return await runtime._calls(read)
         callbacks={'conversation_control':control}
-        store=getattr(app,'conversations',None)
+        store=app.conversations
         if store is not None:
             async def memory(current,parsed):
                 text=(await runtime._calls(store.memory,current.scope.key)).strip()

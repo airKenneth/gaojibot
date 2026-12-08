@@ -41,6 +41,7 @@ class ControlledGateway:
         self.ready = asyncio.Event()
         self.stopped = asyncio.Event()
         self.reason = "test_stopped"
+        self.rest_client = None
 
     async def run(self, callback):
         self.seq += 1

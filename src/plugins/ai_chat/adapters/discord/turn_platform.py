@@ -26,6 +26,7 @@ class ProgressEmitter(SharedProgress):
 
 class DiscordTurnPlatform(TurnPlatform):
     platform_name = 'discord'
+    recall_own_message = None
     features = PlatformFeatures(markdown=True)
     delivery_policy = DeliveryPolicy
     progress_emitter = ProgressEmitter

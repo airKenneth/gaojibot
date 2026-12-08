@@ -12,8 +12,7 @@ from .renderer import render_plan
 
 
 def host_owner(store, cursor, endpoint, actor):
-    authority = getattr(store, 'authority', None)
-    return authority is not None and authority.owner_for_actor(cursor, endpoint, actor) is not None
+    return store.authority.owner_for_actor(cursor, endpoint, actor) is not None
 
 
 def background_agents(runtime, token, app):

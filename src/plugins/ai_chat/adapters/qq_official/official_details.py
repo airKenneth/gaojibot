@@ -77,13 +77,17 @@ class OfficialDetails:
             checkpoint=c.execute('''SELECT session_id,durable_seq,fencing_epoch,pause_reason,updated_at
                 FROM platform_accounts WHERE account_key=%s''',(self.account,)).fetchone()
             if checkpoint is None:raise DetailsUnavailable()
-            health=getattr(getattr(self.runtime,'_gateway',None),'health',{})
+            health=self.runtime._gateway.health if self.runtime._gateway is not None else {}
             health=health if type(health) is dict else {}
             checkpoint={'session_present':checkpoint['session_id'] is not None,
                 'durable_seq':_integer(checkpoint['durable_seq']),'fencing_epoch':_integer(checkpoint['fencing_epoch']),
                 'gap':health.get('message_gap') is True,'gap_reason':_reason(checkpoint['pause_reason'] or health.get('reason')),
                 'updated_at':_integer(checkpoint['updated_at'])}
-            items=getattr(self,'_'+section)(c,as_of,count+1,offset)
+            items={
+                'executions':self._executions,
+                'deliveries':self._deliveries,
+                'bindings':self._bindings,
+            }[section](c,as_of,count+1,offset)
         more=len(items)>count
         return {'section':section,'observed_at':now,'as_of':as_of,'checkpoint':checkpoint,'items':items[:count],
             'next_cursor':self._cursor(section,offset+count,as_of) if more and offset+count<MAX_ROWS else None,

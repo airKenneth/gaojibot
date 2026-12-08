@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
+from collections.abc import Callable
 from functools import partial
 import inspect
 import hashlib
@@ -10,7 +11,7 @@ import logging
 import re
 import traceback
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, AsyncContextManager, Protocol, cast
 
 from src.bot_storage import DatabaseCalls, DatabaseError
 from src.plugins.ai_chat.delivery import DeliveryStore
@@ -66,6 +67,17 @@ _OFFICIAL_CLEANUP_INTERVAL_SECONDS = 60
 _OFFICIAL_AGENT_RESULT_SCAN_INTERVAL_SECONDS = 5
 # Maintain file services every thirty seconds.
 _OFFICIAL_FILE_SCAN_INTERVAL_SECONDS = 30
+
+
+class OfficialGateway(Protocol):
+    rest_client: object
+    reason: str
+    state: str
+    observer: Any
+    message_gap_at: int | None
+
+    async def run(self, callback: Callable[..., Any]) -> None: ...
+    async def stop(self) -> None: ...
 
 
 class _FencedToken:
@@ -134,7 +146,8 @@ async def open_official_protocol(loaded, *, checkpoint, on_checkpoint, ensure_cu
 
 class OfficialRuntime:
     def __init__(self, config: OfficialConfig, database, *, logger, ledger=None, journal=None,
-                 protocol_factory=open_official_protocol, binding_sender=None,
+                 protocol_factory: Callable[..., AsyncContextManager[OfficialGateway]] = open_official_protocol,
+                 binding_sender=None,
                  lease_factory=DedicatedAccountLease, probe_seconds: float = _OFFICIAL_RUNTIME_PROBE_INTERVAL_SECONDS,
                  retry_seconds: float = _OFFICIAL_RUNTIME_RETRY_INTERVAL_SECONDS, allow_test_server: bool = False,
                  application=None, turn_consumer_factory=None, file_services_factory=None,
@@ -445,7 +458,7 @@ class OfficialRuntime:
                 return
             source = SimpleNamespace(
                 inbox_id=inbox_id, batch_message_ids=(), job_id=None,
-                payload={'inbox_id': inbox_id}, lease_owner=token.holder_id,
+                payload={'inbox_id': inbox_id, 'proactive_reason': ''}, lease_owner=token.holder_id,
                 lease_generation=1, attempts=1, endpoint=result.endpoint_key,
                 conversation_generation=result.conversation_generation,
                 canonical_message_id=result.canonical_message_id,
@@ -472,7 +485,7 @@ class OfficialRuntime:
                     current = source
                     try:
                         while current is not None:
-                            current.mid_turn_pending = active_state
+                            current.payload = {**current.payload, 'mid_turn_pending': active_state}
                             with work.track(current.endpoint, current.conversation_generation):
                                 try:
                                     if self.turn_consumer is not None:
@@ -514,7 +527,7 @@ class OfficialRuntime:
             from ...execution_control import active_job_fence
             source = SimpleNamespace(
                 inbox_id=inbox_id, batch_message_ids=(), job_id=None,
-                payload={'inbox_id': inbox_id}, lease_owner=token.holder_id,
+                payload={'inbox_id': inbox_id, 'proactive_reason': reason}, lease_owner=token.holder_id,
                 lease_generation=1, attempts=1, endpoint=endpoint,
                 conversation_generation=conversation_generation,
                 canonical_message_id=canonical_message_id,
@@ -622,7 +635,7 @@ class OfficialRuntime:
                     resources.push_async_callback(close_migration)
                     await self._calls(migration.attach)
                     self.services.vm_session = migration
-            rest = getattr(gateway, "rest_client", None)
+            rest = gateway.rest_client
             if isinstance(rest, RestClient):
                 from .sender import OfficialSender
                 self.sender = OfficialSender(self.loaded.account, token, self.outbox, rest, self.ledger,
@@ -700,7 +713,7 @@ class OfficialRuntime:
                 for finished in done:
                     await finished
                 if not self._stopping:
-                    candidate = getattr(gateway, "reason", "gateway_stopped")
+                    candidate = gateway.reason
                     reason = candidate if isinstance(candidate, str) and re.fullmatch(r"[a-z0-9_]{1,80}", candidate) else "gateway_stopped"
                     await self._calls(self.store.pause, token, reason)
                     self.state, self.reason = "paused", reason
@@ -763,6 +776,7 @@ class OfficialRuntime:
                         and row['state'] in {'prepared', 'executing'} and now < row['deadline_at']
                         and (row['endpoint_generation'], row['route_epoch']) == (row['current_generation'], row['current_route'])):
                     resumable.append(SimpleNamespace(inbox_id=row['inbox_id'], endpoint=endpoint.key, command=False,
+                        payload={'inbox_id': row['inbox_id'], 'resuming_execution_id': row['execution_id']},
                         conversation_generation=row['conversation_generation'], resuming_execution_id=row['execution_id']))
                     continue
                 if endpoint.key not in notified and admitted:

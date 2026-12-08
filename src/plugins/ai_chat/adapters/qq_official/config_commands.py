@@ -20,7 +20,7 @@ def command(runtime,life,app):
                     owner = runtime.store.authority.owner_for_actor(cursor,inbound.endpoint,inbound.actor)
                     if inbound.endpoint.kind!='private' and role not in {'owner','admin'} and owner is None:
                         return CommandResult('denied','只有本群群主、管理员或宿主 owner 能改本会话配置；普通成员可用 `/config` 查看。')
-                    if name=='image_captions' and value and (getattr(app,'vision_worker',None) is None or getattr(app,'media_library',None) is None):
+                    if name=='image_captions' and value and (app.vision_worker is None or app.media_library is None):
                         return CommandResult('unavailable','宿主图片说明服务未配置，本次没有修改。')
                     values = change(cursor,inbound.endpoint,name,value,
                         actor='qq:'+hashlib.sha256(inbound.actor.key.encode()).hexdigest(),now=now)

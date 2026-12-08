@@ -13,7 +13,12 @@ import uuid
 
 from src.discord_api.http import Upload
 from ...application.file_services import FileServices as SharedFileServices
-from ...application.owned_sandbox import GenerationError, GenerationLimits, safe_filename
+from ...application.owned_sandbox import (
+    GenerationError,
+    GenerationLimits,
+    SandboxManagerPort,
+    safe_filename,
+)
 from ...delivery_types import SendOutcome
 from ...platform_delivery.conversation_control import permitted
 
@@ -29,7 +34,7 @@ class FileUploadError(GenerationError):
 @dataclass(frozen=True)
 class FileServiceConfig:
     private_directory: Path = field(repr=False)
-    manager: object = field(repr=False)
+    manager: SandboxManagerPort = field(repr=False)
     generation_enabled: bool = True
     generation_limits: GenerationLimits = GenerationLimits(max_file_bytes=MAX_FILE_BYTES)
     max_file_bytes: int = MAX_FILE_BYTES
@@ -54,7 +59,13 @@ class UploadedFile:
 
     def descriptor(self):
         """JSON-serializable immutable-by-value manifest data; expiry is not stored."""
-        return {k: getattr(self, k) for k in ('sha256', 'path', 'filename', 'byte_size', 'mime')}
+        return {
+            'sha256': self.sha256,
+            'path': self.path,
+            'filename': self.filename,
+            'byte_size': self.byte_size,
+            'mime': self.mime,
+        }
 
 
 class FileUploader:

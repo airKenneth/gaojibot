@@ -12,6 +12,7 @@ from pathlib import Path
 
 from src.plugins.ai_chat.application.owned_sandbox import (
     GenerationLimits,
+    SandboxManagerPort,
     safe_filename,
 )
 
@@ -30,7 +31,7 @@ from ...delivery_types import SendOutcome
 @dataclass(frozen=True)
 class FileServiceConfig:
     private_directory: Path | None = field(default=None, repr=False)
-    manager: object = field(default=None, repr=False)
+    manager: SandboxManagerPort | None = field(default=None, repr=False)
     generation_enabled: bool = False
     generation_limits: GenerationLimits = GenerationLimits(
         max_file_bytes=MAX_FILE_BYTES, max_total_artifact_bytes=512 * 1024 * 1024

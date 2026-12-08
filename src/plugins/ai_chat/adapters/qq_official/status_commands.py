@@ -10,7 +10,7 @@ def command(runtime,life,app):
     async def invoke(inbound,request):
         if request.argument:return CommandResult('syntax','用法：`/status`')
         version = version_label()
-        if getattr(app,'model_billing',None) is None:
+        if app.model_billing is None:
             return CommandResult('unavailable',f'## 版本\n\n`{version}`\n\n## 账单\n\n宿主逐请求账单尚未配置；本人回合用量请用 `/usage`，运行任务请用 `/task`。')
         def read():
             with life.effect_scope(inbound) as cursor:

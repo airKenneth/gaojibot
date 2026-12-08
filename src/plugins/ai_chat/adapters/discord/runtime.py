@@ -38,6 +38,8 @@ _DISCORD_DURABLE_JOB_POLL_INTERVAL_SECONDS = 0.1
 
 
 class DiscordRuntime:
+    control_changed = None
+
     def __init__(self, config, database, *, application, logger, services=None, on_initialized=None,
                  rest_factory=RestClient, gateway_factory=GatewayConnection, cache_reader=None):
         self.config, self.database, self.application, self.logger = config, database, application, logger
@@ -236,7 +238,7 @@ class DiscordRuntime:
             self.logger.warning('Discord attachment cache unavailable: %s', str(error))
         source = job
         if execution and execution['account_fencing_epoch'] < self._token.epoch and execution['state'] in {'prepared', 'executing'}:
-            source = SimpleNamespace(payload=job.payload, resuming_execution_id=execution['execution_id'])
+            source = SimpleNamespace(payload={**job.payload, 'resuming_execution_id': execution['execution_id']})
         return await self.consumer(source)
 
     async def _watch_lease(self):
