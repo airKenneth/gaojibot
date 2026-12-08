@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json as json_module
+import logging
 import math
 import re
 import weakref
@@ -118,7 +119,8 @@ async def request_json_response(
     marker = _request_observer.get()
     if marker is not None and marker['active']:
         try: marker['callback']()
-        except Exception: pass
+        except Exception as error:  # noqa: BLE001  # report telemetry failure without changing request dispatch
+            logging.getLogger(__name__).warning('QQ request observer failed error=%s', type(error).__name__)
     options = {}
     if guard is not None and _request_before_headers.get():
         async def trace(name, _info):

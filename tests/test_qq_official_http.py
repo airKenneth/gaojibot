@@ -12,7 +12,7 @@ import httpx
 
 from src.qq_official.credentials import Credentials, CredentialError, validate_api_base, validate_gateway_url
 from src.qq_official.errors import QQAPIError
-from src.qq_official.http import RestClient
+from src.qq_official.http import RestClient, request_json_response, scoped_request_observer
 from src.qq_official.outgoing import markdown_payload, text_payload
 from src.qq_official.token import TokenManager, PreparedToken
 
@@ -110,6 +110,18 @@ class TokenTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.aclose()
+
+    async def test_request_observer_failure_is_reported_and_transport_continues(self):
+        def broken_observer():
+            raise RuntimeError('TEST_OBSERVER_FAILURE')
+
+        with (
+            self.assertLogs('src.qq_official.http', level='WARNING') as captured,
+            scoped_request_observer(broken_observer),
+        ):
+            response = await request_json_response(self.client, 'GET', BASE + '/test')
+        self.assertEqual(response.body, {'access_token': 'TEST_TOKEN', 'expires_in': 100})
+        self.assertIn('QQ request observer failed', captured.output[0])
 
     async def test_prepared_token_is_opaque_issued_and_expires_without_refresh(self):
         prepared = await self.manager.prepare()
