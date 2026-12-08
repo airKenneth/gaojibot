@@ -30,7 +30,7 @@ async def chat_effort(catalog, router_profile: str, text: str) -> str | None:
         profile = catalog.resolve(router_profile)
         async with asyncio.timeout(TIMEOUT_SECONDS):
             answer = await complete_json(PROMPT, text[:2000], profile=profile, recover_empty_response=False)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # report routing failure and preserve the profile's safer effort
         _logger.warning("Reasoning router failed, keeping the profile effort: %s", type(error).__name__)
         return None
     return CHAT_EFFORT if answer.get("kind") == "chat" else None
