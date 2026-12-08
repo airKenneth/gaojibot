@@ -181,7 +181,7 @@ class BotTelemetry:
             )
         try:
             trace.set_tracer_provider(provider)
-        except Exception:
+        except RuntimeError:
             # Another host integration may already own the global provider.
             pass
         self._tracer = trace.get_tracer("gaoji")
