@@ -37,6 +37,11 @@ from .tool_policy import (
     policy_for_tool,
 )
 
+# Keep the single final-answer repair bounded independently of model response deadlines.
+_FINAL_ANSWER_REPAIR_TIMEOUT_SECONDS = 60
+# Keep durable handoff tool registration within its existing shorter bound.
+_HANDOFF_TOOL_TIMEOUT_CAP_SECONDS = 30
+
 ChatMessage = dict[str, Any]
 ToolExecutor = Callable[[str, dict[str, Any]], Awaitable[str]]
 FeedbackProvider = Callable[[], Awaitable[list[str]]]
@@ -1039,7 +1044,7 @@ class _ToolLoopRun:
                 else:
                     tool_result = await asyncio.wait_for(
                         self.callbacks.handoff_tool(name, arguments, fingerprint),
-                        timeout=min(policy.timeout_seconds, 30.0),
+                        timeout=min(policy.timeout_seconds, _HANDOFF_TOOL_TIMEOUT_CAP_SECONDS),
                     )
                     completion_state = (
                         "handed-off"
@@ -1472,7 +1477,7 @@ async def _completion_with_optional_stream(
     # Buffer the repair until a usable final answer exists; never replay tool execution.
     repaired, _ = await asyncio.wait_for(
         _completion_once(None, retry_profile, trace=trace, **recovery),
-        timeout=60.0,
+        timeout=_FINAL_ANSWER_REPAIR_TIMEOUT_SECONDS,
     )
     repaired_choice = repaired.choices[0]
     repaired_message = repaired_choice.message

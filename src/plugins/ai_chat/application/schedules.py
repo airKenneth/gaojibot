@@ -5,6 +5,10 @@ from ..message_ir import MessageBody, MentionNode, TextNode
 from ..schedules import Schedules, next_time
 
 
+# Scan for due reminders and background jobs every thirty seconds.
+_SCHEDULE_SCAN_INTERVAL_SECONDS = 30
+
+
 class ScheduleRuntime:
     def __init__(self, agents):
         self.agents, self.runtime = agents, agents.runtime
@@ -31,7 +35,7 @@ class ScheduleRuntime:
         now = int(self.agents.clock())
         if now < self.next_scan:
             return
-        self.next_scan = now + 30
+        self.next_scan = now + _SCHEDULE_SCAN_INTERVAL_SECONDS
         def scan():
             wakes = []
             with self.store.transaction() as cursor:

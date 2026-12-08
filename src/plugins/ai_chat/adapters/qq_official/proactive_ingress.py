@@ -33,6 +33,10 @@ logger = logging.getLogger(__name__)
 
 MAX_CLASSIFICATIONS_PER_HOUR = 60
 ATTENTION_BATCH = 20
+# Bound model classification for one proactive attention decision.
+PROACTIVE_SCORING_TIMEOUT_SECONDS = 30
+# Keep an expired proactive lifetime from producing a negative timeout.
+_MIN_PROACTIVE_INGRESS_TIMEOUT_SECONDS = 0
 
 
 def wake_available(cursor, endpoint, now):
@@ -194,7 +198,9 @@ class ProactiveIngress:
                 decision = await self.scorer(text=text,history=history,endpoint=endpoint,actor=actor)
                 record_decision(decision)
                 return decision
-        return await guarded_wait(invoke(),lambda:self.current(source),timeout=30)
+        return await guarded_wait(
+            invoke(), lambda: self.current(source), timeout=PROACTIVE_SCORING_TIMEOUT_SECONDS
+        )
 
     def _send_policy(self,source,*,purpose,deadline):
         with self.tx() as c:
@@ -282,7 +288,7 @@ class ProactiveIngress:
             if self.sharing is not None and await self.calls(self.sharing.share,source):
                 self.sharing.wake()
                 return None
-            async with asyncio.timeout(max(0,lifetime.deadline_at-self._now())):
+            async with asyncio.timeout(max(_MIN_PROACTIVE_INGRESS_TIMEOUT_SECONDS,lifetime.deadline_at-self._now())):
                 result=await score_and_deliver(source=source,scorer=lambda source:self.score(source,record_decision),current=self.current,
                     send_policy=self.send_policy,wake=self.wake,now=self._now)
             if result.status=='discarded':await self.calls(self._discard,source,decision)

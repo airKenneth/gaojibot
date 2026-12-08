@@ -12,12 +12,18 @@ from src.qq_official.errors import QQAPIError
 from .binding import BindingEffect
 from ...platform_delivery.lease import LeaseLost, assert_epoch
 from ...delivery_types import SendOutcome
-from ...platform_delivery.sender import SenderPump, SenderSlots, stored_outcome
+from ...platform_delivery.sender import (
+    SENDER_POLL_INTERVAL_SECONDS, SenderPump, SenderSlots, stored_outcome,
+)
 from .rate_limit import RateLimiter
 from .official_metrics import observe
 
 log = logging.getLogger(__name__)
 PASSIVE_UNAVAILABLE = 'proactive_disabled_no_reply_window'
+# Bound one QQ delivery request independently of poll and retry delays.
+QQ_SEND_REQUEST_TIMEOUT_SECONDS = 30
+# Limit the passive-message reply credential to the existing five-minute window.
+_PASSIVE_MESSAGE_REPLY_WINDOW_SECONDS = 300
 MAX_IN_FLIGHT = 32
 _SLOTS = SenderSlots(MAX_IN_FLIGHT, BoundedSemaphore(MAX_IN_FLIGHT), BoundedSemaphore(64))
 
@@ -25,7 +31,8 @@ _SLOTS = SenderSlots(MAX_IN_FLIGHT, BoundedSemaphore(MAX_IN_FLIGHT), BoundedSema
 class OfficialSender(SenderPump):
     def __init__(self, account, token, outbox, rest, ledger, *, database_calls, ensure_current,
                  journal=None, rate_gate=None, clock=time.monotonic, wall_clock=time.time,
-                 sleep=asyncio.sleep, poll_seconds=0.5, request_timeout=30, observer=None):
+                 sleep=asyncio.sleep, poll_seconds=SENDER_POLL_INTERVAL_SECONDS,
+                 request_timeout=QQ_SEND_REQUEST_TIMEOUT_SECONDS, observer=None):
         super().__init__(account, token, outbox, ledger, slots=_SLOTS,
             database_calls=database_calls, ensure_current=ensure_current,
             journal=journal, poll_seconds=poll_seconds)
@@ -74,7 +81,7 @@ class OfficialSender(SenderPump):
         if proactive_only:
             return None
         source = await self._calls(self.outbox.latest_inbound, endpoint)
-        if source is None or self.wall_clock() - source['received_at'] >= 300:
+        if source is None or self.wall_clock() - source['received_at'] >= _PASSIVE_MESSAGE_REPLY_WINDOW_SECONDS:
             return None
         msg_id = source['native_message_id']
         current = self._passive.get(endpoint.key)

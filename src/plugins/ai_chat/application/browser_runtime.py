@@ -11,6 +11,14 @@ from ..background_tools import workspace_owner
 from .. import sandbox_browser_state as guest
 
 
+# Keep each browser snapshot operation bounded, including host-side checks.
+BROWSER_SNAPSHOT_TIMEOUT_SECONDS = 20
+# Guest inspection uses a bounded command deadline.
+BROWSER_INSPECTION_COMMAND_TIMEOUT_SECONDS = 10
+# Recheck guest inspection completion at its existing polling cadence.
+BROWSER_INSPECTION_POLL_INTERVAL_SECONDS = 0.25
+
+
 class BrowserUnavailable(RuntimeError):
     pass
 
@@ -38,7 +46,7 @@ class BrowserRuntime:
             raise BrowserUnavailable('browser_busy')
         self.active.add(endpoint.key)
         try:
-            async with asyncio.timeout(20):
+            async with asyncio.timeout(BROWSER_SNAPSHOT_TIMEOUT_SECONDS):
                 route = await self.calls(self.check,endpoint,authorize)
                 result = await self.inspect(endpoint,authorize,route)
                 await self.calls(self.check,endpoint,authorize,route)
@@ -68,11 +76,11 @@ class BrowserRuntime:
             script = ("import base64,json;from pathlib import Path;scope={'__name__':'browser_state'};"
                 "exec(compile(base64.b64decode("+repr(payload)+"),'<browser-state>','exec'),scope);"
                 "print(json.dumps(dict(scope['domains'](),boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip())))")
-            pending = asyncio.create_task(self.manager._guest_exec(sid,'/usr/bin/python3',['-I','-S','-c',script],timeout=10))  # noqa: TID251  # inspect polls then awaits pending and cancels/gathers it in finally
+            pending = asyncio.create_task(self.manager._guest_exec(sid,'/usr/bin/python3',['-I','-S','-c',script],timeout=BROWSER_INSPECTION_COMMAND_TIMEOUT_SECONDS))  # noqa: TID251  # inspect polls then awaits pending and cancels/gathers it in finally
             try:
                 while not pending.done():
                     await self.calls(self.check,endpoint,authorize,route)
-                    await asyncio.wait((pending,),timeout=.25)
+                    await asyncio.wait((pending,),timeout=BROWSER_INSPECTION_POLL_INTERVAL_SECONDS)
                 code,content,_ = await pending
             finally:
                 if not pending.done():

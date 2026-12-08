@@ -34,6 +34,20 @@ GITHUB_LOGIN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?')
 GITHUB_REPO = re.compile(r'[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}')
 TOOL_HEARTBEAT_SECONDS = 25.0
 IDLE_SECONDS = 120
+# Bound ordinary model-relay connection and write phases independently of idle reads.
+_MODEL_RELAY_NON_READ_TIMEOUT_SECONDS = 30
+# Bound the GitHub relay's connection/write phases.
+_GITHUB_RELAY_NON_READ_TIMEOUT_SECONDS = 60
+# Allow a slow GitHub response body while keeping the read bounded.
+_GITHUB_RELAY_READ_TIMEOUT_SECONDS = 600
+# Bound the tool-list metadata route.
+_JOB_TOOLS_TIMEOUT_SECONDS = 30
+# Allow background execution tools to finish their long-running command.
+_JOB_TOOL_TIMEOUT_SECONDS = 900
+# Bound each GitHub RPC, including remote API work.
+_GITHUB_RPC_TIMEOUT_SECONDS = 600
+# Poll Uvicorn's started flag while its server task remains owned by this gateway.
+_HTTP_SERVER_START_POLL_INTERVAL_SECONDS = 0.05
 FALLBACK_STATUSES = frozenset({401, 403, 404, 409, 429})
 MODEL_400_MARKERS = (
     'not found',
@@ -217,9 +231,9 @@ class JobGateway:
         self.vm_authority, self.vm_handler, self.vm_tool_session = vm_authority, vm_handler, vm_tool_session
         self.channels: dict[str, Channel] = {}
         self.failures: dict[str, str] = {}
-        self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(30, read=IDLE_SECONDS), trust_env=False)
+        self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(_MODEL_RELAY_NON_READ_TIMEOUT_SECONDS, read=IDLE_SECONDS), trust_env=False)
         # git pushes to GitHub; separate so a slow push never holds model connections.
-        self.github_client = httpx.AsyncClient(timeout=httpx.Timeout(60, read=600), trust_env=False,
+        self.github_client = httpx.AsyncClient(timeout=httpx.Timeout(_GITHUB_RELAY_NON_READ_TIMEOUT_SECONDS, read=_GITHUB_RELAY_READ_TIMEOUT_SECONDS), trust_env=False,
                                                follow_redirects=False)
         self.http = None
         self.http_task = None
@@ -251,11 +265,11 @@ class JobGateway:
                 app = Starlette(routes=[Route('/v1/models', self._models),
                                         Route('/v1/responses', _ModelRequest(self), methods=['POST']),
                                         Route('/v1/responses/compact', _ModelRequest(self), methods=['POST']),
-                                        Route('/job/tools', _ModelRequest(self, self._job_tools, vm_tool=True, timeout=30), methods=['GET']),
-                                        Route('/job/tool', _ModelRequest(self, self._job_tool, vm_tool=True, timeout=900), methods=['POST']),
+                                        Route('/job/tools', _ModelRequest(self, self._job_tools, vm_tool=True, timeout=_JOB_TOOLS_TIMEOUT_SECONDS), methods=['GET']),
+                                        Route('/job/tool', _ModelRequest(self, self._job_tool, vm_tool=True, timeout=_JOB_TOOL_TIMEOUT_SECONDS), methods=['POST']),
                                         Route('/git/identity', _ModelRequest(self, self._git_identity, vm_tool=True), methods=['GET']),
                                         Route('/git/github/{owner}/{repo}/{rest:path}',
-                                              _ModelRequest(self, self._github_git, vm_tool=True, timeout=600), methods=['GET', 'POST'])])
+                                              _ModelRequest(self, self._github_git, vm_tool=True, timeout=_GITHUB_RPC_TIMEOUT_SECONDS), methods=['GET', 'POST'])])
                 if self.vm_handler is not None:
                     for path,method,write in (('/vm/say','POST',True),('/vm/wake','POST','wake'),('/vm/send-file','POST',True),('/vm/actions/{action_id}','GET',False),('/vm/actions','GET',False),
                             ('/vm/events','GET',False),('/vm/units','POST',False),('/vm/history','POST',False),('/vm/web-search','POST',False),('/vm/web-fetch','POST',False),
@@ -269,7 +283,7 @@ class JobGateway:
                 if self.http_task.done():
                     self.http_task.result()
                     raise RuntimeError('Background gateway HTTP server exited before startup')
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(_HTTP_SERVER_START_POLL_INTERVAL_SECONDS)
 
     async def close(self):
         if self.vm_authority is not None:

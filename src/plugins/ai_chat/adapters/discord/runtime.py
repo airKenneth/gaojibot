@@ -27,6 +27,14 @@ from .sender import DiscordSender
 from .turns import DiscordTurns
 
 READ_BACK_PAGES = 10
+# Bound waiting for the gateway service to publish startup readiness.
+DISCORD_STARTUP_TIMEOUT_SECONDS = 30
+# Poll the account lease frequently enough to stop promptly after loss.
+DISCORD_LEASE_POLL_INTERVAL_SECONDS = 1
+# Bound the delay between background-agent and file-service maintenance passes.
+DISCORD_MAINTENANCE_POLL_INTERVAL_SECONDS = 5
+# Poll the durable Discord queue at this short cadence while the gateway is active.
+_DISCORD_DURABLE_JOB_POLL_INTERVAL_SECONDS = 0.1
 
 
 class DiscordRuntime:
@@ -164,7 +172,7 @@ class DiscordRuntime:
                     return await entry.adapter._turn(job)
                 worker.register(kind, consume_turn)
             self.cache_worker = DurableJobWorker(self.jobs, logger=self.logger, concurrency=4,
-                database_calls=self._calls, poll_seconds=0.1)
+                database_calls=self._calls, poll_seconds=_DISCORD_DURABLE_JOB_POLL_INTERVAL_SECONDS)
             self.cache_worker.register(account_job_kind('attachment', self.loaded.account.key), self.cache.execute)
             checkpoint = await self._calls(self.store.checkpoint, self._token)
             self.gateway = self.gateway_factory(self.loaded.token, session=checkpoint, on_session=self._session)
@@ -172,7 +180,7 @@ class DiscordRuntime:
             self._task = asyncio.create_task(self._serve())  # noqa: TID251  # start retains the service task; stop cancels and gathers it
             waiter = asyncio.create_task(self.ready.wait())  # noqa: TID251  # start races readiness against service exit and cancels/gathers this waiter
             try:
-                async with asyncio.timeout(30):
+                async with asyncio.timeout(DISCORD_STARTUP_TIMEOUT_SECONDS):
                     done, _ = await asyncio.wait((waiter, self._task), return_when=asyncio.FIRST_COMPLETED)
                     if self._task in done:
                         raise RuntimeError('Discord gateway startup failed')
@@ -234,13 +242,13 @@ class DiscordRuntime:
     async def _watch_lease(self):
         while True:
             await self._ensure_current()
-            await asyncio.sleep(1)
+            await asyncio.sleep(DISCORD_LEASE_POLL_INTERVAL_SECONDS)
 
     async def _maintain(self):
         while True:
             await self.services.agent_service.reconcile()
             await self.services.file_service.maintain()
-            await asyncio.sleep(5)
+            await asyncio.sleep(DISCORD_MAINTENANCE_POLL_INTERVAL_SECONDS)
 
     async def _serve(self):
         try:

@@ -12,6 +12,18 @@ from .browser_runtime import BrowserUnavailable
 from .commands import CommandResult
 
 
+# Bound the complete authorized mutation, including guest command handling.
+BROWSER_MUTATION_TIMEOUT_SECONDS = 45
+# The guest boot identity probe is a short fixed command.
+BROWSER_BOOT_CHECK_TIMEOUT_SECONDS = 5
+# Guest logout/clear commands receive a bounded execution window.
+BROWSER_MUTATION_COMMAND_TIMEOUT_SECONDS = 35
+# Mutation requests expire so stale guest commands cannot be replayed later.
+BROWSER_MUTATION_REQUEST_TTL_SECONDS = 60
+# Poll the dispatched guest command without changing cancellation behavior.
+BROWSER_MUTATION_POLL_INTERVAL_SECONDS = 0.25
+
+
 class BrowserActionUnknown(BrowserUnavailable):
     pass
 
@@ -45,7 +57,7 @@ async def mutate(browser, endpoint, *, authorize, key, action, domain='', expect
     browser.active.add(endpoint.key)
     dispatched = False
     try:
-        async with asyncio.timeout(45):
+        async with asyncio.timeout(BROWSER_MUTATION_TIMEOUT_SECONDS):
             route = await browser.calls(browser.check,endpoint,authorize)
             owner = workspace_owner(endpoint)
             items = await browser.manager.list(owner)
@@ -61,7 +73,7 @@ async def mutate(browser, endpoint, *, authorize, key, action, domain='', expect
                 if not running:
                     return {'error':'browser_vm_offline'}
                 code,boot,_ = await browser.manager._guest_exec(sid,'/usr/bin/python3',
-                    ['-I','-S','-c','from pathlib import Path;print(Path("/proc/sys/kernel/random/boot_id").read_text().strip())'],timeout=5)
+                    ['-I','-S','-c','from pathlib import Path;print(Path("/proc/sys/kernel/random/boot_id").read_text().strip())'],timeout=BROWSER_BOOT_CHECK_TIMEOUT_SECONDS)
                 if code or type(boot) is not bytes or len(boot)>64:
                     raise BrowserUnavailable('browser_boot_unavailable')
                 boot = boot.decode().strip()
@@ -70,15 +82,15 @@ async def mutate(browser, endpoint, *, authorize, key, action, domain='', expect
                 if expected_fence is not None and expected_fence!=browser.fence(endpoint,sid,boot,route):
                     raise BrowserUnavailable('browser_snapshot_changed')
                 request = dict(id=hashlib.sha256((endpoint.key+'\0'+key).encode()).hexdigest(),boot=boot,
-                    expires=int(browser.sessions.clock())+60,action=action,domain=domain)
+                    expires=int(browser.sessions.clock())+BROWSER_MUTATION_REQUEST_TTL_SECONDS,action=action,domain=domain)
                 await browser.calls(browser.check,endpoint,authorize,route)
                 dispatched = True
                 executable = '/opt/gaoji-tools/bin/python' if action=='logout' else '/usr/bin/python3'
-                pending = asyncio.create_task(browser.manager._guest_exec(sid,executable,['-I','-c',script(request)],timeout=35))  # noqa: TID251  # command polls, awaits, and cancels/gathers this exact dispatch task
+                pending = asyncio.create_task(browser.manager._guest_exec(sid,executable,['-I','-c',script(request)],timeout=BROWSER_MUTATION_COMMAND_TIMEOUT_SECONDS))  # noqa: TID251  # command polls, awaits, and cancels/gathers this exact dispatch task
                 try:
                     while not pending.done():
                         await browser.calls(browser.check,endpoint,authorize,route)
-                        await asyncio.wait((pending,),timeout=.25)
+                        await asyncio.wait((pending,),timeout=BROWSER_MUTATION_POLL_INTERVAL_SECONDS)
                     code,content,_ = await pending
                 finally:
                     if not pending.done():

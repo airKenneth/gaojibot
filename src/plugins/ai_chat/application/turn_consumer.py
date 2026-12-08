@@ -24,11 +24,23 @@ from .platform_conversation import build_platform_chat_orchestrator
 logger = logging.getLogger(__name__)
 
 
+# Model execution defaults to a bounded ten-minute foreground deadline.
+DEFAULT_MODEL_TIMEOUT_SECONDS = 600
+# Reject configured deadlines shorter than one second.
+MIN_MODEL_TIMEOUT_SECONDS = 1
+# Keep configured model execution deadlines within one hour.
+MAX_MODEL_TIMEOUT_SECONDS = 3600
+# Lease contention retries after a short pause before preparing again.
+SCOPE_LEASE_RETRY_DELAY_SECONDS = 1
+# Check lease ownership once per third of the lease duration.
+_TURN_LEASE_CHECK_INTERVAL_DIVISOR = 3
+
+
 class TurnConsumer:
     def __init__(self, *, token, store, outbox, journal, database_calls, lease_calls,
                  orchestrator, usage=None, sender_wake=None, clock=time.time,
-                 model_timeout_seconds=600, operations_owners=frozenset()):
-        if type(model_timeout_seconds) is not int or not 1 <= model_timeout_seconds <= 3600:
+                 model_timeout_seconds=DEFAULT_MODEL_TIMEOUT_SECONDS, operations_owners=frozenset()):
+        if type(model_timeout_seconds) is not int or not MIN_MODEL_TIMEOUT_SECONDS <= model_timeout_seconds <= MAX_MODEL_TIMEOUT_SECONDS:
             raise ValueError("invalid_model_timeout")
         self.token, self.store, self.outbox = token, store, outbox
         self.journal, self._calls, self.orchestrator = journal, database_calls, orchestrator
@@ -109,7 +121,7 @@ class TurnConsumer:
             try:
                 decision, inbound, text, checkpoint = await self._calls(self._prepare, inbox_id, batch_ids, proactive_reason, resume)
             except ScopeLeaseBusy:
-                await asyncio.sleep(1)
+                await asyncio.sleep(SCOPE_LEASE_RETRY_DELAY_SECONDS)
                 continue
             except (Exception, ToolLeaseLost) as exc:
                 if previous is None:
@@ -133,7 +145,7 @@ class TurnConsumer:
             if handle.execution_kind != 'chat':
                 return await self._execute(*args)
             result = await guarded_wait(self._execute(*args), lambda: self._lease_calls(self._renew, handle),
-                                        timeout=None, interval=executions.TURN_LEASE_SECONDS / 3)
+                                        timeout=None, interval=executions.TURN_LEASE_SECONDS / _TURN_LEASE_CHECK_INTERVAL_DIVISOR)
             if result['status'] == 'scope_retry_failed':
                 return await self._lease_abort(life, 'scope_retry_failed')
             return result

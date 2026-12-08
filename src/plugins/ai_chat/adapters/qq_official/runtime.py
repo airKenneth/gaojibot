@@ -10,6 +10,7 @@ import logging
 import re
 import traceback
 from types import SimpleNamespace
+from typing import cast
 
 from src.bot_storage import DatabaseCalls, DatabaseError
 from src.plugins.ai_chat.delivery import DeliveryStore
@@ -37,6 +38,34 @@ from .identity_store import observe_ready, observe_self_api
 from ...platform_delivery.identity_store import snapshot
 from .send_store import OfficialSendStore
 from .official_metrics import observe
+
+
+# Bound the authenticated fallback read used to verify the bot's own identity.
+QQ_SELF_IDENTITY_REQUEST_TIMEOUT_SECONDS = 5
+# Retry a lost QQ account lease at this base delay before exponential backoff.
+_OFFICIAL_RUNTIME_RETRY_INTERVAL_SECONDS = 2
+# Poll lease ownership and maintenance work at this existing interval.
+_OFFICIAL_RUNTIME_PROBE_INTERVAL_SECONDS = 1
+# Avoid an immediate retry loop for misconfigured interval values.
+_MIN_OFFICIAL_RUNTIME_INTERVAL_SECONDS = 0.01
+# Cap the lease probe cadence to keep ownership checks responsive.
+_MAX_OFFICIAL_RUNTIME_PROBE_INTERVAL_SECONDS = 5
+# Cap retry backoff after a runtime failure.
+_MAX_OFFICIAL_RUNTIME_RETRY_INTERVAL_SECONDS = 60
+# Reset retry backoff after a stable serving session of one minute.
+_OFFICIAL_RUNTIME_STABLE_SESSION_RESET_SECONDS = 60
+# Bound binding sends by the remaining single-use code lifetime.
+_BINDING_SEND_MAX_TIMEOUT_SECONDS = 30
+# Avoid scheduling a binding-send timeout that is already expired at entry.
+_MIN_BINDING_SEND_TIMEOUT_SECONDS = 0.01
+# Keep the official durable queue responsive while the account lease is active.
+_OFFICIAL_DURABLE_JOB_POLL_INTERVAL_SECONDS = 1
+# Check terminal job payload cleanup once per minute.
+_OFFICIAL_CLEANUP_INTERVAL_SECONDS = 60
+# Reconcile background-agent results every five seconds.
+_OFFICIAL_AGENT_RESULT_SCAN_INTERVAL_SECONDS = 5
+# Maintain file services every thirty seconds.
+_OFFICIAL_FILE_SCAN_INTERVAL_SECONDS = 30
 
 
 class _FencedToken:
@@ -106,8 +135,8 @@ async def open_official_protocol(loaded, *, checkpoint, on_checkpoint, ensure_cu
 class OfficialRuntime:
     def __init__(self, config: OfficialConfig, database, *, logger, ledger=None, journal=None,
                  protocol_factory=open_official_protocol, binding_sender=None,
-                 lease_factory=DedicatedAccountLease, probe_seconds: float = 1,
-                 retry_seconds: float = 2, allow_test_server: bool = False,
+                 lease_factory=DedicatedAccountLease, probe_seconds: float = _OFFICIAL_RUNTIME_PROBE_INTERVAL_SECONDS,
+                 retry_seconds: float = _OFFICIAL_RUNTIME_RETRY_INTERVAL_SECONDS, allow_test_server: bool = False,
                  application=None, turn_consumer_factory=None, file_services_factory=None,
                  migration_factory=None, media_factory=None, background_factory=None, services=None,
                  on_initialized=None):
@@ -119,8 +148,8 @@ class OfficialRuntime:
             self.observer = official_metrics(telemetry.registry)
         self.protocol_factory, self.binding_sender = protocol_factory, binding_sender
         self.lease_factory = lease_factory
-        self.probe_seconds = min(max(probe_seconds, 0.01), 5)
-        self.retry_seconds = min(max(retry_seconds, 0.01), 60)
+        self.probe_seconds = min(max(probe_seconds, _MIN_OFFICIAL_RUNTIME_INTERVAL_SECONDS), _MAX_OFFICIAL_RUNTIME_PROBE_INTERVAL_SECONDS)
+        self.retry_seconds = min(max(retry_seconds, _MIN_OFFICIAL_RUNTIME_INTERVAL_SECONDS), _MAX_OFFICIAL_RUNTIME_RETRY_INTERVAL_SECONDS)
         self.allow_test_server = allow_test_server
         self.application, self.turn_consumer_factory = application, turn_consumer_factory
         self.services = services or AccountServices()
@@ -311,11 +340,11 @@ class OfficialRuntime:
                     if retry:
                         # Close/drain above must finish before backoff or any new
                         # acquisition. A stable session resets the capped delay.
-                        if serving_since is not None and loop.time() - serving_since >= 60:
+                        if serving_since is not None and loop.time() - serving_since >= _OFFICIAL_RUNTIME_STABLE_SESSION_RESET_SECONDS:
                             delay = self.retry_seconds
                         self.logger.warning(f'Official ingress retry: reason={self.reason} delay={delay:.2f}s')
                         await asyncio.sleep(delay)
-                        delay = min(delay * 2, 60)
+                        delay = min(delay * 2, _MAX_OFFICIAL_RUNTIME_RETRY_INTERVAL_SECONDS)
                     else:
                         await self._resume.wait()
                         delay = self.retry_seconds
@@ -363,7 +392,7 @@ class OfficialRuntime:
                     # READY without complete identity evidence. A rejection or
                     # unsupported response leaves sending disabled, never guessed.
                     try:
-                        async with asyncio.timeout(5):
+                        async with asyncio.timeout(QQ_SELF_IDENTITY_REQUEST_TIMEOUT_SECONDS):
                             own = await self.sender.rest.request("GET", "/users/@me")
                     except (QQAPIError, TimeoutError):
                         pass
@@ -644,7 +673,7 @@ class OfficialRuntime:
                 resources.push_async_callback(self.services.agent_service.close)
                 await self._calls(self.services.agent_service.store.recover, token.account_key)
                 await self.services.agent_service.start()
-                agent_worker = DurableJobWorker(self.jobs, logger=self.logger, poll_seconds=1,
+                agent_worker = DurableJobWorker(self.jobs, logger=self.logger, poll_seconds=_OFFICIAL_DURABLE_JOB_POLL_INTERVAL_SECONDS,
                     concurrency=3, per_scope_limit=3, database_calls=self._calls)
                 agent_worker.register(account_job_kind("agent", self.loaded.account.key), self.services.agent_service.execute)
             if factory is None and self.application is not None:
@@ -772,7 +801,8 @@ class OfficialRuntime:
             elif self.binding_sender is not None or self.sender is not None:
                 # Only an explicit caller-supplied transport receives the secret
                 # effect. The runtime never logs, serializes or retries this call.
-                timeout = min(30, max(0.01, effect.expires_at - self.store.clock())) if effect.expires_at else 30
+                clock = cast(OfficialInboxStore, self.store).clock
+                timeout = min(_BINDING_SEND_MAX_TIMEOUT_SECONDS, max(_MIN_BINDING_SEND_TIMEOUT_SECONDS, effect.expires_at - clock())) if effect.expires_at else _BINDING_SEND_MAX_TIMEOUT_SECONDS
                 async with asyncio.timeout(timeout):
                     target = self.binding_sender if self.binding_sender is not None else self.sender.emit_binding
                     outcome = await target(effect)

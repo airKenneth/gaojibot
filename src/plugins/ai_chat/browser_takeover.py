@@ -12,6 +12,13 @@ from fastapi.responses import FileResponse
 
 from .sandbox import SandboxError
 
+# Takeover approval links expire after this short, single-use handoff window.
+_TAKEOVER_LINK_LIFETIME_SECONDS = 600
+# Bound CDP requests over the private Unix socket when a browser is unresponsive.
+_CDP_SESSION_TIMEOUT_SECONDS = 10
+# Bound initial screencast setup before disconnecting the takeover session.
+_SCREENCAST_SETUP_TIMEOUT_SECONDS = 5
+
 
 class TakeoverLinks:
     def __init__(self):
@@ -20,7 +27,7 @@ class TakeoverLinks:
     def issue(self, *payload):
         loop = asyncio.get_running_loop()
         token = secrets.token_urlsafe(32)
-        deadline = loop.time() + 600
+        deadline = loop.time() + _TAKEOVER_LINK_LIFETIME_SECONDS
         self.pending[token] = (*payload, deadline)
         loop.call_at(deadline, self.pending.pop, token, None)
         return token
@@ -34,7 +41,7 @@ class TakeoverLinks:
 def cdp_client(manager, sid):
     socket = Path(manager.broker).with_name(f'cdp-{sid}.sock')
     return aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=str(socket)),
-                                 timeout=aiohttp.ClientTimeout(total=10))
+                                 timeout=aiohttp.ClientTimeout(total=_CDP_SESSION_TIMEOUT_SECONDS))
 
 
 async def page_targets(client):
@@ -142,7 +149,7 @@ def register_takeover(app, context):
             return
         await ws.accept()
         try:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(_SCREENCAST_SETUP_TIMEOUT_SECONDS):
                 hello = await ws.receive_json()
                 entry = context.browser_takeovers.claim(hello['token'])
             if not entry:
