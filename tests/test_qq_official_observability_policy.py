@@ -16,7 +16,9 @@ class MetricTests(unittest.TestCase):
  def test_observer_exception_does_not_change_transport(self):
   class Broken:
    def observe(self,*args,**kwargs):raise RuntimeError('SECRET')
-  observe(Broken(),'send','accepted')
+  with self.assertLogs('src.plugins.ai_chat.adapters.qq_official.official_metrics',level='WARNING') as captured:
+   observe(Broken(),'send','accepted')
+  self.assertIn('Official telemetry observer failed',captured.output[0])
  def test_unknown_is_not_accepted(self):
   registry=CollectorRegistry();metrics=official_metrics(registry);metrics.observe('send','unknown',mode='passive')
   output=generate_latest(registry).decode();self.assertIn('result="unknown"} 1.0',output);self.assertNotIn('result="accepted"',output)

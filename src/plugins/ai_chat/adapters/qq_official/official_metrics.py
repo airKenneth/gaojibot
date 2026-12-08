@@ -1,6 +1,7 @@
 """Finite-label QQ metrics. Called at actual boundaries, never on scrape."""
 from __future__ import annotations
 
+import logging
 import time
 import threading
 import weakref
@@ -17,6 +18,8 @@ STATES = {
     'migration': frozenset(('plan','freeze','drain','switch','verify','complete','rollback','prepare','activate','other')),
 }
 KINDS = frozenset(('passive','proactive','unknown'))
+logger = logging.getLogger(__name__)
+
 _lock = threading.Lock()
 _instances = weakref.WeakKeyDictionary()
 
@@ -102,4 +105,5 @@ def observe(observer, boundary, result, **values):
     """Telemetry failure never changes protocol/transaction semantics."""
     if observer is not None:
         try: observer.observe(boundary,result,**values)
-        except Exception: pass
+        except Exception as error:  # noqa: BLE001  # telemetry failure must not alter protocol behavior, but must be reported
+            logger.warning('Official telemetry observer failed error=%s', type(error).__name__)
