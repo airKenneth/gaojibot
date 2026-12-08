@@ -138,7 +138,7 @@ class DurableJobWorker:
                             kinds=self.registered_kinds,
                             per_scope_limit=self.per_scope_limit,
                         )
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001  # report claim failure and retry the durable queue with backoff
                         self.logger.error(
                             f"Durable queue claim failed: {type(exc).__name__}; "
                             f"retrying in {retry_delay:g}s."
@@ -162,7 +162,7 @@ class DurableJobWorker:
                             continue
                         try:
                             task.result()
-                        except Exception as exc:
+                        except Exception as exc:  # noqa: BLE001  # report settlement failure and defer recovery to the durable lease
                             # The durable lease/checkpoint, not a blind replay, owns recovery.
                             self.logger.error(
                                 f"{task.get_name()} settlement failed: {type(exc).__name__}; "
@@ -243,13 +243,13 @@ class DurableJobWorker:
                     self.store.defer, job, delay_seconds=_IMMEDIATE_WORKER_STOP_DEFER_DELAY_SECONDS,
                     reason="worker stopped or could not confirm its lease",
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # report release failure and allow the durable lease to expire
                 self.logger.warning(
                     f"Durable job {job.handle} could not release its lease: "
                     f"{type(exc).__name__}; waiting for lease expiry."
                 )
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # persist and report arbitrary handler failure through durable job state
             retryable = job.attempts < job.max_attempts and (
                 not isinstance(exc, LLMError) or classify_llm_failure(exc).retryable
             )
@@ -315,7 +315,7 @@ class DurableJobWorker:
             result = compensator(job, reason)
             if inspect.isawaitable(result):
                 await asyncio.shield(result)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # report compensation failure while preserving the job's primary outcome
             self.logger.error(
                 f"Durable job {job.handle} compensation failed: {exc}"
             )
@@ -336,7 +336,7 @@ class DurableJobWorker:
                     self.store.renew_lease, job.job_id, self.worker_id,
                     lease_generation=job.lease_generation,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # report lease renewal failure and stop the handler safely
                 self.logger.warning(
                     f"Durable job {job.handle} lease renewal failed: "
                     f"{type(exc).__name__}; stopping the handler."
@@ -350,8 +350,10 @@ class DurableJobWorker:
                     if (current is not None and current.status == "succeeded"
                             and current.lease_generation == job.lease_generation):
                         return
-                except Exception:
-                    pass
+                except Exception as error:  # noqa: BLE001  # report inability to verify settlement before canceling the handler
+                    self.logger.warning(
+                        f"Durable job {job.handle} settlement lookup failed: {type(error).__name__}."
+                    )
                 if not handler_task.done():
                     handler_task.cancel()
                 return
