@@ -24,6 +24,8 @@ PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 TURN_BUCKETS = (0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300, 900, 1800)
 STAGE_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300)
 LOOP_LAG_BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30)
+# One-second samples track loop stalls without making periodic telemetry noisy.
+_EVENT_LOOP_SAMPLE_INTERVAL_SECONDS = 1.0
 class BotTelemetry:
     """Low-cardinality metrics and optional OTLP traces for the bot runtime."""
 
@@ -144,7 +146,7 @@ class BotTelemetry:
         self.project_usage_unknown.set(value["unknown"])
         self.project_rebuildable_unknown.set(value["rebuildable_unknown"])
 
-    async def monitor_event_loop(self, interval_seconds: float = 1.0) -> None:
+    async def monitor_event_loop(self, interval_seconds: float = _EVENT_LOOP_SAMPLE_INTERVAL_SECONDS) -> None:
         if interval_seconds <= 0:
             raise ValueError("event loop sampling interval must be positive")
         loop = asyncio.get_running_loop()

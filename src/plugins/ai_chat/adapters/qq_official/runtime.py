@@ -586,15 +586,15 @@ class OfficialRuntime:
                         observe(self.observer, 'cleanup', 'failed')
                         raise
                     observe(self.observer, 'cleanup', 'completed', count=deleted)
-                    next_purge = loop.time() + 60
+                    next_purge = loop.time() + _OFFICIAL_CLEANUP_INTERVAL_SECONDS
                 if self.services.agent_service is not None and loop.time() >= next_result_scan:
                     await self.services.agent_service.reconcile()
-                    next_result_scan = loop.time() + 5
+                    next_result_scan = loop.time() + _OFFICIAL_AGENT_RESULT_SCAN_INTERVAL_SECONDS
                 if self.services.vm_session is not None:
                     await self.services.vm_session.maintain()
                 if self.services.file_service is not None and loop.time() >= next_file_scan:
                     await self.services.file_service.maintain()
-                    next_file_scan = loop.time() + 30
+                    next_file_scan = loop.time() + _OFFICIAL_FILE_SCAN_INTERVAL_SECONDS
                 await asyncio.sleep(self.probe_seconds)
 
         async def attention_worker():

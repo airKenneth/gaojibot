@@ -10,8 +10,14 @@ from collections.abc import Callable
 
 from .billing_context import drain
 
+# Bound tool/model waits even when their owner remains responsive.
+_GUARDED_WAIT_TIMEOUT_SECONDS = 45
+# Recheck authorization during a wait at this short polling interval.
+_GUARDED_WAIT_CHECK_INTERVAL_SECONDS = 0.2
 
-async def guarded_wait(awaitable, current, *, timeout=45, interval=0.2):
+
+async def guarded_wait(awaitable, current, *, timeout=_GUARDED_WAIT_TIMEOUT_SECONDS,
+                       interval=_GUARDED_WAIT_CHECK_INTERVAL_SECONDS):
     task = asyncio.create_task(awaitable)  # noqa: TID251  # guarded_wait returns its result or cancels/drains it in finally
     try:
         async with asyncio.timeout(timeout):

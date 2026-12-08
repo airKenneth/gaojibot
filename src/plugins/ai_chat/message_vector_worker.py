@@ -8,6 +8,15 @@ from .billing_context import drain
 from .message_vectors import MessageVectorJobs
 from .workers.durable_jobs import DurableJobWorker
 
+# Check for newly queued semantic-indexing jobs on a short bounded poll cadence.
+_MESSAGE_VECTOR_POLL_INTERVAL_SECONDS = 5
+# Allow source authorization checks to complete just after embedding inference.
+_MESSAGE_VECTOR_EMBEDDING_TIMEOUT_MARGIN_SECONDS = 5
+# Add bounded authorization/provider bookkeeping time to each vector job.
+_MESSAGE_VECTOR_JOB_TIMEOUT_MARGIN_SECONDS = 30
+# Reclaim finished vector records every three minutes.
+_MESSAGE_VECTOR_PURGE_INTERVAL_SECONDS = 180
+
 
 def build_worker(runtime,token):
     app = runtime.application
@@ -27,12 +36,12 @@ class MessageVectorWorker:
         self.next_purge = 0.0
         self.worker = DurableJobWorker(runtime.jobs,logger=runtime.logger,concurrency=2,per_scope_limit=1,
             database_calls=runtime._calls,worker_id='semantic:'+token.holder_id)
-        self.worker.register(self.catalog.kind,self.execute,timeout_seconds=self.service.embedder.timeout_seconds+30)
+        self.worker.register(self.catalog.kind,self.execute,timeout_seconds=self.service.embedder.timeout_seconds+_MESSAGE_VECTOR_JOB_TIMEOUT_MARGIN_SECONDS)
 
     async def schedule_once(self):
         now = asyncio.get_running_loop().time()
         if now >= self.next_purge:
-            self.next_purge = now + 180
+            self.next_purge = now + _MESSAGE_VECTOR_PURGE_INTERVAL_SECONDS
             await self.runtime._calls(self.catalog.purge_finished)
         endpoints = await self.runtime._calls(self.catalog.endpoints,after=self.after,limit=4)
         if not endpoints:
@@ -57,7 +66,7 @@ class MessageVectorWorker:
             async def current():await self.runtime._calls(self.catalog.current,job)
             with scoped(self.app,endpoint,'semantic_index',current=current):
                 vector = (await guarded_wait(self.service.embedder.embed([document.content]),current,
-                    timeout=self.service.embedder.timeout_seconds+5))[0]
+                    timeout=self.service.embedder.timeout_seconds+_MESSAGE_VECTOR_EMBEDDING_TIMEOUT_MARGIN_SECONDS))[0]
             await self.runtime._calls(self.catalog.save,job,document,vector)
             return {'indexed':True}
         except asyncio.CancelledError:
@@ -72,7 +81,7 @@ class MessageVectorWorker:
             try:await self.schedule_once()
             except LeaseLost:raise
             except Exception as error:self.runtime.logger.warning('Semantic indexing schedule failed error=%s',type(error).__name__)
-            await asyncio.sleep(5)
+            await asyncio.sleep(_MESSAGE_VECTOR_POLL_INTERVAL_SECONDS)
 
     async def run(self):
         tasks = [asyncio.create_task(self.poll()),asyncio.create_task(self.worker.run_forever())]  # noqa: TID251  # run races both loops and cancels/gathers them in finally

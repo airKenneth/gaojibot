@@ -24,7 +24,7 @@ class VMCredentials:
     async def _guest(self, sandbox_id, payload):
         try:
             code,out,_ = await self.manager._guest_exec(sandbox_id,'/usr/bin/python3',['-c',self.script],
-                input_bytes=json.dumps(payload).encode(),timeout=30)
+                input_bytes=json.dumps(payload).encode(),timeout=VM_IDENTITY_COMMAND_TIMEOUT_SECONDS)
         except Exception:
             raise PermissionError('vm_identity_unavailable') from None
         try:

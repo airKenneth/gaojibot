@@ -10,6 +10,12 @@ class LifecycleLogger(Protocol):
 
 
 TaskFactory = Callable[[], Awaitable[None]]
+# Restart a failed worker after a short delay.
+_BACKGROUND_RESTART_DELAY_SECONDS = 1.0
+# Cap exponential worker restart backoff at one minute.
+_MAX_BACKGROUND_RESTART_DELAY_SECONDS = 60.0
+# Keep configured restart delay positive to avoid a busy retry loop.
+_MIN_BACKGROUND_RESTART_DELAY_SECONDS = 0.01
 
 
 class BackgroundTaskSupervisor:
@@ -19,8 +25,8 @@ class BackgroundTaskSupervisor:
         self,
         logger: LifecycleLogger,
         *,
-        restart_delay_seconds: float = 1.0,
-        max_restart_delay_seconds: float = 60.0,
+        restart_delay_seconds: float = _BACKGROUND_RESTART_DELAY_SECONDS,
+        max_restart_delay_seconds: float = _MAX_BACKGROUND_RESTART_DELAY_SECONDS,
     ) -> None:
         self._logger = logger
         self._tasks: dict[str, asyncio.Task[None]] = {}
@@ -28,7 +34,7 @@ class BackgroundTaskSupervisor:
         self._failures: dict[str, str] = {}
         self._retrying: set[str] = set()
         self._stopping = False
-        self._restart_delay = max(restart_delay_seconds, 0.01)
+        self._restart_delay = max(restart_delay_seconds, _MIN_BACKGROUND_RESTART_DELAY_SECONDS)
         self._max_restart_delay = max(max_restart_delay_seconds, self._restart_delay)
 
     def start(self, name: str, factory: TaskFactory) -> bool:

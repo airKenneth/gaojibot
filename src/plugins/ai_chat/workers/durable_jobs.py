@@ -23,10 +23,28 @@ DurableJobCompensator: TypeAlias = Callable[
 ]
 
 
+# Delay a deferred job before its next claim when a handler supplies no override.
+_DEFAULT_JOB_DEFERRED_RETRY_DELAY_SECONDS = 15
+# Keep lease heartbeats frequent enough to notice fencing loss quickly.
+_DURABLE_JOB_MIN_HEARTBEAT_INTERVAL_SECONDS = 1.0
+# Avoid unnecessary database writes from excessively frequent lease heartbeats.
+_DURABLE_JOB_MAX_HEARTBEAT_INTERVAL_SECONDS = 2.0
+
+
 class JobDeferred(Exception):
-    def __init__(self, reason: str, delay_seconds: int = 15):
+    def __init__(self, reason: str, delay_seconds: int = _DEFAULT_JOB_DEFERRED_RETRY_DELAY_SECONDS):
         super().__init__(reason)
         self.delay_seconds = delay_seconds
+
+
+# Check the durable store periodically for newly claimable work.
+_DURABLE_JOB_POLL_INTERVAL_SECONDS = 2.0
+# Cap retry backoff after durable-queue claim failures.
+_DURABLE_JOB_MAX_RETRY_DELAY_SECONDS = 60.0
+# Keep the idle wait positive when the next claim is due immediately.
+_DURABLE_JOB_MIN_IDLE_SLEEP_SECONDS = 0.1
+# Requeue immediately when cancellation releases a durable-job lease.
+_IMMEDIATE_WORKER_STOP_DEFER_DELAY_SECONDS = 0
 
 
 class WorkerLogger(Protocol):
@@ -43,7 +61,7 @@ class DurableJobWorker:
         store: DurableJobStore,
         *,
         logger: WorkerLogger,
-        poll_seconds: float = 2.0,
+        poll_seconds: float = _DURABLE_JOB_POLL_INTERVAL_SECONDS,
         concurrency: int = 2,
         worker_id: str | None = None,
         per_scope_limit: int | None = None,
@@ -126,7 +144,7 @@ class DurableJobWorker:
                             f"retrying in {retry_delay:g}s."
                         )
                         next_claim = loop.time() + retry_delay
-                        retry_delay = min(retry_delay * 2, 60.0)
+                        retry_delay = min(retry_delay * 2, _DURABLE_JOB_MAX_RETRY_DELAY_SECONDS)
                     else:
                         retry_delay = self.poll_seconds
                         next_claim = loop.time() + (0 if jobs else self.poll_seconds)
@@ -151,7 +169,7 @@ class DurableJobWorker:
                                 "retained for lease recovery."
                             )
                 else:
-                    await asyncio.sleep(max(next_claim - loop.time(), 0.1))
+                    await asyncio.sleep(max(next_claim - loop.time(), _DURABLE_JOB_MIN_IDLE_SLEEP_SECONDS))
         finally:
             for task in pending:
                 task.cancel()
@@ -222,7 +240,7 @@ class DurableJobWorker:
                     self.logger.info(f"Durable job {job.handle} was cancelled.")
                     return
                 await self._database_calls(
-                    self.store.defer, job, delay_seconds=0,
+                    self.store.defer, job, delay_seconds=_IMMEDIATE_WORKER_STOP_DEFER_DELAY_SECONDS,
                     reason="worker stopped or could not confirm its lease",
                 )
             except Exception as exc:
@@ -307,7 +325,10 @@ class DurableJobWorker:
         job: DurableJob,
         handler_task: asyncio.Task[Mapping[str, Any] | None],
     ) -> None:
-        interval = min(max(self.store.lease_seconds / 3, 1.0), 2.0)
+        interval = min(
+            max(self.store.lease_seconds / 3, _DURABLE_JOB_MIN_HEARTBEAT_INTERVAL_SECONDS),
+            _DURABLE_JOB_MAX_HEARTBEAT_INTERVAL_SECONDS,
+        )
         while True:
             await asyncio.sleep(interval)
             try:

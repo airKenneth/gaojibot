@@ -28,6 +28,28 @@ from .errors import QQAPIError
 
 GROUP_AND_C2C = 1 << 25
 MESSAGE_GAP_SECONDS = 600
+# Bound the initial handshake wait before the gateway session is ready.
+QQ_GATEWAY_HELLO_TIMEOUT_SECONDS = 30
+# Space fresh Identify requests by the gateway's five-second interval.
+_QQ_GATEWAY_IDENTIFY_MIN_INTERVAL_SECONDS = 5.0
+# Give a gateway close policy no mandatory reconnect delay by default.
+_MIN_QQ_GATEWAY_RECONNECT_DELAY_SECONDS = 0.0
+# Permit resumed connections to retry immediately after a stable session.
+_QQ_GATEWAY_STABLE_RESUME_DELAY_SECONDS = 0.0
+# Reset reconnect backoff after the gateway remains ready for one minute.
+_QQ_GATEWAY_STABLE_SESSION_RESET_SECONDS = 60
+# Respect the gateway's required minimum delay for rate-limited close codes.
+_QQ_GATEWAY_RATE_LIMIT_RECONNECT_DELAY_SECONDS = 60
+# Cap exponential gateway reconnect backoff at one minute.
+_QQ_GATEWAY_MAX_RECONNECT_DELAY_SECONDS = 60.0
+# Bound the exponential backoff exponent to avoid unbounded integer growth.
+_QQ_GATEWAY_RECONNECT_MAX_BACKOFF_EXPONENT = 6
+# Keep reconnect jitter centered on half of the capped backoff.
+_QQ_GATEWAY_RECONNECT_JITTER_BASE_RATIO = 0.5
+# Add at most half of the capped backoff as reconnect jitter.
+_QQ_GATEWAY_RECONNECT_JITTER_RANGE_RATIO = 0.5
+# Clamp stop-raced waits to a nonnegative reconnect delay.
+_MIN_QQ_GATEWAY_STOP_WAIT_SECONDS = 0.0
 logger = logging.getLogger(__name__)
 
 
@@ -71,7 +93,7 @@ class ClosePolicy:
     action: str
     reason: str
     gap: bool = False
-    minimum_delay: float = 0
+    minimum_delay: float = _MIN_QQ_GATEWAY_RECONNECT_DELAY_SECONDS
 
 
 def classify_close_code(code: int) -> ClosePolicy:
@@ -82,7 +104,7 @@ def classify_close_code(code: int) -> ClosePolicy:
     if code == 4009:
         return ClosePolicy("resume", "session_timeout_try_resume")
     if code == 4008:
-        return ClosePolicy("resume", "gateway_rate_limited", minimum_delay=60)
+        return ClosePolicy("resume", "gateway_rate_limited", minimum_delay=_QQ_GATEWAY_RATE_LIMIT_RECONNECT_DELAY_SECONDS)
     if 4900 <= code <= 4913:
         return ClosePolicy("identify", "server_requested_new_session", True)
     if code in (4001, 4002, 4010, 4011, 4012, 4013, 4014):
@@ -135,7 +157,7 @@ class IdentifyBudget:
         if self.remaining <= 0 or now < self.next_identify_at:
             raise GatewayError("Identify attempted outside server budget")
         self.remaining -= 1
-        self.next_identify_at = now + 5.0
+        self.next_identify_at = now + _QQ_GATEWAY_IDENTIFY_MIN_INTERVAL_SECONDS
 
 
 class _AiohttpSocket:
@@ -172,7 +194,7 @@ class GatewayConnection:
         checkpoint: GatewayCheckpoint | None = None,
         on_checkpoint: Callable[[GatewayCheckpoint | None], Awaitable[None]] | None = None,
         connector=None, max_reconnects: int | None = None, max_auth_failures: int = 2,
-        hello_timeout: float = 30, max_frame_bytes: int = 2 * 1024 * 1024,
+        hello_timeout: float = QQ_GATEWAY_HELLO_TIMEOUT_SECONDS, max_frame_bytes: int = 2 * 1024 * 1024,
         max_dispatch_queue: int = 64,
     ):
         if ((max_reconnects is not None and max_reconnects < 0) or max_auth_failures < 1 or hello_timeout <= 0
@@ -266,7 +288,7 @@ class GatewayConnection:
             await self._socket.close()
 
     async def _pause(self, delay: float) -> None:
-        sleeper = asyncio.create_task(self.sleep(max(0.0, delay)))  # noqa: TID251  # _pause races delay against stop and cancels/gathers both tasks
+        sleeper = asyncio.create_task(self.sleep(max(_MIN_QQ_GATEWAY_STOP_WAIT_SECONDS, delay)))  # noqa: TID251  # _pause races delay against stop and cancels/gathers both tasks
         stopper = asyncio.create_task(self._stop.wait())  # noqa: TID251  # _pause races stop against delay and cancels/gathers both tasks
         try:
             await asyncio.wait((sleeper, stopper), return_when=asyncio.FIRST_COMPLETED)
@@ -596,7 +618,7 @@ class GatewayConnection:
                 if policy.action in ("identify", "refresh"):
                     await self._clear_checkpoint()
                 # Brief READY-then-close loops must still exhaust the budget.
-                stable = self._ready_at is not None and self.clock() - self._ready_at >= 60
+                stable = self._ready_at is not None and self.clock() - self._ready_at >= _QQ_GATEWAY_STABLE_SESSION_RESET_SECONDS
                 if stable:
                     attempts = auth_failures = 0
                 if self.max_reconnects is not None and attempts >= self.max_reconnects:
@@ -604,8 +626,18 @@ class GatewayConnection:
                     break
                 # Events sent while disconnected are lost, so the first Resume
                 # after a stable session does not wait.
-                base = 0.0 if stable and policy.action == "resume" else min(60.0, 2.0 ** min(attempts, 6))
-                delay = max(policy.minimum_delay, base * (0.5 + 0.5 * self.random()))
+                base = (
+                    _QQ_GATEWAY_STABLE_RESUME_DELAY_SECONDS
+                    if stable and policy.action == "resume"
+                    else min(
+                        _QQ_GATEWAY_MAX_RECONNECT_DELAY_SECONDS,
+                        2.0 ** min(attempts, _QQ_GATEWAY_RECONNECT_MAX_BACKOFF_EXPONENT),
+                    )
+                )
+                delay = max(policy.minimum_delay, base * (
+                    _QQ_GATEWAY_RECONNECT_JITTER_BASE_RATIO
+                    + _QQ_GATEWAY_RECONNECT_JITTER_RANGE_RATIO * self.random()
+                ))
                 attempts += 1
                 await self._pause(delay)
         finally:

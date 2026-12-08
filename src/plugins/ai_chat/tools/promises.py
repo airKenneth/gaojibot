@@ -50,6 +50,12 @@ PROMISE_TOOL: ToolDefinition = {
 
 _REL_RE = re.compile(r"^(\d+)\s*(s|sec|m|min|h|hour|hours|d|day|days|秒|分钟|分|小时|天)$", re.IGNORECASE)
 _UNIT_RE = re.compile(r"^gaoji-promise-[a-z0-9]+$")
+# Bound the in-guest gaoji units command that installs a promised wake timer.
+_PROMISE_UNIT_COMMAND_TIMEOUT_SECONDS = 30
+# Bound host-side guest execution while installing a timer and service unit.
+_PROMISE_UNIT_INSTALL_TIMEOUT_SECONDS = 60
+# Bound the guest-side timer removal command.
+_PROMISE_UNIT_REMOVAL_TIMEOUT_SECONDS = 30
 
 
 def enabled(context: ToolContext) -> bool:
@@ -137,7 +143,7 @@ async def _install_container_timer(sandbox_manager, owner: str, unit_name: str, 
             "u, t_b64, s_b64 = sys.argv[1:4]\n"
             "(d / (u + '.timer')).write_bytes(base64.b64decode(t_b64))\n"
             "(d / (u + '.service')).write_bytes(base64.b64decode(s_b64))\n"
-            "r = subprocess.run(['/run/current-system/sw/bin/gaoji', 'units', 'apply'], capture_output=True, text=True, timeout=30)\n"
+            f"r = subprocess.run(['/run/current-system/sw/bin/gaoji', 'units', 'apply'], capture_output=True, text=True, timeout={_PROMISE_UNIT_COMMAND_TIMEOUT_SECONDS})\n"
             "sys.exit(r.returncode)\n"
         )
         t_b64 = base64.b64encode(timer_text.encode("utf-8")).decode("ascii")
@@ -146,7 +152,7 @@ async def _install_container_timer(sandbox_manager, owner: str, unit_name: str, 
             sid,
             "/run/current-system/sw/bin/python3",
             ["-c", script, unit_name, t_b64, s_b64],
-            timeout=60,
+            timeout=_PROMISE_UNIT_INSTALL_TIMEOUT_SECONDS,
         )
         return code == 0
     except Exception as error:  # noqa: BLE001  # report unavailable timer installation while exposing timer_installed=false
@@ -163,7 +169,7 @@ async def _remove_container_timer(sandbox_manager, owner: str, unit_name: str) -
         if sb is None or not await sandbox_manager._running(str(sb["id"])):
             return
         cmd = f"rm -f /work/.gaoji/systemd/{unit_name}.timer /work/.gaoji/systemd/{unit_name}.service && gaoji units apply"
-        await sandbox_manager._guest_exec_raw(str(sb["id"]), "/bin/sh", ["-c", cmd], timeout=30)
+        await sandbox_manager._guest_exec_raw(str(sb["id"]), "/bin/sh", ["-c", cmd], timeout=_PROMISE_UNIT_REMOVAL_TIMEOUT_SECONDS)
     except Exception as error:  # noqa: BLE001  # report failed timer cleanup without masking promise-state handling
         logger.warning('Promise timer removal failed error=%s', type(error).__name__)
 

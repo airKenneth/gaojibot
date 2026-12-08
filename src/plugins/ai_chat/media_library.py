@@ -148,6 +148,16 @@ class MediaRecord:
     actions: tuple[str, ...] = ()
 
 
+# Bound each provider request while allowing image preparation and analysis to finish.
+_MEDIA_LIBRARY_TIMEOUT_SECONDS = 180
+# Return control periodically while waiting for a background media job notification.
+_MEDIA_JOB_WAKE_WAIT_TIMEOUT_SECONDS = 15
+# Retry failed media jobs with exponential backoff starting at thirty seconds.
+_MEDIA_JOB_RETRY_BASE_DELAY_SECONDS = 30
+# Cap media-job retry delay at one hour.
+_MEDIA_JOB_RETRY_MAX_DELAY_SECONDS = 3600
+
+
 class MediaLibrary:
     def __init__(
         self,
@@ -162,7 +172,7 @@ class MediaLibrary:
         max_vision_bytes: int = 20 * 1024 * 1024,
         prepare_threshold_bytes: int = 1024 * 1024,
         max_edge_pixels: int = 1568,
-        timeout_seconds: int = 180,
+        timeout_seconds: int = _MEDIA_LIBRARY_TIMEOUT_SECONDS,
         max_attempts: int = 5,
         lease_seconds: int = 240,
         batch_size: int = 4,
@@ -239,7 +249,7 @@ class MediaLibrary:
             jobs = await asyncio.to_thread(self.claim_jobs)
             if not jobs:
                 try:
-                    await asyncio.wait_for(self._wake.wait(), timeout=15)
+                    await asyncio.wait_for(self._wake.wait(), timeout=_MEDIA_JOB_WAKE_WAIT_TIMEOUT_SECONDS)
                 except TimeoutError:
                     pass
                 continue
@@ -990,7 +1000,10 @@ class MediaLibrary:
     def fail_job(self, job: MediaJob, error: Exception) -> None:
         now = int(time.time())
         final = job.attempts >= self.max_attempts or (isinstance(error, LLMError) and not classify_llm_failure(error).retryable)
-        delay = min(30 * (2 ** max(job.attempts - 1, 0)), 3600)
+        delay = min(
+            _MEDIA_JOB_RETRY_BASE_DELAY_SECONDS * (2 ** max(job.attempts - 1, 0)),
+            _MEDIA_JOB_RETRY_MAX_DELAY_SECONDS,
+        )
         connection = self.database.store_connection()
         try:
             connection.execute(

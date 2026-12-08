@@ -303,7 +303,7 @@ class VMHTTP:
             else:
                 self.active_exports.pop(key)
         try:
-            async with asyncio.timeout(25):
+            async with asyncio.timeout(VM_DELIVERY_WAIT_TIMEOUT_SECONDS):
                 await sender.send_delivery(delivery_id)
         except TimeoutError:
             pass

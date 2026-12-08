@@ -74,17 +74,24 @@ def render_promises(items: list[PromiseItem]) -> str:
     return header + "\n".join(item.format_line() for item in items) + ("\n" if items else "")
 
 
+# Bound host-to-guest Git synchronization so a stalled container cannot hold the caller.
+_SELF_FILE_GIT_SYNC_TIMEOUT_SECONDS = 30
+
 _CONTAINER_SYNC_SCRIPT = """
 import base64, json, os, subprocess, sys, time
 from pathlib import Path
 
 payload = json.loads(sys.stdin.read())
 root = Path('/work/.gaoji/self')
-deadline = time.monotonic() + 25
+# Finish guest-side synchronization before the host-side request timeout.
+SELF_FILE_GIT_SYNC_SCRIPT_TIMEOUT_SECONDS = 25
+# Expired script deadlines must pass an immediate timeout, never a negative one.
+_MIN_SELF_FILE_GIT_SYNC_REMAINING_SECONDS = 0
+deadline = time.monotonic() + SELF_FILE_GIT_SYNC_SCRIPT_TIMEOUT_SECONDS
 
 def git(*args, allowed=(0,)):
     try:
-        rc = subprocess.run(['git', '-C', str(root), *args], timeout=max(0, deadline - time.monotonic())).returncode
+        rc = subprocess.run(['git', '-C', str(root), *args], timeout=max(_MIN_SELF_FILE_GIT_SYNC_REMAINING_SECONDS, deadline - time.monotonic())).returncode
     except subprocess.TimeoutExpired:
         sys.exit('git ' + args[0] + ' timed out')
     if rc not in allowed:
@@ -214,7 +221,7 @@ class SelfFilesStore:
                 sid,
                 "/run/current-system/sw/bin/python3",
                 ["-c", _CONTAINER_SYNC_SCRIPT],
-                timeout=30,
+                timeout=_SELF_FILE_GIT_SYNC_TIMEOUT_SECONDS,
                 input_bytes=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             )
             if code != 0 and self.logger is not None:

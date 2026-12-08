@@ -22,6 +22,8 @@ from .timeline import is_noise, render_line
 
 TTS_URL = 'wss://openspeech.bytedance.com/api/v3/tts/unidirectional/stream'
 CALL_SECONDS = 15 * 60
+# Do not leave a newly accepted WebSocket waiting indefinitely for its hello frame.
+_VOICE_CALL_HELLO_TIMEOUT_SECONDS = 5
 LOG = logging.getLogger(__name__)
 
 
@@ -216,7 +218,7 @@ def register_voice_call(app, context):
         call = None
         try:
             async with asyncio.timeout(CALL_SECONDS):
-                async with asyncio.timeout(5):
+                async with asyncio.timeout(_VOICE_CALL_HELLO_TIMEOUT_SECONDS):
                     hello = await ws.receive_json()
                 entry = context.voice_calls.claim(hello['token'])
                 if not entry:
