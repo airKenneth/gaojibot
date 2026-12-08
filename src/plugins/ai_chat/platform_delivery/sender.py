@@ -16,6 +16,10 @@ from .lease import LeaseLost
 log = logging.getLogger(__name__)
 
 
+# Set the maximum wait between sender pump wakeups and status checks.
+SENDER_POLL_INTERVAL_SECONDS = 0.5
+
+
 @dataclass
 class SenderSlots:
     limit: int
@@ -35,7 +39,7 @@ def stored_outcome(row, delivery_id):
 
 class SenderPump:
     def __init__(self, account, token, outbox, ledger, *, slots, database_calls, ensure_current,
-                 journal=None, poll_seconds=0.5):
+                 journal=None, poll_seconds=SENDER_POLL_INTERVAL_SECONDS):
         self.account, self.token, self.outbox = account, token, outbox
         self.ledger, self.journal = ledger, journal
         self._slots = slots

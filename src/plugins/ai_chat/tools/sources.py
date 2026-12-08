@@ -20,6 +20,8 @@ from .registry import FunctionTool
 from .state import ToolContext, TurnState, structured_tool_source
 
 PAGE_CHARS = 8000
+# Give web fetches a minimum bound even when configuration is unusually small.
+_MIN_WEB_FETCH_TIMEOUT_SECONDS = 15
 STOP_SEARCH = "没有新信息了。用已知的回答，或者问用户要背景（哪个圈子、做什么的）。"
 _SECRET = re.compile(r"(?i)api[_-]?key|access[_-]?token|token|secret|password|passwd|authorization|bearer|密钥|密码|凭证|\bkey\s*[=:]")
 _OPAQUE = re.compile(r"[A-Za-z0-9_-]{32,}|\b(?:sk|ghp|github_pat)[-_][A-Za-z0-9_-]{12,}", re.I)
@@ -243,7 +245,7 @@ async def web_fetch(turn: TurnState, arguments: dict[str, object]) -> str:
     url = str(arguments.get("url") or "").strip()
     try:
         offset = max(int(arguments.get("offset") or 0), 0)
-        timeout = max(turn.context.app.settings.search_timeout_seconds, 15)
+        timeout = max(turn.context.app.settings.search_timeout_seconds, _MIN_WEB_FETCH_TIMEOUT_SECONDS)
         try:
             page = await fetch_page(url, timeout_seconds=timeout)
         except FetchError as exc:

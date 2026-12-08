@@ -7,6 +7,11 @@ from prometheus_client.core import GaugeMetricFamily
 
 from src.bot_storage import DatabaseError
 
+# Database health samples should fail quickly rather than hold a read connection.
+_DB_SAMPLE_STATEMENT_TIMEOUT_SQL = "2s"
+# Refresh gauges once per minute without coupling scrapes to the query loop.
+_DB_METRICS_REFRESH_INTERVAL_SECONDS = 60
+
 
 class DatabaseHealthMetrics:
     def __init__(self, database):
@@ -22,7 +27,7 @@ class DatabaseHealthMetrics:
             with closing(self.database.store_connection()) as connection:
                 cursor = connection.cursor()
                 cursor.execute('SET TRANSACTION READ ONLY')
-                cursor.execute("SET LOCAL statement_timeout = '2s'")
+                cursor.execute(f"SET LOCAL statement_timeout = '{_DB_SAMPLE_STATEMENT_TIMEOUT_SQL}'")
                 rows = cursor.execute(query).fetchall()
         except DatabaseError as exc:
             if source not in self.failed:
@@ -69,6 +74,6 @@ async def monitor_database_health(database, db_call, registry):
     try:
         while True:
             await db_call(metrics.refresh)
-            await asyncio.sleep(60)
+            await asyncio.sleep(_DB_METRICS_REFRESH_INTERVAL_SECONDS)
     finally:
         registry.unregister(metrics)

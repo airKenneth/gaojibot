@@ -2,6 +2,9 @@
 from __future__ import annotations
 import os
 
+# Give active requests a short bounded window to finish during application shutdown.
+_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS = 10
+
 
 def serve():
     import uvicorn
@@ -9,4 +12,4 @@ def serve():
     port=int(os.environ.get('PORT','8080'))
     if not 1<=port<=65535:raise ValueError('invalid_application_port')
     uvicorn.run(create_application(),host=os.environ.get('HOST','127.0.0.1'),port=port,
-        timeout_graceful_shutdown=10,access_log=False)
+        timeout_graceful_shutdown=_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS,access_log=False)
