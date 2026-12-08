@@ -1,11 +1,14 @@
 """Revocable VM API scopes; no model relay, agent tunnel or human authority."""
 import asyncio
+import logging
 from dataclasses import dataclass
 from starlette.exceptions import HTTPException
 
 from ..job_gateway import RequestScope
 from ..platform_delivery.conversation_control import permitted, state
 from .vm_sessions import VMSource
+
+logger = logging.getLogger(__name__)
 
 
 class VMDenied(PermissionError):
@@ -126,7 +129,8 @@ class VMAPIAuthority:
                     await scope.current()
                 except VMDenied as error:
                     scope.close(status=error.status,reason=str(error))
-                except Exception:
+                except Exception as error:  # noqa: BLE001  # revoke this scope after an unexpected authority-check failure
+                    logger.warning("VM authority monitor failed error=%s", type(error).__name__)
                     scope.close()
             await asyncio.sleep(_VM_SCOPE_MONITOR_INTERVAL_SECONDS)
 
