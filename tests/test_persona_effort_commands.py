@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import unittest
 from unittest.mock import patch
 
@@ -43,7 +43,7 @@ class PersonaAndEffortCommandTests(unittest.IsolatedAsyncioTestCase):
                     await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                         "id": nid,
                         "content": f"<@!TEST_BOT_MENTION> {text}",
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                         "group_openid": "TEST_GROUP",
                         "author": {"member_openid": user, "username": user, "member_role": role},
                         "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],
@@ -116,7 +116,7 @@ class PersonaAndEffortCommandTests(unittest.IsolatedAsyncioTestCase):
                     await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                         "id": nid,
                         "content": f"<@!TEST_BOT_MENTION> {text}",
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                         "group_openid": "TEST_GROUP",
                         "author": {"member_openid": user, "username": user, "member_role": role},
                         "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],

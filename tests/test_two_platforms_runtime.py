@@ -2,7 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import logging
 import os
@@ -184,7 +184,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
         calls = []
         if platform in (None, 'qq-official'):
             calls.append(qq.emit('C2C_MESSAGE_CREATE', {'id': native, 'content': 'TEST_ONLY_QQ_' + native,
-                'author': {'user_openid': NATIVE}, 'timestamp': datetime.now(timezone.utc).isoformat()}))
+                'author': {'user_openid': NATIVE}, 'timestamp': datetime.now(UTC).isoformat()}))
         if platform in (None, 'discord'):
             calls.append(discord.emit('MESSAGE_CREATE', message(id=native, guild_id=None,
                 channel_id=NATIVE, author={**USER, 'id': NATIVE}, content='TEST_ONLY_DISCORD_' + native)))

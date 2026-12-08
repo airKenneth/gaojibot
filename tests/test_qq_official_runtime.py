@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import threading
 from types import SimpleNamespace
@@ -71,7 +71,7 @@ class ControlledGateway:
         frame = {"op": 0, "t": "C2C_MESSAGE_CREATE", "s": self.seq,
                  "id": f"TEST_EVENT_{self.seq}", "d": {
                      "id": native_id or f"TEST_MESSAGE_{self.seq}", "author": {"user_openid": owner},
-                     "content": content, "timestamp": datetime.now(timezone.utc).isoformat(),
+                     "content": content, "timestamp": datetime.now(UTC).isoformat(),
                      "message_scene": {"ext": {"msg_idx": f"TEST_INDEX_{self.seq}"}},
                  }}
         completed = asyncio.get_running_loop().create_future()
@@ -246,7 +246,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await asyncio.wait_for(fake.wait_ready(), 5), 2)
             await fake.emit("C2C_MESSAGE_CREATE", {
                 "id": "TEST_FULL_STACK_MESSAGE", "author": {"user_openid": "TEST_PUBLIC_C2C"},
-                "content": "synthetic full stack input", "timestamp": datetime.now(timezone.utc).isoformat(),
+                "content": "synthetic full stack input", "timestamp": datetime.now(UTC).isoformat(),
                 "message_scene": {"ext": {"msg_idx": "TEST_FULL_STACK_INDEX"}},
             })
             rows = await self.wait_db("SELECT * FROM platform_inbound_events WHERE native_message_id=%s AND status='processed'",
@@ -296,7 +296,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 native = f"TEST_RECOVERY_MESSAGE_{phase}"
                 await fake.emit("C2C_MESSAGE_CREATE", {
                     "id": native, "author": {"user_openid": "TEST_RECOVERY_USER"},
-                    "content": "synthetic recovery input", "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "content": "synthetic recovery input", "timestamp": datetime.now(UTC).isoformat(),
                     "message_scene": {"ext": {"msg_idx": f"TEST_RECOVERY_INDEX_{phase}"}},
                 })
                 rows = await self.wait_db("SELECT * FROM platform_inbound_events WHERE native_message_id=%s AND status='processed'", (native,))

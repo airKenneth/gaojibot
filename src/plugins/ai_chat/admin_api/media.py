@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
 import time
 
 from ..image_captions import CaptionSettings
@@ -27,7 +26,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
 
     @router.get("/api/stickers")
     def stickers(
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if not callable(services.sticker_inventory):
@@ -56,7 +55,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.get("/api/media")
     def media(
         limit: int = Query(default=100, ge=1, le=500),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.media_library is None:
@@ -107,10 +106,10 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     def caption_settings(
         selection: ImageCaptionSettingsRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
-        if services.media_library is None or not control_store.persistent or selection.enabled and services.vision_worker is None:
+        if services.media_library is None or not control_store.persistent or (selection.enabled and services.vision_worker is None):
             raise HTTPException(status_code=503, detail='图片说明服务未配置')
         if mutation_info.expected_version is None:
             raise HTTPException(428,'请刷新图片说明设置，再提交带 If-Match 的操作')
@@ -145,7 +144,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         media_id: int,
         review: MediaReviewRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if media_id <= 0:
@@ -178,7 +177,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     async def cleanup_legacy_images(
         confirmation: CleanupConfirmationRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.media_cleanup is None:

@@ -56,7 +56,7 @@ class MessageVectorJobs:
         row = cursor.execute('SELECT * FROM platform_endpoints WHERE endpoint_key=%s FOR SHARE',
             (endpoint.key,)).fetchone()
         if (row is None or row['binding_state']=='revoked' or row['membership_state']!='present'
-            or endpoint.kind=='group' and row['binding_state']!='active' or not permitted(cursor,endpoint)):
+            or (endpoint.kind=='group' and row['binding_state']!='active') or not permitted(cursor,endpoint)):
             raise PermissionError('semantic_endpoint_unavailable')
         if endpoint.kind=='private' and not self.admission(cursor,endpoint,ActorKey(endpoint.account,'c2c_user','',endpoint.native_conversation_id)):
             raise PermissionError('semantic_endpoint_unavailable')
@@ -146,7 +146,7 @@ class MessageVectorJobs:
             (source['message_id'],source['scope'])).fetchone()
         if row is None or row['source_revision']!=source['revision']:raise PermissionError('semantic_message_changed_or_hidden')
         message = MessageLedger._row_to_message(row)
-        meaningful = any(isinstance(node,TextNode) and node.text.strip() or isinstance(node,CardNode) and (node.title or node.url)
+        meaningful = any((isinstance(node,TextNode) and node.text.strip()) or (isinstance(node,CardNode) and (node.title or node.url))
             for node in message.body.nodes) or bool(row['media_captions'])
         content = ' '.join(message.prompt_text.split())[:12000] if meaningful and not is_noise(message) else ''
         document = SemanticDocument(source['scope'],'message','msg#'+str(message.canonical_message_id),content,

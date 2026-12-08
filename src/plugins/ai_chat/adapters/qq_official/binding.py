@@ -13,7 +13,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Callable
+from collections.abc import Callable
 
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
 from ...platform_delivery.store import activate_route

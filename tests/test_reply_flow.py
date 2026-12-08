@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import re
 import unittest
@@ -59,7 +59,7 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                 await fake.emit("GROUP_MESSAGE_CREATE", {
                     "id": "TEST_BOB_MSG",
                     "content": "大家早上好",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "group_openid": "TEST_GROUP",
                     "author": {"member_openid": "TEST_BOB_OPENID", "username": "Bob"},
                 })
@@ -69,7 +69,7 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                     "id": "TEST_ALICE_AT",
                     "content": "<@!TEST_BOT_MENTION> 帮我看一下",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "group_openid": "TEST_GROUP",
                     "author": {"member_openid": "TEST_ALICE_OPENID", "username": "Alice"},
                     "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],
@@ -125,7 +125,7 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                     "id": "TEST_M1",
                     "content": "<@!TEST_BOT_MENTION> 推导一下欧拉公式",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "group_openid": "TEST_GROUP",
                     "author": {"member_openid": "TEST_U1", "username": "UserOne"},
                     "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],
@@ -134,7 +134,7 @@ class MaxReplyFlowTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCa
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                     "id": "TEST_M2",
                     "content": "<@!TEST_BOT_MENTION> 顺便举个例子",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "group_openid": "TEST_GROUP",
                     "author": {"member_openid": "TEST_U2", "username": "UserTwo"},
                     "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],

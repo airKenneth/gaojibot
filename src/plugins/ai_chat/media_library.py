@@ -14,7 +14,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Mapping, Sequence
+from typing import Any
+from collections.abc import Mapping, Sequence
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -988,7 +989,7 @@ class MediaLibrary:
 
     def fail_job(self, job: MediaJob, error: Exception) -> None:
         now = int(time.time())
-        final = job.attempts >= self.max_attempts or isinstance(error, LLMError) and not classify_llm_failure(error).retryable
+        final = job.attempts >= self.max_attempts or (isinstance(error, LLMError) and not classify_llm_failure(error).retryable)
         delay = min(30 * (2 ** max(job.attempts - 1, 0)), 3600)
         connection = self.database.store_connection()
         try:

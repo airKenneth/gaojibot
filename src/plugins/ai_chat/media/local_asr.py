@@ -45,7 +45,7 @@ def audio_format(data):
         return 'flac'
     if data.startswith(b'OggS'):
         return 'ogg'
-    if data.startswith(b'ID3') or len(data) > 2 and data[0] == 255 and data[1] & 0xE0 == 0xE0:
+    if data.startswith(b'ID3') or (len(data) > 2 and data[0] == 255 and data[1] & 0xE0 == 0xE0):
         return 'mp3'
     raise MediaDenied('audio_format_unavailable')
 

@@ -2,7 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import logging
 from pathlib import Path
@@ -162,7 +162,7 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn('agent.sandbox_exec',context.job_worker.registered_kinds)
                         context.console_store.bootstrap_local_admin('consoleadmin','TEST safe password 12345')
                         await fake.emit('C2C_MESSAGE_CREATE',{'id':'TEST_STARTUP_CONTROL','author':{'user_openid':'TEST_OWNER'},
-                            'content':'/whoami','timestamp':datetime.now(timezone.utc).isoformat()})
+                            'content':'/whoami','timestamp':datetime.now(UTC).isoformat()})
                         async with asyncio.timeout(10):
                             while not fake.received:await asyncio.sleep(.02)
                         self.assertEqual(len(fake.received),1)
@@ -171,7 +171,7 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                         for native,content in (('TEST_RETIRED_OTP','123456'),
                                 ('TEST_RETIRED_APPROVAL','/confirm AP-ABCDEF123456 123456')):
                             await fake.emit('C2C_MESSAGE_CREATE',{'id':native,'author':{'user_openid':'TEST_OWNER'},
-                                'content':content,'timestamp':datetime.now(timezone.utc).isoformat()})
+                                'content':content,'timestamp':datetime.now(UTC).isoformat()})
                         async with asyncio.timeout(10):
                             while True:
                                 with context.delivery_store.transaction() as cursor:

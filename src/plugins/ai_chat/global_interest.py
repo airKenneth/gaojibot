@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from email.utils import parsedate_to_datetime
 import fcntl
 import json
@@ -155,7 +155,7 @@ async def _fetch(source: tuple, now: int, transport=None) -> list[dict]:
 async def collect_daily(state_dir: Path, *, logger, now: int | None = None, transport=None) -> bool:
     """Attempt each fixed feed once per Shanghai day; failures wait until tomorrow."""
     current = int(time.time()) if now is None else now
-    day = datetime.fromtimestamp(current, timezone.utc).astimezone(SHANGHAI_TZ).date().isoformat()
+    day = datetime.fromtimestamp(current, UTC).astimezone(SHANGHAI_TZ).date().isoformat()
     path = _path(state_dir)
     path.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
     os.chmod(path.parent, 0o750)

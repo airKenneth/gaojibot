@@ -33,6 +33,7 @@ from tests.test_background_reports import REPORT
 from tests.tool_loop_fixture import batch, final, loop_inputs, tool
 from tests.shared_gateway_fixture import fake_gateway
 from src.plugins.ai_chat.tools.background import DEFINITIONS
+from datetime import UTC
 
 
 class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
@@ -161,9 +162,9 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await service.control(turn, 'agent', brief))['job'], submitted['job'])
         self.assertEqual(service.store.get(number)['deadline_at'],f.now+3600)
         await service.control(turn, 'agent_steer', {'job': submitted['job'], 'message': 'TEST extra detail'})
-        from datetime import datetime, timezone
+        from datetime import datetime
         schedule = await service.schedules.control(turn, 'schedule_set', {'kind': 'reminder',
-            'text': 'TEST reminder', 'at': datetime.fromtimestamp(f.now + 3600, timezone.utc).isoformat()})
+            'text': 'TEST reminder', 'at': datetime.fromtimestamp(f.now + 3600, UTC).isoformat()})
         self.assertTrue((await service.schedules.control(turn, 'schedule_cancel', {'id': schedule['id']}))['cancelled'])
 
 

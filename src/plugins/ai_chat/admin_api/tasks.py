@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query
 
@@ -24,7 +23,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.get("/api/deliveries")
     def deliveries(
         limit: int = Query(default=100, ge=1, le=500),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.delivery_store is None:
@@ -40,7 +39,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     async def retry_delivery(
         delivery_id: int,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         result = mutate(
@@ -64,7 +63,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     async def cancel_delivery(
         delivery_id: int,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         result = mutate(
@@ -86,7 +85,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
 
     @router.get("/api/tasks")
     async def tasks(
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.running_tasks is None:
@@ -107,7 +106,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     async def cancel_task(
         task_id: str,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         result = mutate(
@@ -130,7 +129,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.get("/api/jobs")
     def durable_jobs(
         limit: int = Query(default=100, ge=1, le=500),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.job_store is None:
@@ -164,7 +163,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     def cancel_durable_job(
         job_id: int,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         result = mutate(
@@ -192,7 +191,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     def retry_durable_job(
         job_id: int,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         result = mutate(

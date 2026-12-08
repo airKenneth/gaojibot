@@ -9,7 +9,8 @@ import threading
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from src.bot_storage.database import DatabaseError, DatabaseSource, PostgresDatabase, StoreCursor
 from .passwords import DUMMY_HASH, hash_password, verify_password

@@ -6,7 +6,7 @@ import re
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 DEFAULT_API_BASE = "https://api.bot.qq.com"
@@ -68,7 +68,7 @@ def _read_secret(path: str | Path, acl_validator: Callable[[int], bool] | None =
         finally:
             os.close(fd)
     try:
-        with open(path, 'r', encoding='utf-8') as stream:
+        with open(path, encoding='utf-8') as stream:
             verify_private_file(stream.fileno(), acl_validator=acl_validator)
             return stream.read().strip()
     except (OSError, UnicodeError):

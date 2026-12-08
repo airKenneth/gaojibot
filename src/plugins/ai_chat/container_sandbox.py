@@ -21,7 +21,7 @@ import shutil
 import stat
 import time
 from pathlib import Path, PurePosixPath
-from typing import Callable
+from collections.abc import Callable
 
 from .sandbox import (
     SANDBOX_ID_PATTERN,

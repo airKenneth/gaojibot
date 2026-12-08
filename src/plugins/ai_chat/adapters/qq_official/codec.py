@@ -283,7 +283,7 @@ def _media_nodes(body: _Body, attachments, *, sticker: bool = False):
         if item.asr_refer_text is not None:
             raw["asr_refer_text"] = item.asr_refer_text
             raw["asr_source"] = "platform_external_content"
-        if item.url and not primary or item.voice_wav_url and not wav:
+        if (item.url and not primary) or (item.voice_wav_url and not wav):
             body.budget.warn("unsafe_media_url")
         body.add(MediaNode, kind, source=primary or wav, name=_label(item.filename),
                  mime=mime, source_type="qq-official.attachment", raw_data=raw)

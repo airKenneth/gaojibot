@@ -37,7 +37,7 @@ from .admin_control import AdminControlStore
 from .admin_security import register_security_routes, secure_route
 from .tool_policy import configure_tool_overrides
 
-__all__ = ["AdminServices", "AdminEventBroker", "AdminRealtimeMonitor", "register_admin"]
+__all__ = ["AdminEventBroker", "AdminRealtimeMonitor", "AdminServices", "register_admin"]
 
 
 _PAGE_ROUTERS = (

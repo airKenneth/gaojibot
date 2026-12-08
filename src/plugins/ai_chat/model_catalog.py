@@ -6,7 +6,8 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 from urllib.parse import urlparse
 
 from .model_pricing import ModelPricing
@@ -49,7 +50,7 @@ class ModelCapabilities:
         *,
         provider: str = "",
         model: str = "",
-    ) -> "ModelCapabilities":
+    ) -> ModelCapabilities:
         if protocol == "openai-responses":
             return cls(streaming=False, model_listing=False)
         if protocol == "anthropic-messages":
@@ -75,7 +76,7 @@ class ModelCapabilities:
         *,
         provider: str = "",
         model: str = "",
-    ) -> "ModelCapabilities":
+    ) -> ModelCapabilities:
         defaults = cls.defaults_for(protocol, provider=provider, model=model)
         if raw is None:
             return defaults
@@ -162,14 +163,14 @@ class ModelProfile:
             )
         )
 
-    def with_model(self, model: str) -> "ModelProfile":
+    def with_model(self, model: str) -> ModelProfile:
         selected = str(model).strip()
         if not selected or selected==self.model:
             return self
         # A caller-selected model must not inherit the configured model's rate.
         return replace(self, model=selected, pricing=None)
 
-    def with_reasoning_effort(self, effort: str | None) -> "ModelProfile":
+    def with_reasoning_effort(self, effort: str | None) -> ModelProfile:
         selected = str(effort or "").strip().lower()
         if selected and selected not in SUPPORTED_REASONING_EFFORTS:
             raise ModelCatalogError(f"unsupported reasoning effort: {effort}")
@@ -304,7 +305,7 @@ class ModelCatalog:
         settings: Any,
         *,
         environ: Mapping[str, str] | None = None,
-    ) -> "ModelCatalog":
+    ) -> ModelCatalog:
         environment = os.environ if environ is None else environ
         raw = str(getattr(settings, "model_profiles_json", "") or "").strip()
         default_name = str(
@@ -364,7 +365,7 @@ class ModelCatalog:
         *,
         default_profile: str,
         environ: Mapping[str, str] | None = None,
-    ) -> "ModelCatalog":
+    ) -> ModelCatalog:
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:

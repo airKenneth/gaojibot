@@ -8,7 +8,8 @@ import zlib
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, fields
 from datetime import datetime
-from typing import Any, Iterator, Literal
+from typing import Any, Literal
+from collections.abc import Iterator
 
 from src.bot_storage import DatabaseSource, open_store_connection, StoreCursor, StoreRow
 
@@ -920,12 +921,12 @@ class TurnJournal:
             if state == "started":
                 arguments = _summarize_json(str(event["input_json"]), 300)
                 tool_lines.append(
-                    f"{str(event['tool_name'])} START {arguments}"
+                    f"{event['tool_name']!s} START {arguments}"
                 )
             else:
                 result = _summarize_json(str(event["result_json"]), 500)
                 tool_lines.append(
-                    f"{str(event['tool_name'])} {state.upper()} {result}"
+                    f"{event['tool_name']!s} {state.upper()} {result}"
                 )
         objective = _first_line(str(turn_row["objective"]), 500)
         final_text = _first_line(str(turn_row["final_text"]), 700)

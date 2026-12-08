@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 
@@ -23,7 +22,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
 
     @router.get("/api/tools")
     def tools(
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         return versioned(
@@ -40,7 +39,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         tool_name: str,
         selection: ToolEnabledRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if tool_name not in TOOL_POLICIES:

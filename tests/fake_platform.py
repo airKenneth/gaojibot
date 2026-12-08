@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import time
 from typing import Any
 
@@ -318,7 +318,7 @@ class FakePlatform:
                 "id": message_id, "group_openid": target if kind == "group" else None,
                 "author": {"member_openid": "TEST_BOT", "user_openid": "TEST_BOT"},
                 "content": body.get("content", ""),
-                "timestamp": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(),
+                "timestamp": datetime.fromtimestamp(self.clock(), UTC).isoformat(),
             })
         if self.drop_next_response:
             self.drop_next_response = False

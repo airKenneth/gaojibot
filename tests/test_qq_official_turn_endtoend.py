@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -81,7 +81,7 @@ class OfficialTurnFixture:
         if not group:
             fake.proactive_allowed[('user', 'TEST_RUNTIME_OWNER')] = True
         data = {"id": native, "content": content,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "author": {"member_openid" if group else "user_openid": "TEST_MEMBER" if group else "TEST_RUNTIME_OWNER"},
                 "message_scene": {"ext": {"msg_idx": "TEST_INDEX_" + native}}}
         if group:
@@ -118,7 +118,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                     app.message_ledger.record_message(
                         endpoint.scope, native_message_id=text, sender_native_user_id=actor.native_user_id,
                         sender_display='TEST_MEMBER', body=MessageBody((TextNode(0, text),)),
-                        occurred_at=int(datetime.now(timezone.utc).timestamp()), actor=actor, source_endpoint=endpoint,
+                        occurred_at=int(datetime.now(UTC).timestamp()), actor=actor, source_endpoint=endpoint,
                     )
 
                 chatter('TEST seed history')
@@ -290,7 +290,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 async def emit(index):
                     await fake.emit('GROUP_MESSAGE_CREATE',{
                         'id':f'TEST_PASSIVE_{index}','content':f'TEST conversation topic {index}',
-                        'timestamp':datetime.now(timezone.utc).isoformat(),
+                        'timestamp':datetime.now(UTC).isoformat(),
                         'group_openid':'TEST_GROUP','author':{'member_openid':'TEST_MEMBER'}})
                 await emit('silent')
                 await self.wait_db("SELECT inbox_id FROM qq_official_proactive_observations WHERE state='discarded' AND decision_reason='群友之间的对话'")
@@ -336,7 +336,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 for group in groups:
                     await fake.emit('GROUP_AT_MESSAGE_CREATE',{
                         'id':'TEST_SETUP_'+group,'content':'TEST setup',
-                        'timestamp':datetime.now(timezone.utc).isoformat(),
+                        'timestamp':datetime.now(UTC).isoformat(),
                         'group_openid':group,'author':{'member_openid':'TEST_MEMBER'},
                         'mentions':[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]})
                     await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s',('TEST_SETUP_'+group,))
@@ -350,7 +350,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                     native=f'TEST_TOPIC_{group}_{index}'
                     await fake.emit('GROUP_MESSAGE_CREATE',{
                         'id':native,'content':'TEST conversation topic',
-                        'timestamp':datetime.now(timezone.utc).isoformat(),
+                        'timestamp':datetime.now(UTC).isoformat(),
                         'group_openid':group,'author':{'member_openid':'TEST_MEMBER'}})
                     return (await self.wait_db('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s AND status=\'processed\'',(native,),timeout=20))[0]['inbox_id']
                 first=await topic(groups[0],0)

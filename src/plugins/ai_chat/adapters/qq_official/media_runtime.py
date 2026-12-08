@@ -50,7 +50,7 @@ class MediaConfig:
                 'ocr','asr','local_asr','documents','forwards','stickers','emoji'))
                 or any(type(value) is not int or not low <= value <= high for value, low, high in (
                     (self.max_download_bytes,1,2*1024*1024), (self.timeout_seconds,1,60),
-                    (self.model_max_tokens,1,1000000))) or self.local_asr and not self.asr):
+                    (self.model_max_tokens,1,1000000))) or (self.local_asr and not self.asr)):
             raise ValueError('invalid_official_media_configuration')
 
 

@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Iterator
+from collections.abc import Iterator
 from zoneinfo import ZoneInfo
 
 from src.bot_storage import DatabaseSource, open_store_connection, StoreCursor

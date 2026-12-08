@@ -141,8 +141,8 @@ class VideoSession:
             cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('official-media-usage:'+scope,))
             quota = self.app.usage_store.status(scope)
             charge = reservation.reserved
-            if (not quota.allowed or quota.input_limit > 0 and quota.input_tokens+charge > quota.input_limit
-                or quota.output_limit > 0 and quota.output_tokens+charge > quota.output_limit):
+            if (not quota.allowed or (quota.input_limit > 0 and quota.input_tokens+charge > quota.input_limit)
+                or (quota.output_limit > 0 and quota.output_tokens+charge > quota.output_limit)):
                 raise MediaDenied('video_quota_exhausted')
             return cursor.execute('''INSERT INTO usage_events(scope_key,source,provider,model,input_tokens,output_tokens,cached_tokens,occurred_at,background_job_id)
                 VALUES (%s,'video_analysis_bound',%s,%s,%s,%s,0,%s,%s) RETURNING usage_id''',

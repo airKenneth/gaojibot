@@ -149,7 +149,7 @@ def record_pending_inbox(
 
 
 def _same_event_family(first_type, event_type):
-    return first_type == event_type or first_type in MESSAGE_EVENTS and event_type in MESSAGE_EVENTS
+    return first_type == event_type or (first_type in MESSAGE_EVENTS and event_type in MESSAGE_EVENTS)
 
 
 def _matches_actor(original, account, actor):

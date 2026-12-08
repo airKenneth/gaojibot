@@ -7,7 +7,7 @@ import re
 import secrets
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
 import weakref
 
 import psycopg
@@ -35,10 +35,10 @@ def transient_database_error(error: BaseException) -> bool:
     if not isinstance(error, psycopg.Error):
         return False
     code = error.sqlstate
-    return (code is None and isinstance(error, (psycopg.OperationalError, psycopg.InterfaceError))
-            or code is not None and (code.startswith("08") or code in {
+    return ((code is None and isinstance(error, (psycopg.OperationalError, psycopg.InterfaceError)))
+            or (code is not None and (code.startswith("08") or code in {
                 "25006", "40001", "40P01", "53300", "55P03", "57014", "57P01", "57P02", "57P03",
-            }))
+            })))
 
 
 @dataclass(frozen=True, slots=True, weakref_slot=True, eq=False)

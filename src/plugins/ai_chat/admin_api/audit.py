@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
 
@@ -25,7 +24,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.get("/api/traces")
     def traces(
         limit: int = Query(default=100, ge=1, le=500),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.turn_journal is None:
@@ -53,7 +52,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.get("/api/audit")
     def audit_log(
         limit: int = Query(default=200, ge=1, le=500),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         return {
@@ -70,7 +69,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         scope_kind: str,
         scope_native_id: str,
         turn_ordinal: int,
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.turn_journal is None:

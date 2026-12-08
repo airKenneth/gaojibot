@@ -12,7 +12,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import Enum
 from types import SimpleNamespace
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
+from collections.abc import Callable
 
 import httpx
 from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI, RateLimitError
@@ -843,7 +844,7 @@ class LLMGateway:
                 routing.update(finish_route(profile, publish=False))
                 managed_stream = True
                 return CompletionResult(response=response, profile=profile, routing=routing)
-        except (LLMError, asyncio.TimeoutError, httpx.TimeoutException) as exc:
+        except (TimeoutError, LLMError, httpx.TimeoutException) as exc:
             failure = classify_llm_failure(exc)
             safe_error = _safe_error_text(exc)
             reason = "模型请求失败：" + failure.kind.value

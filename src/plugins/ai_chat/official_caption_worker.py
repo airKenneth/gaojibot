@@ -153,8 +153,8 @@ class OfficialCaptionWorker:
             connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('official-media-usage:'+row['scope_key'],))
             quota = self.app.usage_store.status(row['scope_key'])
             charge = reservation.reserved
-            if (not quota.allowed or quota.input_limit > 0 and quota.input_tokens+charge > quota.input_limit
-                or quota.output_limit > 0 and quota.output_tokens+charge > quota.output_limit):
+            if (not quota.allowed or (quota.input_limit > 0 and quota.input_tokens+charge > quota.input_limit)
+                or (quota.output_limit > 0 and quota.output_tokens+charge > quota.output_limit)):
                 raise MediaDenied('caption_token_quota_exhausted')
             return connection.execute('''INSERT INTO usage_events(scope_key,source,provider,model,input_tokens,output_tokens,cached_tokens,occurred_at)
                 VALUES (%s,'image_caption_bound',%s,%s,%s,%s,0,%s) RETURNING usage_id''',

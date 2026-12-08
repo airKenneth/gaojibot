@@ -237,7 +237,7 @@ class Settings:
     background_context_window: int = 200000
 
     @classmethod
-    def from_env(cls, environ: Mapping[str, str] | None = None) -> "Settings":
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
         environment = dict(os.environ if environ is None else environ)
         integer = partial(_get_int, environ=environment)
         floating = partial(_get_float, environ=environment)

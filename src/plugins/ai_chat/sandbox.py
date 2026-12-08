@@ -14,7 +14,7 @@ class SandboxResult:
     stdout: str
     stderr: str
     returncode: int
-    manifest: "SandboxObservedManifest | None" = None
+    manifest: SandboxObservedManifest | None = None
 
 
 @dataclass(frozen=True)

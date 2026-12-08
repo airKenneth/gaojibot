@@ -10,7 +10,8 @@ from copy import deepcopy
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
-from typing import Any, Awaitable, Callable, Literal
+from typing import Any, Literal
+from collections.abc import Awaitable, Callable
 
 from .ai_tools import SAY_TOOL_NAME, ToolChoice, ToolDefinition
 from .config import settings

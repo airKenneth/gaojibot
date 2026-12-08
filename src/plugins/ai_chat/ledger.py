@@ -6,7 +6,8 @@ import threading
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
-from typing import Any, Iterable, Iterator, Literal
+from typing import Any, Literal
+from collections.abc import Iterable, Iterator
 
 from src.bot_storage import DatabaseSource, StoreCursor, StoreRow, open_store_connection
 

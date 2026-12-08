@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import re
 import secrets
@@ -97,7 +97,7 @@ def parse_when(raw: str, *, now: int | None = None) -> tuple[int, str]:
 
 
 def build_promise_units(item: PromiseItem) -> tuple[str, str]:
-    utc_str = datetime.fromtimestamp(item.due_at, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    utc_str = datetime.fromtimestamp(item.due_at, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     wake_msg = f"回访（承诺 {item.promise_id}，对象：{item.who or '群友'}）：{item.what}"
     timer_text = (
         f"[Unit]\nDescription=gaoji promise timer {item.promise_id}\n\n"

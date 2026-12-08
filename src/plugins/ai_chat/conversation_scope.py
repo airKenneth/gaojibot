@@ -78,7 +78,7 @@ class ConversationScope:
         )
 
     @classmethod
-    def from_key(cls, key: str) -> "ConversationScope":
+    def from_key(cls, key: str) -> ConversationScope:
         """Decode a history address without inventing an actor or bot identity."""
         if not isinstance(key, str):
             raise ValueError("invalid scope key")
@@ -94,8 +94,8 @@ class ConversationScope:
         return cls(*parts)
 
     @classmethod
-    def parse(cls, key: str) -> "ConversationScope":
+    def parse(cls, key: str) -> ConversationScope:
         return cls.from_key(key)
 
-    def with_actor(self, native_user_id: str | int) -> "ConversationScope":
+    def with_actor(self, native_user_id: str | int) -> ConversationScope:
         return replace(self, actor_native_user_id=str(native_user_id))

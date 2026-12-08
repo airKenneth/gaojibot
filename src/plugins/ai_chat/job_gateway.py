@@ -437,7 +437,7 @@ class JobGateway:
                         content = content.replace(key.encode(), b'[REDACTED]')
             except (httpx.HTTPError, TimeoutError, OSError) as exc:
                 if not (isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
-                        or upstream is not None and upstream.status_code in FALLBACK_STATUSES):
+                        or (upstream is not None and upstream.status_code in FALLBACK_STATUSES)):
                     self.failures[token] = '模型响应未确认，远端结果未知，不要重试'
                     return JSONResponse({'error': self.failures[token]}, 502)
                 if upstream is not None:

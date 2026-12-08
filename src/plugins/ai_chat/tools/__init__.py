@@ -46,4 +46,4 @@ def available_tools(context: ToolContext) -> list[ToolDefinition]:
     return registry_for(context).definitions(context)
 
 
-__all__ = ["ToolDefinition", "available_tools", "registry_for", "neutral_registry_for"]
+__all__ = ["ToolDefinition", "available_tools", "neutral_registry_for", "registry_for"]

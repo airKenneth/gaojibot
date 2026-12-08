@@ -9,7 +9,8 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol, Sequence
+from typing import Any, Protocol
+from collections.abc import Sequence
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import re
 import threading
@@ -72,7 +72,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def incoming(self, fake, native="TEST_RUNTIME_INPUT", content="A synthetic user request"):
         await fake.emit("C2C_MESSAGE_CREATE", {
             "id": native, "author": {"user_openid": "TEST_RUNTIME_OWNER"},
-            "content": content, "timestamp": datetime.now(timezone.utc).isoformat(),
+            "content": content, "timestamp": datetime.now(UTC).isoformat(),
             "message_scene": {"ext": {"msg_idx": "TEST_SOURCE_INDEX"}},
         })
         return native
@@ -146,7 +146,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await fake.emit('GROUP_AT_MESSAGE_CREATE', {
                 'id': 'TEST_GROUP_BIND', 'group_openid': 'TEST_BIND_GROUP',
                 'author': {'member_openid': 'TEST_BIND_MEMBER'}, 'content': code,
-                'timestamp': datetime.now(timezone.utc).isoformat(),
+                'timestamp': datetime.now(UTC).isoformat(),
             })
             bound = (await self.wait_db("SELECT control_decision_code FROM platform_inbound_events WHERE native_message_id='TEST_GROUP_BIND'"))[0]
             self.assertEqual(bound['control_decision_code'], 'confirmed')
@@ -159,7 +159,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await fake.emit('GROUP_AT_MESSAGE_CREATE', {
                 'id': 'TEST_BIND_REPLAY', 'group_openid': 'TEST_BIND_GROUP',
                 'author': {'member_openid': 'TEST_BIND_MEMBER'}, 'content': '/绑定群 ' + code,
-                'timestamp': datetime.now(timezone.utc).isoformat(),
+                'timestamp': datetime.now(UTC).isoformat(),
             })
             replay = (await self.wait_db("SELECT control_decision_code FROM platform_inbound_events WHERE native_message_id='TEST_BIND_REPLAY'"))[0]
             self.assertEqual(replay['control_decision_code'], 'invalid')
@@ -189,7 +189,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await fake.emit('GROUP_AT_MESSAGE_CREATE', {
                 'id': 'TEST_BIND_GUIDE', 'group_openid': 'TEST_BIND_GROUP',
                 'author': {'member_openid': 'TEST_MEMBER'}, 'content': '/绑定群',
-                'timestamp': datetime.now(timezone.utc).isoformat(),
+                'timestamp': datetime.now(UTC).isoformat(),
             })
             receipt = (await self.wait_db("SELECT control_decision_code,payload_json FROM platform_inbound_events WHERE native_message_id='TEST_BIND_GUIDE'"))[0]
             self.assertEqual(receipt, {'control_decision_code': 'guide', 'payload_json': None})

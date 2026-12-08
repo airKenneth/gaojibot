@@ -4,7 +4,8 @@ import base64
 import hashlib
 import json
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Literal, Union
+from typing import Any, Literal, Union
+from collections.abc import Callable
 
 
 MediaKind = Literal["image", "sticker", "video", "audio", "file"]

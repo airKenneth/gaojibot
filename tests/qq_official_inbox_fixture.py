@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import secrets
 from types import SimpleNamespace
@@ -76,7 +76,7 @@ class QQOfficialIngestTests(unittest.TestCase):
         if endpoint.kind == "group":
             raw["d"]["group_openid"] = endpoint.native_conversation_id
         if issued is not None:
-            raw["d"]["timestamp"] = datetime.fromtimestamp(issued, timezone.utc).isoformat()
+            raw["d"]["timestamp"] = datetime.fromtimestamp(issued, UTC).isoformat()
         if mention:
             raw["d"]["mentions"] = [{"member_openid": "TEST_BOT", "is_you": True}]
         ext = {}

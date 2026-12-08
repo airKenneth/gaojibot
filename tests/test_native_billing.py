@@ -15,6 +15,7 @@ from tests import test_qq_official_turn_endtoend as fixture
 from tests.test_qq_official_runtime_sender import verified_ready_platform
 from tests.test_llm_gateway import FakeStream,stream_chunk
 from tests.test_model_budget import completion
+from datetime import UTC
 
 
 class NativeBillingTests(unittest.IsolatedAsyncioTestCase):
@@ -79,9 +80,9 @@ class NativeBillingTests(unittest.IsolatedAsyncioTestCase):
                 endpoint = EndpointKey(runtime.loaded.account,'group','TEST_GROUP')
                 with runtime.store.transaction() as cursor:
                     cursor.execute("UPDATE platform_endpoints SET binding_state='active' WHERE endpoint_key=%s",(endpoint.key,))
-                from datetime import datetime,timezone
+                from datetime import datetime
                 await fake.emit('GROUP_MESSAGE_CREATE',{'id':'TEST_PROACTIVE_COST','content':'TEST conversation topic worth considering',
-                    'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_GROUP','author':{'member_openid':'TEST_MEMBER'}})
+                    'timestamp':datetime.now(UTC).isoformat(),'group_openid':'TEST_GROUP','author':{'member_openid':'TEST_MEMBER'}})
                 rows = await self.wait_db("SELECT * FROM model_usage_calls WHERE purpose='proactive' AND finished_at IS NOT NULL",timeout=10)
                 self.assertEqual(len(rows),1)
                 self.assertEqual((rows[0]['scope_key'],rows[0]['cost_usd']),(endpoint.scope.key,Decimal('0.00132')))

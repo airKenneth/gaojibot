@@ -5,7 +5,7 @@ import hashlib
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Callable
+from collections.abc import Callable
 
 from src.bot_security.store import write_security_audit
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey

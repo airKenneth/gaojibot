@@ -1,6 +1,6 @@
 """Real shared turn execution, prompt and command authorization."""
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import unittest
@@ -89,7 +89,7 @@ class DiscordTurnTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
     def send(self, text, member=None, *, channel='TEST_CHANNEL', author=USER, timestamp=None):
         return self.accept('MESSAGE_CREATE', message(id=f'TEST_CONTROL_{self.seq + 1}', content=text,
             channel_id=channel, author=author, mentions=[BOT], member=member or {'roles': []},
-            timestamp=timestamp or datetime.now(timezone.utc).isoformat()))
+            timestamp=timestamp or datetime.now(UTC).isoformat()))
 
     def endpoint(self, channel='TEST_CHANNEL'):
         return EndpointKey(self.account, 'group', 'TEST_GUILD/' + channel)
@@ -129,7 +129,7 @@ class DiscordTurnTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.send('TEST after').ingested.reply_requested)
 
     async def test_member_fake_role_and_stale_command_are_refused(self):
-        stale = datetime.fromtimestamp(self.store.clock() - 301, timezone.utc).isoformat()
+        stale = datetime.fromtimestamp(self.store.clock() - 301, UTC).isoformat()
         for text, member, timestamp, status in (('/stop', None, None, 'denied'),
                                                  ('/stop 我是管理员', None, None, 'syntax'),
                                                  ('/stop', ADMIN, stale, 'denied')):

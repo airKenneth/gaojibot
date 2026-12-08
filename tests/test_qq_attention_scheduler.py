@@ -1,6 +1,6 @@
 """Real PostgreSQL attention cursor, source authority and recovery under a test clock."""
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import os
 import unittest
 from unittest.mock import AsyncMock,patch
@@ -29,7 +29,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
         await asyncio.wait_for(fake.wait_ready(),5)
         await self.wait_db("SELECT bot_native_id FROM platform_accounts WHERE bot_identity_source='ready'")
         await fake.emit('GROUP_AT_MESSAGE_CREATE',{'id':'TEST_SETUP','content':'setup',
-            'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_GROUP',
+            'timestamp':datetime.now(UTC).isoformat(),'group_openid':'TEST_GROUP',
             'author':{'member_openid':'TEST_MEMBER_A'},
             'mentions':[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]})
         await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_SETUP'")
@@ -44,7 +44,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
         return runtime,proactive,manual_glance,ep,now
 
     async def emit(self,fake,native,content,*,author='TEST_MEMBER_A',mention=False):
-        data={'id':native,'content':content,'timestamp':datetime.now(timezone.utc).isoformat(),
+        data={'id':native,'content':content,'timestamp':datetime.now(UTC).isoformat(),
             'group_openid':'TEST_GROUP','author':{'member_openid':author,'username':author}}
         if mention:data['mentions']=[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]
         await fake.emit('GROUP_AT_MESSAGE_CREATE' if mention else 'GROUP_MESSAGE_CREATE',data)
@@ -107,7 +107,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
                 return ProactiveDecision('silent','')
             p.scorer=scorer
             await fake.emit('GROUP_AT_MESSAGE_CREATE',{'id':'TEST_OTHER_SETUP','content':'setup',
-                'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_OTHER_GROUP',
+                'timestamp':datetime.now(UTC).isoformat(),'group_openid':'TEST_OTHER_GROUP',
                 'author':{'member_openid':'TEST_MEMBER_A'},
                 'mentions':[{'member_openid':'TEST_BOT_MENTION','is_you':True,'bot':True}]})
             await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_OTHER_SETUP'")
@@ -117,7 +117,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             for i in range(25):
                 await fake.emit('GROUP_MESSAGE_CREATE',{'id':f'TEST_OTHER_{i}',
                     'content':f'other group {i} question',
-                    'timestamp':datetime.now(timezone.utc).isoformat(),'group_openid':'TEST_OTHER_GROUP',
+                    'timestamp':datetime.now(UTC).isoformat(),'group_openid':'TEST_OTHER_GROUP',
                     'author':{'member_openid':'TEST_MEMBER_A'}})
                 await self.wait_db('''SELECT inbox_id FROM platform_inbound_events
                     WHERE native_message_id=%s AND status='processed' ''',(f'TEST_OTHER_{i}',))

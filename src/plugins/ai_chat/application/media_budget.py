@@ -33,8 +33,8 @@ class OCRUsage:
                 quota = usage.status(scope, now=now)
                 charge = reservation.reserved
                 if (not quota.allowed
-                    or quota.input_limit > 0 and quota.input_tokens + charge > quota.input_limit
-                    or quota.output_limit > 0 and quota.output_tokens + charge > quota.output_limit):
+                    or (quota.input_limit > 0 and quota.input_tokens + charge > quota.input_limit)
+                    or (quota.output_limit > 0 and quota.output_tokens + charge > quota.output_limit)):
                     raise MediaDenied('ocr_quota_exhausted')
                 session._check_row(row, int(runtime.store.clock()))
                 event = usage.record(scope_key=scope, source='official_ocr_bound',

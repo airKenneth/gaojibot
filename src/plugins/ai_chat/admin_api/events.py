@@ -4,7 +4,6 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
-from typing import Optional
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import StreamingResponse
@@ -25,7 +24,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.get("/api/events")
     async def events(
         request: Request,
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> StreamingResponse:
         authorize(authorization)
 

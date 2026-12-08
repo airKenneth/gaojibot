@@ -106,7 +106,7 @@ async def request_json_response(
     Do not call raise_for_status: its exception contains request URLs and may
     retain credentials. Do not follow redirects, including on injected clients.
     """
-    if type(empty_moderation_delete) is not bool or empty_moderation_delete and (method!='DELETE' or stage!='moderation'):
+    if type(empty_moderation_delete) is not bool or (empty_moderation_delete and (method!='DELETE' or stage!='moderation')):
         raise ValueError('Empty success is limited to the fixed moderation DELETE')
     # This is before transport and outside HTTPError classification: denied
     # local authority never becomes a misleading ambiguous provider outcome.

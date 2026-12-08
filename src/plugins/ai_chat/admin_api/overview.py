@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import time
-from typing import Optional
 
 from fastapi import APIRouter, Header
 
@@ -16,7 +15,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
 
     @router.get("/api/resource-versions")
     def resource_versions(
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         return {
@@ -27,7 +26,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
 
     @router.get("/api/overview", dependencies=[])
     def overview(
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         deliveries = (
@@ -67,7 +66,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
 
     @router.get("/api/databases")
     def databases(
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.database is None:

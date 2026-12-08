@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
@@ -28,7 +27,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     versioned = context.versioned
 
     @router.get("/api/local-model")
-    def local_model_status(authorization: Optional[str] = Header(default=None)) -> dict[str, object]:
+    def local_model_status(authorization: str | None = Header(default=None)) -> dict[str, object]:
         authorize(authorization)
         runtime = services.local_model
         if runtime is None:
@@ -50,7 +49,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.get("/api/usage")
     def usage(
         days: int = Query(default=14, ge=1, le=365),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.usage_store is None:
@@ -62,7 +61,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
 
     @router.get("/api/group-models")
     def group_models(
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         return versioned(
@@ -82,7 +81,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         group_id: int,
         selection: ModelSelectionRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if group_id <= 0:
@@ -125,7 +124,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         group_id: int,
         selection: GroupEnabledRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if group_id <= 0:
@@ -162,7 +161,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         group_id: int,
         selection: GroupEnabledRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if group_id <= 0:
@@ -202,7 +201,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         user_id: int,
         selection: ModelSelectionRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if group_id <= 0 or user_id <= 0:
@@ -245,7 +244,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         group_id: int,
         selection: ReasoningEffortRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if group_id <= 0:
@@ -287,7 +286,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         user_id: int,
         selection: ReasoningEffortRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if group_id <= 0 or user_id <= 0:

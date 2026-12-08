@@ -22,7 +22,7 @@ def enqueue_plan(cursor, *, token, rendered: RenderedPlan, requester: ActorKey,
 
     def parts():
         if (not isinstance(rendered, RenderedPlan) or rendered.status != "ready" or not rendered.parts
-                or isinstance(requester, ActorKey) and requester.identity_kind == "bot" and not vm_action):
+                or (isinstance(requester, ActorKey) and requester.identity_kind == "bot" and not vm_action)):
             raise OutboxInvariantError("invalid_delivery_plan")
         return rendered.endpoint, tuple(part.canonical_body for part in rendered.parts)
 

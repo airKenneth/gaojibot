@@ -1,6 +1,6 @@
 """Actual runtime ingress/model/outbox fences across a rapid off/on change."""
 import asyncio
-from datetime import datetime,timezone
+from datetime import datetime,UTC
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -78,7 +78,7 @@ class ProactiveConfigTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTes
                             cursor.execute("UPDATE conversation_budget_days SET notice_state='cancelled' WHERE scope_key=%s",(endpoint.scope.key,))
                 async def topic(native):
                     await fake.emit('GROUP_MESSAGE_CREATE',{'id':native,'content':'TEST conversation topic',
-                        'timestamp':datetime.now(timezone.utc).isoformat(),
+                        'timestamp':datetime.now(UTC).isoformat(),
                         'group_openid':'TEST_GROUP','author':{'member_openid':'TEST_MEMBER'}})
                     return (await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s AND status='processed'",(native,),timeout=20))[0]['inbox_id']
                 configure(False)

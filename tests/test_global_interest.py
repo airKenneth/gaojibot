@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from email.utils import format_datetime
 from html import escape
 import os
@@ -22,7 +22,7 @@ NOW = 1770000000
 def rss(items):
     entries = "".join(
         f"<item><title>{escape(title)}</title><link>{escape(url)}</link>"
-        f"<pubDate>{format_datetime(datetime.fromtimestamp(date, timezone.utc))}</pubDate>"
+        f"<pubDate>{format_datetime(datetime.fromtimestamp(date, UTC))}</pubDate>"
         "<description>TEST_PRIVATE_CHAT</description><author>TEST_PERSON</author></item>"
         for title, url, date in items
     )

@@ -99,7 +99,7 @@ class MediaSession:
 
     def _check_row(self, row, now):
         if (row['state'] != 'executing' or row['deadline_at'] <= now
-                or self.deadline is not None and row['deadline_at'] != self.deadline):
+                or (self.deadline is not None and row['deadline_at'] != self.deadline)):
             raise MediaDenied('media_execution_unavailable')
 
     async def current(self):
@@ -132,10 +132,10 @@ class MediaSession:
             ids = getattr(self.inbound, 'batch_message_ids', ()) or ids
         ledger, calls = self.service.app.message_ledger, self.service.runtime._calls
         def accepts(node):
-            return (isinstance(node, MediaNode) and node.media_kind in kind or
-                    isinstance(node, ForwardNode) and 'forward' in kind or
-                    isinstance(node, CardNode) and 'card' in kind or
-                    isinstance(node, TextNode) and 'link' in kind and text_link(node) is not None)
+            return ((isinstance(node, MediaNode) and node.media_kind in kind) or
+                    (isinstance(node, ForwardNode) and 'forward' in kind) or
+                    (isinstance(node, CardNode) and 'card' in kind) or
+                    (isinstance(node, TextNode) and 'link' in kind and text_link(node) is not None))
         async def candidates():
             for canonical in ids:
                 yield canonical, await calls(ledger.get_in_scope, self.inbound.scope, canonical)
@@ -146,8 +146,8 @@ class MediaSession:
                     for message in reversed(messages):
                         yield message.canonical_message_id, message
         async for canonical, message in candidates():
-            if message is None or recent and (message.direction != 'inbound'
-                    or message.source_endpoint_key != self.inbound.endpoint.key):
+            if message is None or (recent and (message.direction != 'inbound'
+                    or message.source_endpoint_key != self.inbound.endpoint.key)):
                 continue
             indexes = [node.segment_index for node in message.body.nodes if accepts(node)]
             if not indexes:

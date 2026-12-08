@@ -28,7 +28,7 @@ class Setting:
             return value
         if type(self.default) is str:
             return self.default if value==self.default else usd(daily_budgets.amount(value))
-        if type(value) is not type(self.default) or type(value) is int and not self.minimum<=value<=self.maximum:
+        if type(value) is not type(self.default) or (type(value) is int and not self.minimum<=value<=self.maximum):
             raise ValueError('invalid_conversation_setting_value')
         return value
 

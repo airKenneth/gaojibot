@@ -1,6 +1,6 @@
 """Independent M4 regression checks at the real runtime/FakePlatform boundary."""
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import re
 import unittest
@@ -51,7 +51,7 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
         await fake.emit("GROUP_MESSAGE_CREATE", {
             "id": native, "content": content, "group_openid": "TEST_GROUP",
             "author": {"member_openid": "TEST_MEMBER"},
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "message_scene": {"ext": ext},
         })
 

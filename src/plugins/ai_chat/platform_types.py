@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Literal, Mapping, Protocol
+from typing import Any, Literal, Protocol
+from collections.abc import Mapping
 
 from .conversation_scope import ConversationKind, ConversationScope, _decode_key, _encode_key
 from .message_ir import MessageBody

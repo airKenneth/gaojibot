@@ -1,7 +1,7 @@
 """Local PG + real ingress/outbox; no QQ transport, model, tool or public request."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -92,7 +92,7 @@ class SharingTests(unittest.TestCase):
         return p
 
     def message(self, text='今天聊聊火星探测任务', **kwargs):
-        return self.accept(content=text, timestamp=datetime.fromtimestamp(self.now, timezone.utc).isoformat(), **kwargs)
+        return self.accept(content=text, timestamp=datetime.fromtimestamp(self.now, UTC).isoformat(), **kwargs)
 
     def cold(self):
         self.now += 601

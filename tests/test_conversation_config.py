@@ -1,6 +1,6 @@
 """Fixed settings, physical scope, atomic audit and independent proactive fencing."""
 import unittest
-from datetime import datetime,timezone
+from datetime import datetime,UTC
 
 from src.plugins.ai_chat import conversation_config as config
 from src.plugins.ai_chat.platform_types import EndpointKey
@@ -37,7 +37,7 @@ class ConfigParsingTests(unittest.TestCase):
             with self.subTest(value=value),self.assertRaises(ValueError):
                 config.SETTINGS['proactive_hourly_limit'].validate(value)
         def at(hour,minute):
-            return int(datetime(2026,1,1,hour,minute,tzinfo=timezone.utc).timestamp())
+            return int(datetime(2026,1,1,hour,minute,tzinfo=UTC).timestamp())
         for hour,minute,quiet in ((23,29,False),(23,30,True),(0,0,True),(1,14,True),(1,15,False)):
             self.assertEqual(config.in_quiet_utc('23:30-01:15',at(hour,minute)),quiet)
         self.assertFalse(config.in_quiet_utc(None,at(23,30)))

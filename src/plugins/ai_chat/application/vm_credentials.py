@@ -29,7 +29,7 @@ class VMCredentials:
             value = json.loads(out)
             if (type(value) is not dict or set(value)!={'boot_id','token_hash','base_url'}
                     or str(UUID(value['boot_id']))!=value['boot_id']
-                    or value['token_hash'] is not None and re.fullmatch('[0-9a-f]{64}',value['token_hash']) is None):
+                    or (value['token_hash'] is not None and re.fullmatch('[0-9a-f]{64}',value['token_hash']) is None)):
                 raise ValueError()
             if value['base_url'] is not None:
                 sandbox_identity._url(value['base_url'])

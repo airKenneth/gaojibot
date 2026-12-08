@@ -2,7 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from dataclasses import replace
 import hashlib
 import json
@@ -131,7 +131,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
 
     async def emit(self,fake,native,**extra):
         await fake.emit('C2C_MESSAGE_CREATE',{'id':native,'content':'TEST media request',
-            'timestamp':datetime.now(timezone.utc).isoformat(),'author':{'user_openid':'TEST_RUNTIME_OWNER'},
+            'timestamp':datetime.now(UTC).isoformat(),'author':{'user_openid':'TEST_RUNTIME_OWNER'},
             'message_scene':{'ext':{'msg_idx':'TEST_INDEX_'+native}},**extra})
 
     def completion(self,steps):
@@ -331,7 +331,7 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                 self.addAsyncCleanup(runtime.stop)
                 async def emit(native, text):
                     await fake.emit('GROUP_MESSAGE_CREATE', {'id': native, 'content': text,
-                        'timestamp': datetime.now(timezone.utc).isoformat(), 'group_openid': 'TEST_GROUP',
+                        'timestamp': datetime.now(UTC).isoformat(), 'group_openid': 'TEST_GROUP',
                         'author': {'member_openid': 'TEST_MEMBER'}})
                 await emit('TEST_INIT', 'hi')
                 endpoint = EndpointKey(runtime.loaded.account, 'group', 'TEST_GROUP')

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 
@@ -21,7 +20,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
 
     @router.get("/api/sandboxes")
     async def sandboxes(
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.sandbox_manager is None:
@@ -72,7 +71,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         sandbox_id: str,
         body: SandboxActionRequest,
         mutation_info: AdminMutationContext = Depends(mutation_context),
-        authorization: Optional[str] = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
         if services.sandbox_manager is None:

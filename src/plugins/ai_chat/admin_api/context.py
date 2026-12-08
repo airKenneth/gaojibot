@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.routing import APIRoute
@@ -20,17 +20,17 @@ from .contracts import AdminMutationContext, AdminServices
 from .realtime import AdminEventBroker, AdminRealtimeMonitor
 
 
-def authorize(authorization: Optional[str] = Header(default=None)) -> None:
+def authorize(authorization: str | None = Header(default=None)) -> None:
     require_admin()
 
 
-def authorize_management(authorization: Optional[str] = None) -> None:
+def authorize_management(authorization: str | None = None) -> None:
     authorize(authorization)
 
 
 def mutation_context(
-    if_match: Optional[str] = Header(default=None, alias="If-Match"),
-    admin_actor: Optional[str] = Header(default=None, alias="X-Admin-Actor"),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
 ) -> AdminMutationContext:
     try:
         expected_version = parse_expected_version(if_match)

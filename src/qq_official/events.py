@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import math
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 MESSAGE_EVENTS = frozenset({"GROUP_AT_MESSAGE_CREATE", "GROUP_MESSAGE_CREATE", "C2C_MESSAGE_CREATE"})

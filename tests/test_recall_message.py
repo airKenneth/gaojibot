@@ -1,7 +1,7 @@
 """Acceptance tests for §8A recall_message tool: own outbound message within 120s only."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from types import SimpleNamespace
 import unittest
@@ -89,7 +89,7 @@ class RecallMessageTests(unittest.IsolatedAsyncioTestCase):
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                     "id": "TEST_R_TURN1",
                     "content": "<@!TEST_BOT_MENTION> 随便说一句",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "group_openid": "TEST_GROUP",
                     "author": {"member_openid": "TEST_USER_A", "username": "UserA"},
                     "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],
@@ -102,7 +102,7 @@ class RecallMessageTests(unittest.IsolatedAsyncioTestCase):
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                     "id": "TEST_R_TURN2",
                     "content": "<@!TEST_BOT_MENTION> 把刚才那条撤了",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "group_openid": "TEST_GROUP",
                     "author": {"member_openid": "TEST_USER_A", "username": "UserA"},
                     "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],
@@ -118,7 +118,7 @@ class RecallMessageTests(unittest.IsolatedAsyncioTestCase):
                 await fake.emit("GROUP_AT_MESSAGE_CREATE", {
                     "id": "TEST_R_TURN3",
                     "content": "<@!TEST_BOT_MENTION> 把上一条也撤了",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "group_openid": "TEST_GROUP",
                     "author": {"member_openid": "TEST_USER_A", "username": "UserA"},
                     "mentions": [{"id": "TEST_BOT_MENTION", "member_openid": "TEST_BOT_MENTION", "is_you": True, "bot": True}],
