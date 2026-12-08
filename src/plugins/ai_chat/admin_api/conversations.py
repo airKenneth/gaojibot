@@ -68,7 +68,7 @@ def create_router(context):
         except ValueError:
             connection.rollback()
             raise HTTPException(404,'找不到该 QQ 会话') from None
-        except Exception:
+        except Exception:  # noqa: BLE001  # roll back and report a safe control-transaction failure
             connection.rollback()
             raise HTTPException(503,'会话控制未能提交，请刷新后重试') from None
         finally:
@@ -106,7 +106,7 @@ def create_router(context):
         except ValueError:
             connection.rollback()
             raise HTTPException(404,'找不到该 QQ 会话') from None
-        except Exception:
+        except Exception:  # noqa: BLE001  # roll back and report a safe settings-transaction failure
             connection.rollback()
             raise HTTPException(503,'会话配置未能提交，请刷新后重试') from None
         finally:
