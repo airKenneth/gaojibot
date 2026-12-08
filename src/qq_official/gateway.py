@@ -10,7 +10,7 @@ Contract: QQ docs and tencent-connect/qqbot-nodejs 429a0f1. For 4009 and
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 import inspect
@@ -189,7 +189,7 @@ class _AiohttpSocket:
 class GatewayConnection:
     def __init__(
         self, rest_client, *, clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        sleep: Callable[[float], Coroutine[Any, Any, None]] = asyncio.sleep,
         random: Callable[[], float] = random_module.random,
         checkpoint: GatewayCheckpoint | None = None,
         on_checkpoint: Callable[[GatewayCheckpoint | None], Awaitable[None]] | None = None,

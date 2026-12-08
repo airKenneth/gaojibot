@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 
 class LifecycleLogger(Protocol):
@@ -10,6 +10,8 @@ class LifecycleLogger(Protocol):
 
 
 TaskFactory = Callable[[], Awaitable[None]]
+_TaskResult = TypeVar("_TaskResult")
+
 # Restart a failed worker after a short delay.
 _BACKGROUND_RESTART_DELAY_SECONDS = 1.0
 # Cap exponential worker restart backoff at one minute.
@@ -45,7 +47,7 @@ class BackgroundTaskSupervisor:
             return False
 
         self._failures.pop(name, None)
-        task = asyncio.get_running_loop().create_task(self._run(name, factory), name=f"ai-chat:{name}")
+        task = self._create_task(self._run(name, factory), name=f"ai-chat:{name}")
         self._tasks[name] = task
         task.add_done_callback(
             lambda completed, task_name=name: self._on_done(
@@ -62,10 +64,14 @@ class BackgroundTaskSupervisor:
         if self._stopping:
             awaitable.close()
             raise RuntimeError("Background task supervisor is stopped")
-        task = asyncio.get_running_loop().create_task(awaitable, name=f"ai-chat:{name}")
+        task = self._create_task(awaitable, name=f"ai-chat:{name}")
         self._spawned.add(task)
         task.add_done_callback(lambda completed: self._on_spawn_done(name, completed))
         return task
+
+    @staticmethod
+    def _create_task(coro: Coroutine[Any, Any, _TaskResult], *, name: str) -> asyncio.Task[_TaskResult]:
+        return asyncio.create_task(coro, name=name)  # noqa: TID251  # sole approved asyncio task-creation entry: the lifecycle supervisor
 
     def running(self) -> tuple[str, ...]:
         return tuple(
