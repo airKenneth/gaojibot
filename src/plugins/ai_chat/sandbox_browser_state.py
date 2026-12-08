@@ -146,7 +146,7 @@ def main(argv=None):
     except ParentDomainRequired as error:
         print(json.dumps({'error':'browser_logout_parent_domain_required','domains':error.domains}))
         return 1
-    except Exception:
+    except Exception:  # noqa: BLE001  # report a fixed safe failure from the standalone guest command
         print(json.dumps({'error':'browser_state_unavailable'}))
         return 1
 
