@@ -82,8 +82,10 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.sender = Mock(spec=ProgressEmitter, say=AsyncMock(return_value={'ok': True}))
 
     def tool_context(self, source):
-        platform = SimpleNamespace(account=ACCOUNT, features=PlatformFeatures(), progress=self.sender,
-                                   progress_enabled=True, files=None)
+        platform = SimpleNamespace(account=ACCOUNT, endpoint=source.endpoint, features=PlatformFeatures(),
+                                   progress=self.sender, progress_enabled=True, execution=None,
+                                   media_session=None, application_services=None, pending_media=[],
+                                   recall_own_message=None)
         return ToolContext(SimpleNamespace(context=self.app), inbound=source, platform=platform)
 
     async def test_only_current_private_owner_with_credentials_and_https(self):
