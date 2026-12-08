@@ -7,8 +7,14 @@ import time
 from collections.abc import Iterator
 
 
+# Bound how long a process waits to acquire an instance file lock.
+FILE_LOCK_TIMEOUT_SECONDS = 10.0
+# Avoid busy-spinning while another process owns the file lock.
+FILE_LOCK_RETRY_INTERVAL_SECONDS = 0.05
+
+
 @contextmanager
-def file_lock(path: Path, timeout: float = 10.0) -> Iterator[None]:
+def file_lock(path: Path, timeout: float = FILE_LOCK_TIMEOUT_SECONDS) -> Iterator[None]:
     if path.is_symlink():
         raise ValueError("Refusing a symlinked instance lock")
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -29,7 +35,7 @@ def file_lock(path: Path, timeout: float = 10.0) -> Iterator[None]:
             except (BlockingIOError, OSError):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Another process is changing this instance") from None
-                time.sleep(0.05)
+                time.sleep(FILE_LOCK_RETRY_INTERVAL_SECONDS)
         try:
             yield
         finally:

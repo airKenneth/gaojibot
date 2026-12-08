@@ -13,6 +13,26 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 
+# Bound how long pooled connections wait for PostgreSQL to accept a connection.
+POSTGRES_CONNECT_TIMEOUT_SECONDS = "3"
+# Bound TCP failure detection after a connection has been established.
+POSTGRES_TCP_USER_TIMEOUT_MILLISECONDS = "15000"
+# Keep idle TCP connections alive while PostgreSQL is temporarily quiet.
+POSTGRES_TCP_KEEPALIVES_IDLE_SECONDS = "10"
+# Detect a failed peer promptly after an idle TCP keepalive probe.
+POSTGRES_TCP_KEEPALIVES_INTERVAL_SECONDS = "5"
+# Bound connection establishment for each administrative node probe.
+POSTGRES_NODE_PROBE_CONNECT_TIMEOUT_SECONDS = "2"
+# Bound the default wait for an available pooled connection.
+POSTGRES_POOL_ACQUIRE_TIMEOUT_SECONDS = 10.0
+# Recheck pooled connections at the existing five-second health cadence.
+_DEFAULT_POSTGRES_HEALTH_CHECK_INTERVAL_SECONDS = 5.0
+# Avoid excessively frequent health checks for a busy connection pool.
+_MIN_POSTGRES_HEALTH_CHECK_INTERVAL_SECONDS = 0.5
+# Keep pool acquisition and startup waits positive even for immediate callers.
+_MIN_POSTGRES_POOL_WAIT_TIMEOUT_SECONDS = 1.0
+
+
 class DatabaseError(RuntimeError):
     """A storage operation failed without exposing credentials in its message."""
 
@@ -116,8 +136,8 @@ class PostgresDatabase:
         schema: str = "qq_bot",
         min_size: int = 1,
         max_size: int = 10,
-        timeout_seconds: float = 10.0,
-        health_check_interval_seconds: float = 5.0,
+        timeout_seconds: float = POSTGRES_POOL_ACQUIRE_TIMEOUT_SECONDS,
+        health_check_interval_seconds: float = _DEFAULT_POSTGRES_HEALTH_CHECK_INTERVAL_SECONDS,
         application_name: str = "gaoji",
         node_names: Sequence[str] = (),
         topology_cache_seconds: float = 10.0,
@@ -129,12 +149,12 @@ class PostgresDatabase:
             raise DatabaseError("AI_POSTGRES_SCHEMA is not a valid identifier")
         # Pool acquisition timeouts do not bound I/O on an established connection.
         connection_defaults = {
-            "connect_timeout": "3",
+            "connect_timeout": POSTGRES_CONNECT_TIMEOUT_SECONDS,
             "keepalives": "1",
-            "keepalives_idle": "10",
-            "keepalives_interval": "5",
+            "keepalives_idle": POSTGRES_TCP_KEEPALIVES_IDLE_SECONDS,
+            "keepalives_interval": POSTGRES_TCP_KEEPALIVES_INTERVAL_SECONDS,
             "keepalives_count": "3",
-            "tcp_user_timeout": "15000",
+            "tcp_user_timeout": POSTGRES_TCP_USER_TIMEOUT_MILLISECONDS,
         }
         # Probe from the server too, so a dead client does not retain session locks.
         connection_defaults["options"] = (
@@ -161,7 +181,7 @@ class PostgresDatabase:
         self._topology_cache: dict[str, object] | None = None
         self._health_check_interval_seconds = max(
             float(health_check_interval_seconds),
-            0.5,
+            _MIN_POSTGRES_HEALTH_CHECK_INTERVAL_SECONDS,
         )
         self._health_check_lock = threading.Lock()
         self._health_checked_at: dict[int, float] = {}
@@ -169,14 +189,14 @@ class PostgresDatabase:
             conninfo=self.dsn,
             min_size=self._pool_min_size,
             max_size=self._pool_max_size,
-            timeout=max(float(timeout_seconds), 1.0),
+            timeout=max(float(timeout_seconds), _MIN_POSTGRES_POOL_WAIT_TIMEOUT_SECONDS),
             kwargs={"application_name": application_name},
             configure=self._configure_connection,
             check=self._check_read_write_connection,
             open=True,
         )
         try:
-            self._pool.wait(timeout=max(float(timeout_seconds), 1.0))
+            self._pool.wait(timeout=max(float(timeout_seconds), _MIN_POSTGRES_POOL_WAIT_TIMEOUT_SECONDS))
         except (psycopg.Error, PoolTimeout, TimeoutError) as exc:
             self._pool.close()
             raise DatabaseError("PostgreSQL is unavailable") from exc
@@ -339,7 +359,7 @@ class PostgresDatabase:
                 host=node["host"],
                 port=node["port"],
                 target_session_attrs="any",
-                connect_timeout="2",
+                connect_timeout=POSTGRES_NODE_PROBE_CONNECT_TIMEOUT_SECONDS,
             )
             with psycopg.connect(
                 node_dsn,

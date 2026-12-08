@@ -27,7 +27,24 @@ STATE = Path("/var/lib/gaoji-ct")
 MAX_HEADER = 64 * 1024
 MAX_STDIN = 300 * 1024 * 1024
 MAX_OUTPUT = 300 * 1024 * 1024
-MAX_TIMEOUT = 1800
+# Cap the timeout accepted from a sandbox guest for one execution request.
+MAX_EXEC_REQUEST_TIMEOUT_SECONDS = 1800
+# Allow a child process a short TERM-to-KILL grace period after its deadline.
+COMMAND_TERMINATION_GRACE_SECONDS = 30
+# Give exec requests a default bound when callers omit their own deadline.
+DEFAULT_EXEC_REQUEST_TIMEOUT_SECONDS = 60
+# Bound broker subprocess calls that do not specify an operation timeout.
+DEFAULT_SUBPROCESS_TIMEOUT_SECONDS = 60
+# Bound checks for whether a systemd unit is active.
+SYSTEMD_ACTIVE_CHECK_TIMEOUT_SECONDS = 15
+# Bound systemd stop operations so broker requests cannot hang indefinitely.
+SYSTEMD_STOP_TIMEOUT_SECONDS = 120
+# Bound systemd start operations while the container initializes.
+SYSTEMD_START_TIMEOUT_SECONDS = 300
+# Bound time spent receiving a broker request header and optional stdin.
+BROKER_REQUEST_READ_TIMEOUT_SECONDS = 60
+# Bound time spent draining a broker response to its client.
+BROKER_RESPONSE_DRAIN_TIMEOUT_SECONDS = 60
 
 
 def machine(sandbox_id: str) -> str:
@@ -60,9 +77,9 @@ def parse(header: dict) -> dict:
                 or any(type(item) is not str or "\0" in item for item in argv)
                 or not argv[0].startswith("/")):
             raise BrokerError("invalid_argv")
-        timeout = header.get("timeout", 60)
+        timeout = header.get("timeout", DEFAULT_EXEC_REQUEST_TIMEOUT_SECONDS)
         stdin = header.get("stdin", 0)
-        if type(timeout) is not int or not 1 <= timeout <= MAX_TIMEOUT:
+        if type(timeout) is not int or not 1 <= timeout <= MAX_EXEC_REQUEST_TIMEOUT_SECONDS:
             raise BrokerError("invalid_timeout")
         if type(stdin) is not int or not 0 <= stdin <= MAX_STDIN:
             raise BrokerError("invalid_stdin")
@@ -74,7 +91,9 @@ class Broker:
     def __init__(self, *, systemctl="systemctl", systemd_run="systemd-run", state=STATE):
         self.systemctl, self.systemd_run, self.state = systemctl, systemd_run, Path(state)
 
-    async def _run(self, *argv, stdin=b"", timeout=60, limit=MAX_OUTPUT):
+    async def _run(
+        self, *argv, stdin=b"", timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS, limit=MAX_OUTPUT
+    ):
         process = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE)
@@ -110,7 +129,9 @@ class Broker:
         return code, out, err
 
     async def _active(self, unit):
-        code, out, _ = await self._run(self.systemctl, "is-active", unit, timeout=15)
+        code, out, _ = await self._run(
+            self.systemctl, "is-active", unit, timeout=SYSTEMD_ACTIVE_CHECK_TIMEOUT_SECONDS
+        )
         return out.strip() == b"active"
 
     async def handle(self, request, stdin=b""):
@@ -123,11 +144,15 @@ class Broker:
         if op == "start":
             want, other = (ops, plain) if request["ops"] else (plain, ops)
             if await self._active(other):
-                await self._run(self.systemctl, "stop", other, timeout=120)
-            code, out, err = await self._run(self.systemctl, "start", want, timeout=300)
+                await self._run(self.systemctl, "stop", other, timeout=SYSTEMD_STOP_TIMEOUT_SECONDS)
+            code, out, err = await self._run(
+                self.systemctl, "start", want, timeout=SYSTEMD_START_TIMEOUT_SECONDS
+            )
             return {"code": code}, out, err
         if op == "stop":
-            code, out, err = await self._run(self.systemctl, "stop", plain, ops, timeout=120)
+            code, out, err = await self._run(
+                self.systemctl, "stop", plain, ops, timeout=SYSTEMD_STOP_TIMEOUT_SECONDS
+            )
             return {"code": code}, out, err
         if op == "remove":
             if await self._active(plain) or await self._active(ops):
@@ -142,13 +167,13 @@ class Broker:
             "--collect", "--service-type=exec", f"--property=RuntimeMaxSec={request['timeout']}",
             # Transient units start with an empty PATH; give root's commands NixOS's.
             "--setenv=PATH=/run/wrappers/bin:/run/current-system/sw/bin",
-            "--", *request["argv"], stdin=stdin, timeout=request["timeout"] + 30)
+            "--", *request["argv"], stdin=stdin, timeout=request["timeout"] + COMMAND_TERMINATION_GRACE_SECONDS)
         return {"code": code}, out, err
 
     async def serve_connection(self, reader, writer):
         try:
             try:
-                async with asyncio.timeout(60):
+                async with asyncio.timeout(BROKER_REQUEST_READ_TIMEOUT_SECONDS):
                     line = await reader.readuntil(b"\n")
                     if len(line) > MAX_HEADER:
                         raise BrokerError("header_too_large")
@@ -163,7 +188,7 @@ class Broker:
             header.update(stdout=len(out), stderr=len(err))
             writer.write(json.dumps(header).encode() + b"\n" + out + err)
             try:
-                async with asyncio.timeout(60):
+                async with asyncio.timeout(BROKER_RESPONSE_DRAIN_TIMEOUT_SECONDS):
                     await writer.drain()
             except TimeoutError:
                 writer.transport.abort()

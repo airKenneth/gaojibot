@@ -17,6 +17,15 @@ from .official_metrics import SAFE_STATES, finite, official_metrics
 
 RUNTIME_STATES=frozenset(('disabled','starting','waiting','active','paused','failed','stopped'))
 GATEWAY_STATES=frozenset(('closed','connecting','identifying','resuming','ready'))
+# Keep each aggregate diagnostic query bounded and non-blocking for runtime work.
+HEALTH_QUERY_TIMEOUT_MILLISECONDS = 1000
+# Sample account health every three seconds by default.
+_DEFAULT_OFFICIAL_HEALTH_INTERVAL_SECONDS = 3
+# Keep health polling frequent enough to update observability responsively.
+_MIN_OFFICIAL_HEALTH_INTERVAL_SECONDS = 0.1
+# Cap health polling to avoid excessive database work from configuration.
+_MAX_OFFICIAL_HEALTH_INTERVAL_SECONDS = 60
+
 
 
 def _count(value):
@@ -33,8 +42,8 @@ def _disabled(now,enabled=False,reason='disabled'):
 
 
 class OfficialObservability:
-    def __init__(self,account,*,registry=None,clock=time.time,interval=3):
-        if type(interval) not in (int,float) or not 0.1 <= interval <= 60:
+    def __init__(self,account,*,registry=None,clock=time.time,interval=_DEFAULT_OFFICIAL_HEALTH_INTERVAL_SECONDS):
+        if type(interval) not in (int,float) or not _MIN_OFFICIAL_HEALTH_INTERVAL_SECONDS <= interval <= _MAX_OFFICIAL_HEALTH_INTERVAL_SECONDS:
             raise ValueError('invalid_health_interval')
         self.account,self.clock,self.interval=account,clock,interval
         self.metrics=official_metrics(registry or telemetry.registry)
@@ -123,7 +132,7 @@ class OfficialObservability:
         value=_disabled(now,True,'lease_unavailable');value['state']='degraded'
         high,low=_lock_parts(token.advisory_key)
         with runtime.store.transaction() as c:
-            c.execute("SET LOCAL statement_timeout = '1000ms'")
+            c.execute(f"SET LOCAL statement_timeout = '{HEALTH_QUERY_TIMEOUT_MILLISECONDS}ms'")
             # No FOR UPDATE: diagnostics do not acquire an account authority lock.
             lease=c.execute('''SELECT a.enabled,a.gateway_state,a.bot_identity_verified_at,
                 (a.fencing_epoch=%s AND a.holder_id=%s AND a.lock_backend_pid=%s AND EXISTS (

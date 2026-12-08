@@ -20,6 +20,24 @@ from .errors import GatewayClosed, GatewayError
 from .events import Dispatch, parse_dispatch
 
 INTENTS = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15)
+# Bound waiting for Discord's initial Hello frame after opening the gateway.
+DISCORD_GATEWAY_HELLO_TIMEOUT_SECONDS = 30
+# Space fresh Identify requests by Discord's existing five-second minimum.
+DISCORD_GATEWAY_IDENTIFY_MIN_INTERVAL_SECONDS = 5
+# Clamp jittered reconnect delays to a nonnegative wait before stop-event racing.
+_MIN_DISCORD_RECONNECT_WAIT_SECONDS = 0
+# A successful gateway session should reconnect immediately if it closes.
+_DEFAULT_DISCORD_RECONNECT_DELAY_SECONDS = 0
+# Reset reconnect backoff after a session remains ready for one minute.
+_DISCORD_GATEWAY_STABLE_SESSION_RESET_SECONDS = 60
+# Cap exponential reconnect backoff at one minute.
+_DISCORD_GATEWAY_MAX_RECONNECT_DELAY_SECONDS = 60
+# Bound the exponential backoff exponent to avoid unbounded integer growth.
+_DISCORD_GATEWAY_RECONNECT_MAX_BACKOFF_EXPONENT = 6
+# Keep reconnect jitter no lower than half of the capped backoff.
+_DISCORD_GATEWAY_RECONNECT_MIN_JITTER_RATIO = 0.5
+# Keep reconnect jitter no higher than the uncapped backoff.
+_DISCORD_GATEWAY_RECONNECT_MAX_JITTER_RATIO = 1
 logger = logging.getLogger(__name__)
 
 
@@ -31,7 +49,9 @@ class GatewaySession:
 
 
 class _Reconnect(Exception):
-    def __init__(self, *, clear: bool = False, delay: float = 0):
+    def __init__(
+        self, *, clear: bool = False, delay: float = _DEFAULT_DISCORD_RECONNECT_DELAY_SECONDS
+    ):
         self.clear, self.delay = clear, delay
 
 
@@ -60,7 +80,7 @@ class GatewayConnection:
 
     async def _pause(self, delay: float) -> None:
         try:
-            await asyncio.wait_for(self._stop.wait(), timeout=max(0, delay))
+            await asyncio.wait_for(self._stop.wait(), timeout=max(_MIN_DISCORD_RECONNECT_WAIT_SECONDS, delay))
         except TimeoutError:
             pass
 
@@ -137,7 +157,7 @@ class GatewayConnection:
         async with client.ws_connect(url, params={"v": "10", "encoding": "json"}, compress=0) as ws:
             self._socket = ws
             try:
-                async with asyncio.timeout(30):
+                async with asyncio.timeout(DISCORD_GATEWAY_HELLO_TIMEOUT_SECONDS):
                     hello = await self._read(ws)
                 if hello["op"] != 10:
                     raise GatewayError("Discord gateway expected Hello")
@@ -149,7 +169,7 @@ class GatewayConnection:
                         "token": self._token, "session_id": self.session.session_id, "seq": self.session.seq,
                     }})
                 else:
-                    self._next_identify = time.monotonic() + 5
+                    self._next_identify = time.monotonic() + DISCORD_GATEWAY_IDENTIFY_MIN_INTERVAL_SECONDS
                     await ws.send_json({"op": 2, "d": {
                         "token": self._token, "intents": INTENTS,
                         "properties": {"os": sys.platform, "browser": "gaoji", "device": "gaoji"},
@@ -202,7 +222,7 @@ class GatewayConnection:
                     await self._connect(client, on_dispatch)
                     if self._stop.is_set():
                         break
-                    delay = 0.0
+                    delay = _DEFAULT_DISCORD_RECONNECT_DELAY_SECONDS
                 except _Reconnect as signal:
                     if signal.clear:
                         await self._save_session(None)
@@ -219,10 +239,19 @@ class GatewayConnection:
                     delay = -1
                 if self._stop.is_set():
                     break
-                if self._ready_at and time.monotonic() - self._ready_at >= 60:
+                if (
+                    self._ready_at
+                    and time.monotonic() - self._ready_at >= _DISCORD_GATEWAY_STABLE_SESSION_RESET_SECONDS
+                ):
                     attempt = 0
                 if delay < 0:
-                    delay = min(60, 2 ** min(attempt, 6)) * random.uniform(0.5, 1)
+                    delay = min(
+                        _DISCORD_GATEWAY_MAX_RECONNECT_DELAY_SECONDS,
+                        2 ** min(attempt, _DISCORD_GATEWAY_RECONNECT_MAX_BACKOFF_EXPONENT),
+                    ) * random.uniform(
+                        _DISCORD_GATEWAY_RECONNECT_MIN_JITTER_RATIO,
+                        _DISCORD_GATEWAY_RECONNECT_MAX_JITTER_RATIO,
+                    )
                     attempt += 1
                 logger.warning("Discord gateway reconnecting: delay=%.2f", delay)
                 await self._pause(delay)

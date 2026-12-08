@@ -2,6 +2,10 @@
 from dataclasses import dataclass
 
 
+# Keep one proactive source lifetime short enough to revalidate before delivery.
+MAX_PROACTIVE_LIFETIME_SECONDS = 30
+
+
 @dataclass(frozen=True)
 class ProactiveLifetime:
     received_at: int
@@ -11,7 +15,7 @@ class ProactiveLifetime:
         if (
             type(self.received_at) is not int
             or type(self.deadline_at) is not int
-            or not 0 <= self.received_at < self.deadline_at <= self.received_at + 30
+            or not 0 <= self.received_at < self.deadline_at <= self.received_at + MAX_PROACTIVE_LIFETIME_SECONDS
         ):
             raise ValueError("invalid_proactive_lifetime")
 

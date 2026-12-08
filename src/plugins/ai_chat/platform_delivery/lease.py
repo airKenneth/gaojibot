@@ -18,6 +18,20 @@ from src.bot_storage.database import DatabaseError, StoreCursor
 from src.plugins.ai_chat.platform_types import AccountKey
 
 
+# Bound the dedicated lease connection's initial TCP establishment.
+LEASE_CONNECT_TIMEOUT_SECONDS = 3
+# Bound TCP failure detection for an established dedicated lease connection.
+LEASE_TCP_USER_TIMEOUT_MILLISECONDS = 15000
+# Prevent lease-acquisition queries from holding the dedicated connection too long.
+LEASE_STATEMENT_TIMEOUT_SECONDS = 3
+# Prevent waiting too long for the account row lock during lease acquisition.
+LEASE_ROW_LOCK_TIMEOUT_SECONDS = 1
+# Keep the lease TCP connection alive during otherwise idle account ownership.
+LEASE_TCP_KEEPALIVES_IDLE_SECONDS = 10
+# Retry TCP keepalive probes at the existing five-second cadence.
+LEASE_TCP_KEEPALIVES_INTERVAL_SECONDS = 5
+
+
 class LeaseUnavailable(RuntimeError):
     """Fixed diagnostic; never includes DSN, account, session, or DB exception."""
 
@@ -139,13 +153,19 @@ class DedicatedAccountLease:
             try:
                 connection = self._connect(
                     self._dsn, autocommit=True, application_name="gaoji-qq-official-lease",
-                    connect_timeout=3, keepalives=1, keepalives_idle=10,
-                    keepalives_interval=5, keepalives_count=3, tcp_user_timeout=15000,
+                    connect_timeout=LEASE_CONNECT_TIMEOUT_SECONDS, keepalives=1,
+                    keepalives_idle=LEASE_TCP_KEEPALIVES_IDLE_SECONDS,
+                    keepalives_interval=LEASE_TCP_KEEPALIVES_INTERVAL_SECONDS, keepalives_count=3,
+                    tcp_user_timeout=LEASE_TCP_USER_TIMEOUT_MILLISECONDS,
                 )
                 if not isinstance(connection, psycopg.Connection) or not connection.autocommit:
                     raise LeaseUnavailable("Official lease requires a dedicated PostgreSQL connection")
-                connection.execute("SET statement_timeout TO '3s'")
-                connection.execute("SET lock_timeout TO '1s'")
+                connection.execute(
+                    sql.SQL("SET statement_timeout TO '{}s'").format(sql.Literal(LEASE_STATEMENT_TIMEOUT_SECONDS))
+                )
+                connection.execute(
+                    sql.SQL("SET lock_timeout TO '{}s'").format(sql.Literal(LEASE_ROW_LOCK_TIMEOUT_SECONDS))
+                )
                 locked = connection.execute("SELECT pg_catalog.pg_try_advisory_lock(%s)", (self._key,)).fetchone()
                 if locked is None or not locked[0]:
                     connection.close()

@@ -30,6 +30,8 @@ from ...platform_delivery.turn_platform import TransportState
 
 _turn_observation = ContextVar("qq_turn_observation", default=None)
 logger = logging.getLogger(__name__)
+# Foreground model turns keep their existing ten-minute upper bound.
+_DEFAULT_OFFICIAL_MODEL_TIMEOUT_SECONDS = 600
 
 
 def _current_reply(cursor, handle: ExecutionHandle, message):
@@ -99,7 +101,7 @@ class OfficialTurnConsumer(TurnConsumer):
     def __init__(self, *, token, store, outbox, journal, database_calls, lease_calls,
                  orchestrator, command_services, transport_state, usage=None,
                  sender_wake=None, policy=None, clock=time.time,
-                 model_timeout_seconds=600, business_services=None, rest_provider=None, file_provider=None,
+                 model_timeout_seconds=_DEFAULT_OFFICIAL_MODEL_TIMEOUT_SECONDS, business_services=None, rest_provider=None, file_provider=None,
                  operations_owners=frozenset(), shutting_down=lambda: False, observer=None, application_services=None):
         super().__init__(token=token, store=store, outbox=outbox, journal=journal,
             database_calls=database_calls, lease_calls=lease_calls, orchestrator=orchestrator,

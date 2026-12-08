@@ -8,6 +8,10 @@ import stat
 from src.local_runtime.files import file_lock
 
 
+# Bound acquisition while a host VM operation owns its coordination lock.
+HOST_VM_LOCK_TIMEOUT_SECONDS = 10
+
+
 async def _journal(method, *args, **kwargs):
     worker = asyncio.create_task(asyncio.to_thread(method, *args, **kwargs))  # noqa: TID251  # _journal shields and drains the thread work on cancellation
     try:
@@ -23,7 +27,7 @@ async def _journal(method, *args, **kwargs):
 
 
 @asynccontextmanager
-async def host_lock(path, *, timeout=10):
+async def host_lock(path, *, timeout=HOST_VM_LOCK_TIMEOUT_SECONDS):
     # The parent is private to the runtime. Reject special files before opening.
     try:
         info = path.lstat()

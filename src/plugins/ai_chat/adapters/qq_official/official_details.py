@@ -19,6 +19,8 @@ REASONS=frozenset(('waiting_reply_window','recipient_evidence_unavailable','rece
     'session_lost','sequence_gap','invalid_session','gateway_gap','auth_failed','rate_limited'))
 ATTEMPT_STATES=frozenset(('reserved','dispatched','accepted','committed','confirmed_unaccepted','cancelled_unsent','ambiguous'))
 MAX_ROWS=1000
+# Limit each read-only diagnostics query to one second on the dedicated connection.
+_OFFICIAL_DETAILS_QUERY_TIMEOUT_SQL = "1000ms"
 
 
 class DetailsUnavailable(ValueError):
@@ -71,7 +73,7 @@ class OfficialDetails:
         count=min(limit,MAX_ROWS-offset)
         with self.runtime.store.transaction() as c:
             c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-            c.execute("SET LOCAL statement_timeout = '1000ms'")
+            c.execute(f"SET LOCAL statement_timeout = '{_OFFICIAL_DETAILS_QUERY_TIMEOUT_SQL}'")
             checkpoint=c.execute('''SELECT session_id,durable_seq,fencing_epoch,pause_reason,updated_at
                 FROM platform_accounts WHERE account_key=%s''',(self.account,)).fetchone()
             if checkpoint is None:raise DetailsUnavailable()

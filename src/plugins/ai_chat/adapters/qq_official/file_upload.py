@@ -18,6 +18,10 @@ from ...application.owned_sandbox import GenerationError
 MAX_FILE_BYTES = 200 * 1024 * 1024
 SMALL_FILE_BYTES = 5 * 1024 * 1024
 HASH_PREFIX_BYTES = 10_002_432
+# Bound stalls in each upload HTTP transport operation.
+QQ_UPLOAD_HTTP_TIMEOUT_SECONDS = 240
+# Bound the complete single-shot or multipart upload operation.
+QQ_UPLOAD_TOTAL_DEADLINE_SECONDS = 300
 logger = logging.getLogger(__name__)
 
 _UPLOAD_REASONS = {
@@ -52,7 +56,9 @@ class UploadedFile:
 class FileUploader:
     def __init__(self, rest, *, clock=time.time, client=None):
         self.rest, self.clock = rest, clock
-        self.client = client or httpx.AsyncClient(timeout=240, trust_env=False)
+        self.client = client or httpx.AsyncClient(
+            timeout=QQ_UPLOAD_HTTP_TIMEOUT_SECONDS, trust_env=False
+        )
         self._owns_client = client is None
         self.cache: dict[tuple[str, str, str], UploadedFile] = {}
         self._lock = asyncio.Lock()
@@ -130,7 +136,7 @@ class FileUploader:
             if key in self.cache:
                 return self.cache[key]
             started = time.monotonic()
-            deadline = asyncio.timeout(300)
+            deadline = asyncio.timeout(QQ_UPLOAD_TOTAL_DEADLINE_SECONDS)
             try:
                 async with deadline:
                     try:

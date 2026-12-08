@@ -16,6 +16,18 @@ from .errors import QQAPIError
 from .http import request_json
 
 
+# Bound the token endpoint exchange independently of retry backoff.
+QQ_TOKEN_REQUEST_TIMEOUT_SECONDS = 15.0
+# Cap exponential token-refresh backoff before retrying the authentication service.
+_TOKEN_REFRESH_MAX_RETRY_DELAY_SECONDS = 60.0
+# Add at most one second of jitter to token-refresh retry backoff.
+_TOKEN_REFRESH_RETRY_JITTER_MAX_SECONDS = 1.0
+# Clamp retry jitter at zero so it cannot shorten the exponential backoff.
+_MIN_TOKEN_REFRESH_RETRY_JITTER_SECONDS = 0.0
+# Hold failed token refreshes briefly before making another endpoint request.
+_TOKEN_REFRESH_RETRY_COOLDOWN_SECONDS = 5.0
+
+
 @dataclass(frozen=True)
 class _TokenProof:
     owner: object = field(repr=False)
@@ -118,7 +130,7 @@ class TokenManager:
                     data = await request_json(
                         self._client, "POST", self.base_url + "/app/getAppAccessToken",
                         json={"appId": self.credentials.app_id, "clientSecret": self.credentials.app_secret},
-                        stage="token", timeout=15.0,
+                        stage="token", timeout=QQ_TOKEN_REQUEST_TIMEOUT_SECONDS,
                         secrets=(self.credentials.app_id, self.credentials.app_secret, self._token or ""),
                     )
                     token = data.get("access_token")
@@ -164,8 +176,8 @@ class TokenManager:
                     if error.category in {"authentication", "content_rejected"}:
                         break
                     if attempt + 1 < self._max_attempts:
-                        await self._sleep(min(60.0, 2 ** attempt + max(0.0, min(1.0, self._jitter()))))
-            self._retry_at = max(self._retry_at, self._clock() + 5.0)
+                        await self._sleep(min(_TOKEN_REFRESH_MAX_RETRY_DELAY_SECONDS, 2 ** attempt + max(_MIN_TOKEN_REFRESH_RETRY_JITTER_SECONDS, min(_TOKEN_REFRESH_RETRY_JITTER_MAX_SECONDS, self._jitter()))))
+            self._retry_at = max(self._retry_at, self._clock() + _TOKEN_REFRESH_RETRY_COOLDOWN_SECONDS)
             if self._token and self._token != self._invalidated_token and self._clock() < self._expires_at:
                 return self._token
             raise self._last_error from None

@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from .token import TokenManager
 
 _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+# Bound QQ REST transport stalls and the matching full-request deadline.
+QQ_REST_REQUEST_TIMEOUT_SECONDS = 30.0
 _TARGET = re.compile(r"[A-Za-z0-9_-]{1,256}\Z")
 
 
@@ -97,7 +99,7 @@ def _code(value: object) -> int | None:
 async def request_json_response(
     client: httpx.AsyncClient, method: str, url: str, *,
     headers: dict[str, str] | None = None, json: dict[str, Any] | None = None,
-    stage: str = "request", timeout: float = 30.0,
+    stage: str = "request", timeout: float = QQ_REST_REQUEST_TIMEOUT_SECONDS,
     secrets: tuple[str, ...] = (),
     before_dispatch: Callable[[], None] | None = None,
     empty_moderation_delete: bool = False,
@@ -191,7 +193,7 @@ async def request_json_response(
 async def request_json(
     client: httpx.AsyncClient, method: str, url: str, *,
     headers: dict[str, str] | None = None, json: dict[str, Any] | None = None,
-    stage: str = "request", timeout: float = 30.0,
+    stage: str = "request", timeout: float = QQ_REST_REQUEST_TIMEOUT_SECONDS,
     secrets: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Compatibility wrapper: existing callers still receive the same dict."""
@@ -210,7 +212,7 @@ class RestClient:
     def __init__(
         self, token_manager: TokenManager, base_url: str | None = None, *,
         client: httpx.AsyncClient | None = None, allow_test_server: bool = False,
-        timeout: float = 30.0,
+        timeout: float = QQ_REST_REQUEST_TIMEOUT_SECONDS,
     ) -> None:
         self.token_manager = token_manager
         self.allow_test_server = allow_test_server

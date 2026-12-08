@@ -12,6 +12,12 @@ from .errors import DiscordAPIError
 from .events import Guild, GuildSummary, Message, User, parse_channel, parse_guild, parse_message, parse_user
 
 
+# Bound stalled HTTP transport phases independently of operation deadlines.
+DISCORD_HTTP_TRANSPORT_TIMEOUT_SECONDS = 30
+# Bound complete HTTP exchanges, including response-body transfer.
+DISCORD_HTTP_EXCHANGE_DEADLINE_SECONDS = 30
+
+
 @dataclass(frozen=True)
 class Upload:
     filename: str
@@ -31,7 +37,9 @@ class RestClient:
     def __init__(self, token: str, *, base_url: str = "https://discord.com/api/v10"):
         self._token = token
         self.base_url = base_url.rstrip("/")
-        self._client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=30)
+        self._client = httpx.AsyncClient(
+            trust_env=False, follow_redirects=False, timeout=DISCORD_HTTP_TRANSPORT_TIMEOUT_SECONDS
+        )
         self._routes: dict[tuple[str, str], _Bucket] = {}
         self._buckets: dict[tuple[str, str], _Bucket] = {}
         self._global_until = 0.0
@@ -62,7 +70,7 @@ class RestClient:
                           for i, upload in enumerate(uploads)),
                     ]}
                 # A total deadline, not just httpx's per-read idle timeout.
-                async with asyncio.timeout(30):
+                async with asyncio.timeout(DISCORD_HTTP_EXCHANGE_DEADLINE_SECONDS):
                     response = await self._client.request(
                         method, self.base_url + path, params=params,
                         headers={"Authorization": "Bot " + self._token}, **options,
@@ -157,7 +165,7 @@ class RestClient:
 
     async def download_attachment(self, url: str) -> bytes:
         """Fetch the signed attachment URL; never send the bot token to the CDN."""
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(DISCORD_HTTP_EXCHANGE_DEADLINE_SECONDS):
             response = await self._client.get(url)
         if not 200 <= response.status_code < 300:
             raise DiscordAPIError(response.status_code, None, "attachment")
