@@ -154,7 +154,7 @@ class PiCoreTests(unittest.IsolatedAsyncioTestCase):
             clock=lambda: 10 if guest.launched.is_set() else 9.9,
             wait_slice=0.01,
         )
-        with patch('src.plugins.ai_chat.pi_engine.STOP_TIMEOUT', 0.03):
+        with patch('src.plugins.ai_chat.pi_engine._BACKGROUND_AGENT_STOP_TIMEOUT_SECONDS', 0.03):
             report = await asyncio.wait_for(
                 engine(
                     {'job_id': 2, 'task': 'test', 'deadline_at': 10},

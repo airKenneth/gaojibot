@@ -7,6 +7,36 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 
+# This is the fallback deadline for tools without a specialized policy.
+DEFAULT_TOOL_TIMEOUT_SECONDS = 30.0
+# Read-only tools use a bounded deadline for their upstream work.
+READ_TOOL_TIMEOUT_SECONDS = 45.0
+# Conversation sends share one deadline across equivalent send operations.
+CONVERSATION_SEND_TIMEOUT_SECONDS = 90.0
+# Memory writes have their own shorter persistence deadline.
+MEMORY_WRITE_TIMEOUT_SECONDS = 30.0
+# Recall resends use a separate, bounded conversation delivery deadline.
+RECALL_MESSAGE_TIMEOUT_SECONDS = 30.0
+# Sandbox file writes may need time for larger workspace data.
+SANDBOX_WRITE_TIMEOUT_SECONDS = 180.0
+# Browser mutations are bounded independently from ordinary reads.
+BROWSER_WRITE_TIMEOUT_SECONDS = 45.0
+# Shell and code tools share the deadline for sandbox execution.
+SANDBOX_CODE_EXECUTION_TIMEOUT_SECONDS = 310.0
+# Video retrieval has a longer processing deadline than ordinary reads.
+VIDEO_TOOL_TIMEOUT_SECONDS = 250.0
+# Image generation may take longer than a normal tool request.
+IMAGE_GENERATION_TIMEOUT_SECONDS = 150.0
+# Sandbox provisioning includes allocation and initialization work.
+SANDBOX_CREATE_TIMEOUT_SECONDS = 310.0
+# Sandbox destruction must finish within a bounded lifecycle operation.
+SANDBOX_DESTROY_TIMEOUT_SECONDS = 90.0
+# Cancelling a durable job should return promptly.
+JOB_CANCEL_TIMEOUT_SECONDS = 20.0
+# Schedule updates and cancellations share the same persistence deadline.
+SCHEDULE_MUTATION_TIMEOUT_SECONDS = 30.0
+
+
 ToolRisk = Literal["low", "medium", "high", "critical"]
 ToolIdempotency = Literal["pure", "idempotent", "keyed", "non-idempotent"]
 ToolExecutionMode = Literal["inline", "durable-eligible", "durable-required"]
@@ -24,7 +54,7 @@ class ToolPolicy:
     risk: ToolRisk = "medium"
     idempotency: ToolIdempotency = "non-idempotent"
     side_effects: tuple[str, ...] = ("unspecified",)
-    timeout_seconds: float = 30.0
+    timeout_seconds: float = DEFAULT_TOOL_TIMEOUT_SECONDS
     execution_mode: ToolExecutionMode = "inline"
     compensation: ToolCompensation = "none"
     max_identical_calls: int = 2
@@ -95,7 +125,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
             risk="low",
             idempotency="pure",
             side_effects=("read",),
-            timeout_seconds=45.0,
+            timeout_seconds=READ_TOOL_TIMEOUT_SECONDS,
             max_identical_calls=2,
         )
         for name in _READ_TOOLS
@@ -106,7 +136,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
                 risk="high",
                 idempotency="non-idempotent",
                 side_effects=("send:conversation",),
-                timeout_seconds=90.0,
+                timeout_seconds=CONVERSATION_SEND_TIMEOUT_SECONDS,
                 max_identical_calls=1,
             )
             for name in _SEND_TOOLS
@@ -118,7 +148,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
                 risk="medium",
                 idempotency="non-idempotent",
                 side_effects=("write:memory",),
-                timeout_seconds=30.0,
+                timeout_seconds=MEMORY_WRITE_TIMEOUT_SECONDS,
                 max_identical_calls=1,
             )
             for name in _MEMORY_WRITE_TOOLS
@@ -130,7 +160,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
                 risk="medium",
                 idempotency="non-idempotent",
                 side_effects=("write:sandbox",),
-                timeout_seconds=180.0,
+                timeout_seconds=SANDBOX_WRITE_TIMEOUT_SECONDS,
                 max_identical_calls=1,
             )
             for name in _SANDBOX_WRITE_TOOLS
@@ -142,7 +172,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
                 risk="medium",
                 idempotency="non-idempotent",
                 side_effects=("write:browser",),
-                timeout_seconds=45.0,
+                timeout_seconds=BROWSER_WRITE_TIMEOUT_SECONDS,
                 compensation="close-browser",
                 max_identical_calls=1,
             )
@@ -156,7 +186,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
         risk="high",
         idempotency="idempotent",
         side_effects=("send:conversation",),
-        timeout_seconds=90.0,
+        timeout_seconds=CONVERSATION_SEND_TIMEOUT_SECONDS,
         max_identical_calls=2,
     )
     policies["voice_call"] = policies["browser_takeover"]
@@ -164,7 +194,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
         risk="high",
         idempotency="non-idempotent",
         side_effects=("write:sandbox", "execute:code"),
-        timeout_seconds=310.0,
+        timeout_seconds=SANDBOX_CODE_EXECUTION_TIMEOUT_SECONDS,
         execution_mode="durable-eligible",
         compensation="cancel-process",
         max_identical_calls=1,
@@ -173,7 +203,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
         risk="high",
         idempotency="non-idempotent",
         side_effects=("write:sandbox", "execute:code"),
-        timeout_seconds=310.0,
+        timeout_seconds=SANDBOX_CODE_EXECUTION_TIMEOUT_SECONDS,
         compensation="cancel-process",
         max_identical_calls=2,
     )
@@ -181,7 +211,7 @@ def _policy_registry() -> dict[str, ToolPolicy]:
         risk="high",
         idempotency="non-idempotent",
         side_effects=("write:sandbox", "execute:code"),
-        timeout_seconds=310.0,
+        timeout_seconds=SANDBOX_CODE_EXECUTION_TIMEOUT_SECONDS,
         compensation="cancel-process",
         max_identical_calls=2,
     )
@@ -189,28 +219,28 @@ def _policy_registry() -> dict[str, ToolPolicy]:
         risk="low",
         idempotency="pure",
         side_effects=("read",),
-        timeout_seconds=250.0,
+        timeout_seconds=VIDEO_TOOL_TIMEOUT_SECONDS,
         max_identical_calls=2,
     )
     policies["generate_image"] = ToolPolicy(
         risk="medium",
         idempotency="non-idempotent",
         side_effects=("write:sandbox",),
-        timeout_seconds=150.0,
+        timeout_seconds=IMAGE_GENERATION_TIMEOUT_SECONDS,
         max_identical_calls=2,
     )
     policies["sandbox_create"] = ToolPolicy(
         risk="medium",
         idempotency="non-idempotent",
         side_effects=("write:sandbox", "allocate:resource"),
-        timeout_seconds=310.0,
+        timeout_seconds=SANDBOX_CREATE_TIMEOUT_SECONDS,
         compensation="none",
         max_identical_calls=1,
     )
     policies["sandbox_destroy"] = ToolPolicy(
         risk="high", idempotency="non-idempotent",
         side_effects=("write:sandbox", "destructive"),
-        timeout_seconds=90.0, max_identical_calls=1,
+        timeout_seconds=SANDBOX_DESTROY_TIMEOUT_SECONDS, max_identical_calls=1,
     )
     policies['agent'] = ToolPolicy(idempotency='keyed', side_effects=('spawn:agent',))
     policies['agent_steer'] = ToolPolicy(side_effects=('write:job',))
@@ -220,28 +250,28 @@ def _policy_registry() -> dict[str, ToolPolicy]:
         risk="medium",
         idempotency="idempotent",
         side_effects=("send:conversation",),
-        timeout_seconds=30.0,
+        timeout_seconds=RECALL_MESSAGE_TIMEOUT_SECONDS,
         max_identical_calls=2,
     )
     policies["job_cancel"] = ToolPolicy(
         risk="critical",
         idempotency="idempotent",
         side_effects=("write:job", "destructive"),
-        timeout_seconds=20.0,
+        timeout_seconds=JOB_CANCEL_TIMEOUT_SECONDS,
         max_identical_calls=1,
     )
     policies["schedule_set"] = ToolPolicy(
         risk="medium",
         idempotency="non-idempotent",
         side_effects=("write:schedule",),
-        timeout_seconds=30.0,
+        timeout_seconds=SCHEDULE_MUTATION_TIMEOUT_SECONDS,
         max_identical_calls=1,
     )
     policies["schedule_cancel"] = ToolPolicy(
         risk="medium",
         idempotency="idempotent",
         side_effects=("write:schedule",),
-        timeout_seconds=30.0,
+        timeout_seconds=SCHEDULE_MUTATION_TIMEOUT_SECONDS,
         max_identical_calls=2,
     )
     return policies

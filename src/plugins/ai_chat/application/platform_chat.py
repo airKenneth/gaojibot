@@ -25,7 +25,13 @@ from ..observability import telemetry
 from ..platform_types import InboundMessage, TurnPlatform
 from ..prompt import system_prompt
 from ..prompt_context import quote_evidence
-from ..tool_policy import ToolCatalog, policy_for_tool
+from ..tool_policy import (
+    IMAGE_GENERATION_TIMEOUT_SECONDS,
+    SANDBOX_CODE_EXECUTION_TIMEOUT_SECONDS,
+    VIDEO_TOOL_TIMEOUT_SECONDS,
+    ToolCatalog,
+    policy_for_tool,
+)
 from ..tools import neutral_registry_for
 from ..tools.background import task_context as background_task_context
 from ..tools.sources import evidence_term, evidence_url, search_key
@@ -37,6 +43,10 @@ from ..workers.durable_jobs import JobDeferred
 
 _STICKER_MARKER = re.compile(r"\[表情[:：][^\]\n]{0,80}\]")
 _USAGE = ('input_tokens', 'output_tokens', 'cached_tokens', 'total_tokens')
+
+
+# File tools may spend time uploading a larger artifact before delivery.
+FILE_DELIVERY_TIMEOUT_SECONDS = 310
 
 
 _MUST_REPLY_NOTE = "\n\n[宿主提示] 这条是直接 @ 你或私聊你的，必须回复，不能 [silence]。查不到就直说没查到，一两句也行。"
@@ -336,13 +346,13 @@ class PlatformChatService:
                         tools,
                         execute_tool,
                         ToolCatalog(tools, ignore_unknown_fields=True, policies={
-                            'send_file_from_sandbox': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=310),
-                            'send_file': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=310),
-                            'send_image': replace(policy_for_tool('send_image'), timeout_seconds=310),
-                            'shell': replace(policy_for_tool('shell'), timeout_seconds=310),
-                            'run_code': replace(policy_for_tool('run_code'), timeout_seconds=310),
-                            'video': replace(policy_for_tool('video'), timeout_seconds=250),
-                            'generate_image': replace(policy_for_tool('generate_image'), timeout_seconds=150),
+                            'send_file_from_sandbox': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=FILE_DELIVERY_TIMEOUT_SECONDS),
+                            'send_file': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=FILE_DELIVERY_TIMEOUT_SECONDS),
+                            'send_image': replace(policy_for_tool('send_image'), timeout_seconds=FILE_DELIVERY_TIMEOUT_SECONDS),
+                            'shell': replace(policy_for_tool('shell'), timeout_seconds=SANDBOX_CODE_EXECUTION_TIMEOUT_SECONDS),
+                            'run_code': replace(policy_for_tool('run_code'), timeout_seconds=SANDBOX_CODE_EXECUTION_TIMEOUT_SECONDS),
+                            'video': replace(policy_for_tool('video'), timeout_seconds=VIDEO_TOOL_TIMEOUT_SECONDS),
+                            'generate_image': replace(policy_for_tool('generate_image'), timeout_seconds=IMAGE_GENERATION_TIMEOUT_SECONDS),
                         }),
                     ),
                     model=ModelRun(profile=selected_profile, trace=turn_trace),

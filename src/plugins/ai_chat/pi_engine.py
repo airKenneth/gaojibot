@@ -20,9 +20,22 @@ DEFAULT_EXTENSIONS = (
     '/etc/gaoji/pi/node_modules/@juicesharp/rpiv-todo/index.ts',
     '/etc/gaoji/pi/node_modules/pi-web-access/index.ts',
 )
-# Longest single wait inside the VM; new steering and the deadline warning reach Pi within it.
-WAIT_SLICE = 30
-STOP_TIMEOUT = 35
+# Longest single VM wait; new steering and the deadline warning reach Pi within it.
+_BACKGROUND_AGENT_WAIT_SLICE_SECONDS = 30
+# Bound graceful stopping so this unit's shutdown is handed back to its owner.
+_BACKGROUND_AGENT_STOP_TIMEOUT_SECONDS = 35
+# Bound the final wait by the remaining deadline without allowing negative timeouts.
+_MIN_BACKGROUND_AGENT_DEADLINE_WAIT_SECONDS = 0
+# Recheck a just-exited unit shortly after its stop hook flushes its result.
+_BACKGROUND_AGENT_EXIT_RECHECK_WAIT_SECONDS = 1
+# Bound the lifetime of a background Pi agent to the existing six-hour default.
+_DEFAULT_BACKGROUND_AGENT_TIMEOUT_SECONDS = 21600
+# Keep systemd-managed background work alive for at least one minute.
+_MIN_BACKGROUND_AGENT_RUNTIME_SECONDS = 60
+# Let a background process stop cleanly before systemd escalates termination.
+_BACKGROUND_AGENT_STOP_GRACE_SECONDS = 30
+# Return an immediate status snapshot unless the caller requests a wait.
+_DEFAULT_INSPECT_WAIT_SECONDS = 0
 
 
 def parse_model_chain(value: str) -> list[str]:
@@ -172,6 +185,8 @@ def pi_arguments(
 _PREPARE_PY = """import json, os, re, subprocess, sys
 from pathlib import Path
 
+# Bound project workspace creation before launching the agent.
+PROJECT_FORK_TIMEOUT_SECONDS = 120
 conf = Path(sys.argv[1])
 out_dir = Path(sys.argv[2])
 meta = json.loads((conf / 'meta.json').read_text('utf-8'))
@@ -181,7 +196,7 @@ resume_id = meta.get('resume_job_id')
 fork_path = ''
 
 if meta.get('fork_project'):
-    subprocess.run(['gaoji-project-fork', meta['fork_project'], str(meta['job_id'])], check=True, timeout=120)
+    subprocess.run(['gaoji-project-fork', meta['fork_project'], str(meta['job_id'])], check=True, timeout=PROJECT_FORK_TIMEOUT_SECONDS)
     workdir = str(out_dir / 'project')
 
 if resume_id is not None:
@@ -287,7 +302,7 @@ def launch_script(
     fork_project: str = '',
     resume_job_id: int | None = None,
     started_at: int | None = None,
-    limit_sec: int = 21600,
+    limit_sec: int = _DEFAULT_BACKGROUND_AGENT_TIMEOUT_SECONDS,
     context_window: int = 200000,
     pi_bin: str = 'pi',
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS,
@@ -311,7 +326,7 @@ def launch_script(
     }, ensure_ascii=False).encode()
     base_args = pi_arguments(effort, conf, reports_dir, extensions, session_id=unit)
     quoted_base_args = ' '.join(shlex.quote(arg) for arg in (pi_bin, *base_args))
-    limit_val = max(60, int(limit_sec))
+    limit_val = max(_MIN_BACKGROUND_AGENT_RUNTIME_SECONDS, int(limit_sec))
     started_expr = str(int(started_at)) if started_at is not None else '$(date +%s)'
     return f'''set -eu
 umask 077
@@ -375,7 +390,7 @@ if command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
     --property=RuntimeMaxSec={limit_val} \\
     --property=KillSignal=SIGUSR2 \\
     --property=KillMode=mixed \\
-    --property=TimeoutStopSec=30 \\
+    --property=TimeoutStopSec={_BACKGROUND_AGENT_STOP_GRACE_SECONDS} \\
     --property=StandardOutput=append:{out_dir}/stdout.log \\
     --property=StandardError=append:{out_dir}/agent.err \\
     --property=ExecStopPost={conf}/finish.sh \\
@@ -387,7 +402,7 @@ fi
 '''
 
 
-def inspect_script(job_id: int, wait: float = 0) -> str:
+def inspect_script(job_id: int, wait: float = _DEFAULT_INSPECT_WAIT_SECONDS) -> str:
     """Report the job state, first waiting up to `wait` seconds for a new tool call or the job's exit."""
     conf = f'/run/gaoji/jobs/job-{job_id}'
     out_dir = f'/work/.gaoji/jobs/job-{job_id}'
@@ -399,9 +414,13 @@ def tool_stamp():
     try: return (conf / 'last_tool').stat().st_mtime_ns
     except OSError: return None
 wait_seconds = {max(0.0, float(wait))!r}
+# Poll for tool activity and process exit at the existing short cadence.
+INSPECT_SCRIPT_POLL_INTERVAL_SECONDS = 0.2
+# Keep systemd state inspection bounded if the manager is not responding.
+INSPECT_SYSTEMD_QUERY_TIMEOUT_SECONDS = 5
 seen, until = tool_stamp(), time.monotonic() + wait_seconds
 while time.monotonic() < until and tool_stamp() == seen and not (out / 'exit.json').exists():
-    time.sleep(0.2)
+    time.sleep(INSPECT_SCRIPT_POLL_INTERVAL_SECONDS)
 def read_text(p):
     try: return p.read_text('utf-8', errors='replace').strip()
     except OSError: return ''
@@ -410,7 +429,7 @@ def read_json(p):
     except (OSError, ValueError): return None
 active = False
 try:
-    st = subprocess.run(['systemctl', 'is-active', {unit!r}], capture_output=True, text=True, timeout=5).stdout.strip()
+    st = subprocess.run(['systemctl', 'is-active', {unit!r}], capture_output=True, text=True, timeout=INSPECT_SYSTEMD_QUERY_TIMEOUT_SECONDS).stdout.strip()
     active = st in ('active', 'activating', 'deactivating')
 except Exception:
     pass
@@ -470,7 +489,7 @@ class PiEngine:
         pi_bin: str = 'pi',
         context_window: int = 200000,
         extensions: tuple[str, ...] = DEFAULT_EXTENSIONS,
-        wait_slice: float = WAIT_SLICE,
+        wait_slice: float = _BACKGROUND_AGENT_WAIT_SLICE_SECONDS,
     ):
         if not isinstance(context_window, int) or isinstance(context_window, bool) or context_window < 32000:
             raise ValueError('background context window must be at least 32000 tokens')
@@ -500,7 +519,7 @@ class PiEngine:
             await drain(asyncio.gather(task, return_exceptions=True))
             raise
 
-    async def _inspect(self, vm: str, job_id: int, wait: float = 0) -> dict:
+    async def _inspect(self, vm: str, job_id: int, wait: float = _DEFAULT_INSPECT_WAIT_SECONDS) -> dict:
         raw = await self.guest_exec(vm, inspect_script(job_id, wait))
         if isinstance(raw, bytes):
             raw = raw.decode('utf-8', errors='replace')
@@ -564,7 +583,7 @@ class PiEngine:
             if stop_task is None:
                 async def _do_stop():
                     with contextlib.suppress(Exception):
-                        await asyncio.wait_for(self.guest_exec(vm, stop_script(job_id)), STOP_TIMEOUT)
+                        await asyncio.wait_for(self.guest_exec(vm, stop_script(job_id)), _BACKGROUND_AGENT_STOP_TIMEOUT_SECONDS)
                 stop_task = asyncio.create_task(_do_stop())  # noqa: TID251  # stop_unit retains and drains the stop request
             await drain(stop_task)
 
@@ -646,14 +665,14 @@ class PiEngine:
                     return False
                 if not state.get('active') and state.get('exit') is None and state.get('result') is None:
                     # Give ExecStopPost a moment to flush exit.json.
-                    recheck = await self._inspect(vm, job_id, min(1, self.wait_slice))
+                    recheck = await self._inspect(vm, job_id, min(_BACKGROUND_AGENT_EXIT_RECHECK_WAIT_SECONDS, self.wait_slice))
                     if not recheck.get('active'):
                         final_state = recheck
                         return False
 
         work = asyncio.create_task(drive())  # noqa: TID251  # __call__ awaits work or cancels/drains it on deadline or caller cancellation
         try:
-            done, _ = await asyncio.wait({work}, timeout=max(0, row['deadline_at'] - self.clock()))
+            done, _ = await asyncio.wait({work}, timeout=max(_MIN_BACKGROUND_AGENT_DEADLINE_WAIT_SECONDS, row['deadline_at'] - self.clock()))
             if work not in done:
                 stopping = True
                 work.cancel()
