@@ -114,7 +114,7 @@ class DiscordRuntime:
                 bot = await self.rest.current_user()
                 if not bot.bot:
                     raise ValueError
-            except Exception:
+            except (DiscordAPIError, ValueError):
                 raise RuntimeError('Discord token verification failed') from None
             identity = DiscordIdentity(self.loaded.account, self.loaded.owner_user_ids, bot.id)
             self.jobs = await self._calls(DurableJobStore, self.database)
@@ -260,7 +260,7 @@ class DiscordRuntime:
                 raise RuntimeError('Discord gateway stopped unexpectedly')
         except asyncio.CancelledError:
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # report any account TaskGroup failure and run shutdown cleanup
             self.logger.error('Discord account stopped: %s', type(error).__name__)
         finally:
             self.authenticated = False
