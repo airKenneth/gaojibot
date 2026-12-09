@@ -258,7 +258,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
             await release.wait()
             return await reply(endpoint, kwargs)
         survivor = 'discord' if stopped == 'qq-official' else 'qq-official'
-        async with FakePlatform() as qq, FakeDiscord() as discord:
+        async with FakePlatform() as qq, FakeDiscord() as discord:  # noqa: SIM117 - app configuration needs started fake transports
             async with application(configuration(self.root, self.database, qq, discord), completion) as host:
                 self.assert_wiring(host)
                 await self.emit(qq, discord, 'TEST_STOP_RUNNING')

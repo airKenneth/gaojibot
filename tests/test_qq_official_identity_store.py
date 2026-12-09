@@ -120,12 +120,11 @@ class IdentityStoreTests(unittest.TestCase):
 
 
     def test_caller_rollback_owns_identity_transaction(self):
-        with self.assertRaisesRegex(RuntimeError, "TEST rollback"):
-            with self.tx() as cursor:
-                identity_store.observe_ready(cursor, self.token, ready(), NOW)
-                self.assertIsNotNone(snapshot(cursor, self.account))
-                self.assertIsNone(self.snapshot())  # no internal commit
-                raise RuntimeError("TEST rollback")
+        with self.assertRaisesRegex(RuntimeError, "TEST rollback"), self.tx() as cursor:
+            identity_store.observe_ready(cursor, self.token, ready(), NOW)
+            self.assertIsNotNone(snapshot(cursor, self.account))
+            self.assertIsNone(self.snapshot())  # no internal commit
+            raise RuntimeError("TEST rollback")
         self.assertIsNone(self.snapshot())
         self.assertEqual(self.row()["bot_identity_revision"], 0)
 

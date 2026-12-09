@@ -202,11 +202,10 @@ class IngressNormalizationTests(OfficialInboxTests):
         self.activate_group()
         result = self.accept(content='<@TEST_BOT> /help', event_type='GROUP_AT_MESSAGE_CREATE',
             mentions=[{'id': 'TEST_BOT', 'is_you': True}])
-        with self.assertRaisesRegex(RuntimeError, 'TEST_ROLLBACK'):
-            with self.tx() as cursor:
-                self.inbox_module.record_pending_inbox(cursor, inbox_id=result.inbox_id, lease_token=self.token,
-                    ledger=self.ledger, epoch_guard=assert_epoch, admission=self.store.admitted, now=self.now)
-                raise RuntimeError('TEST_ROLLBACK')
+        with self.assertRaisesRegex(RuntimeError, 'TEST_ROLLBACK'), self.tx() as cursor:
+            self.inbox_module.record_pending_inbox(cursor, inbox_id=result.inbox_id, lease_token=self.token,
+                ledger=self.ledger, epoch_guard=assert_epoch, admission=self.store.admitted, now=self.now)
+            raise RuntimeError('TEST_ROLLBACK')
         row = self.query('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (result.inbox_id,))[0]
         self.assertIsNone(row['turn_text'])
         self.assertEqual(row['status'], 'pending')

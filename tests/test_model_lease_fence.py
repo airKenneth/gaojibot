@@ -157,12 +157,12 @@ class ModelLeaseFenceTests(unittest.IsolatedAsyncioTestCase):
                 finish_reason="length",
             )])
 
-        with patch.object(agent_loop, "_create_completion", side_effect=empty) as create:
-            with patch.object(agent_loop, "_actual_profile", return_value=selected):
-                with self.assertRaises(LeaseLost):
-                    await agent_loop._completion_with_optional_stream(
-                        None, selected, messages=[],
-                    )
+        with patch.object(agent_loop, "_create_completion", side_effect=empty) as create, \
+                patch.object(agent_loop, "_actual_profile", return_value=selected), \
+                self.assertRaises(LeaseLost):
+            await agent_loop._completion_with_optional_stream(
+                None, selected, messages=[],
+            )
         create.assert_awaited_once()
 
     def openai_client(self):

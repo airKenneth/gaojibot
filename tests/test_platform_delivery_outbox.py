@@ -58,12 +58,12 @@ class OutboxSeamTests(OutboxFixture):
             self.assertEqual(calls, ['authorize', 'conversation', 'source'])
 
     def test_media_callback_failure_rolls_back_plan_and_parts(self):
-        with patch.object(self.store, '_media_content', side_effect=RuntimeError('TEST_MEDIA_FAILURE')):
-            with self.assertRaisesRegex(RuntimeError, 'TEST_MEDIA_FAILURE'):
-                self.store.enqueue_media(self.token, endpoint=self.endpoint, requester=self.actor,
-                    filename='TEST.txt', sha256='a' * 64, byte_size=4, mime='text/plain',
-                    uploaded=SimpleNamespace(file_info='TEST_FILE_INFO'), logical_key='TEST_MEDIA',
-                    source_scope_key=self.endpoint.scope.key, expires_at=self.now + 200)
+        with patch.object(self.store, '_media_content', side_effect=RuntimeError('TEST_MEDIA_FAILURE')), \
+                self.assertRaisesRegex(RuntimeError, 'TEST_MEDIA_FAILURE'):
+            self.store.enqueue_media(self.token, endpoint=self.endpoint, requester=self.actor,
+                filename='TEST.txt', sha256='a' * 64, byte_size=4, mime='text/plain',
+                uploaded=SimpleNamespace(file_info='TEST_FILE_INFO'), logical_key='TEST_MEDIA',
+                source_scope_key=self.endpoint.scope.key, expires_at=self.now + 200)
         for table in ('delivery_plans', 'deliveries'):
             self.assertEqual(self.query(f'SELECT COUNT(*) AS n FROM {table}')[0]['n'], 0)
 
@@ -90,9 +90,9 @@ class OutboxSeamTests(OutboxFixture):
                     patches.enter_context(patch.object(self.store, name, on_cursor))
                 yield cursor
 
-        with patch.object(self.deliveries, 'transaction', tracked):
-            with self.assertRaisesRegex(RuntimeError, 'TEST_ATTEMPT_FAILURE'):
-                self.store.prepare(self.token, ref.delivery_ids[0], send_mode='proactive')
+        with patch.object(self.deliveries, 'transaction', tracked), \
+                self.assertRaisesRegex(RuntimeError, 'TEST_ATTEMPT_FAILURE'):
+            self.store.prepare(self.token, ref.delivery_ids[0], send_mode='proactive')
         self.assertEqual(calls, ['_prepare_target', '_conversation_permitted', '_prepare_authorized',
                                  '_prepare_payload', 'begin_attempt'])
         self.assertEqual(self.query('SELECT COUNT(*) AS n FROM delivery_attempts')[0]['n'], 0)

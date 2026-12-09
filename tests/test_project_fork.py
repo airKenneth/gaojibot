@@ -63,9 +63,9 @@ class ProjectForkTests(unittest.TestCase):
 
     def test_unsupported_filesystem_never_falls_back_to_full_copy(self):
         (self.source / 'data.csv').write_text('TEST data')
-        with patch.object(forks.fcntl, 'ioctl', side_effect=OSError(errno.EOPNOTSUPP, 'unsupported')) as clone:
-            with self.assertRaises(OSError) as failed:
-                forks.fork_project(self.work, self.source.name, 1)
+        with patch.object(forks.fcntl, 'ioctl', side_effect=OSError(errno.EOPNOTSUPP, 'unsupported')) as clone, \
+                self.assertRaises(OSError) as failed:
+            forks.fork_project(self.work, self.source.name, 1)
         self.assertEqual(failed.exception.errno, errno.EOPNOTSUPP)
         self.assertEqual(clone.call_args.args[1], forks.FICLONE)
         self.assertEqual(list((self.work / '.gaoji/jobs/job-1').iterdir()), [])

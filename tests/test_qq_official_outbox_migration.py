@@ -140,9 +140,8 @@ class OfficialOutboxMigrationTests(unittest.TestCase):
         self.assertEqual(scripts.get_revision(HEAD).down_revision, BASE)
 
     def rejects(self, callback):
-        with self.assertRaises(psycopg.IntegrityError):
-            with self.connection.transaction():
-                callback()
+        with self.assertRaises(psycopg.IntegrityError), self.connection.transaction():
+            callback()
 
     def endpoint(self, *, app='TEST_M3_APP', environment='test', native='TEST_SAME_OPENID', kind='private'):
         account = AccountKey('qq-official', app, environment)

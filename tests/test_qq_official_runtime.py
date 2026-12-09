@@ -159,12 +159,12 @@ class ProtocolCleanupTests(unittest.IsolatedAsyncioTestCase):
                 ensure_current = AsyncMock()
                 with patch.object(runtime_module, "TokenManager", return_value=tokens), \
                         patch.object(runtime_module, "RestClient", return_value=rest), \
-                        patch.object(runtime_module, "GatewayConnection", return_value=gateway):
-                    with self.assertRaises(RuntimeError):
-                        async with runtime_module.open_official_protocol(
-                                loaded, checkpoint=None, on_checkpoint=AsyncMock(),
-                                ensure_current=ensure_current) as opened:
-                            self.assertIs(opened, gateway)
+                        patch.object(runtime_module, "GatewayConnection", return_value=gateway), \
+                        self.assertRaises(RuntimeError):
+                    async with runtime_module.open_official_protocol(
+                            loaded, checkpoint=None, on_checkpoint=AsyncMock(),
+                            ensure_current=ensure_current) as opened:
+                        self.assertIs(opened, gateway)
                 self.assertEqual(closed, ["gateway", "rest", "tokens"])
                 gateway.stop.assert_awaited_once()
                 rest.aclose.assert_awaited_once()

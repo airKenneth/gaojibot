@@ -114,14 +114,12 @@ class PlatformTableNamesMigrationTests(unittest.TestCase):
             }
             self.assertEqual(after_rows, before_rows)
             self.assertEqual(self.dependent_objects(db), before_objects)
-            with self.assertRaises(psycopg.IntegrityError):
-                with db.transaction():
-                    db.execute("""INSERT INTO platform_endpoints
-                        (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,created_at,updated_at)
-                        VALUES ('TEST_BAD_ENDPOINT','TEST_MISSING_ACCOUNT','group','TEST_CHANNEL','TEST_SCOPE',10,10)""")
-            with self.assertRaisesRegex(psycopg.errors.RaiseException, 'proactive_source_mismatch'):
-                with db.transaction():
-                    db.execute('INSERT INTO qq_official_proactive_observations DEFAULT VALUES')
+            with self.assertRaises(psycopg.IntegrityError), db.transaction():
+                db.execute("""INSERT INTO platform_endpoints
+                    (endpoint_key,account_key,kind,native_conversation_id,canonical_scope_key,created_at,updated_at)
+                    VALUES ('TEST_BAD_ENDPOINT','TEST_MISSING_ACCOUNT','group','TEST_CHANNEL','TEST_SCOPE',10,10)""")
+            with self.assertRaisesRegex(psycopg.errors.RaiseException, 'proactive_source_mismatch'), db.transaction():
+                db.execute('INSERT INTO qq_official_proactive_observations DEFAULT VALUES')
             self.assertEqual(db.execute('SELECT version_num FROM alembic_version').fetchone(),
                              ('0140_platform_table_names',))
 

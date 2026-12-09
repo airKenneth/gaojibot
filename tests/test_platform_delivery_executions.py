@@ -23,13 +23,13 @@ class ExecutionSeamTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(cursor.execute('SELECT checkpoint_json FROM platform_turn_executions').fetchone()['checkpoint_json'])
             raise RuntimeError('TEST input preparation failed')
 
-        with self.assertRaisesRegex(RuntimeError, 'TEST input preparation failed'):
-            with self.outbox.deliveries.transaction() as cursor:
-                executions.prepare_execution(cursor, token=self.f.token, inbox_id=self.f.inbox,
-                    batch_ids=(), proactive_reason='', resuming_execution_id=None,
-                    now=self.f.now, max_wait_seconds=self.outbox.max_wait_seconds,
-                    admission=self.f.admission, journal=self.journal, load_input=load_input,
-                    checkpointable=lambda _: True, prepare_input=prepare_input)
+        with self.assertRaisesRegex(RuntimeError, 'TEST input preparation failed'), \
+                self.outbox.deliveries.transaction() as cursor:
+            executions.prepare_execution(cursor, token=self.f.token, inbox_id=self.f.inbox,
+                batch_ids=(), proactive_reason='', resuming_execution_id=None,
+                now=self.f.now, max_wait_seconds=self.outbox.max_wait_seconds,
+                admission=self.f.admission, journal=self.journal, load_input=load_input,
+                checkpointable=lambda _: True, prepare_input=prepare_input)
         self.assertEqual(len(callbacks), 2)
         self.assertIs(callbacks[0], callbacks[1])
         self.assertEqual(self.f.query('SELECT * FROM platform_turn_executions'), [])

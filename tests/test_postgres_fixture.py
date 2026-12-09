@@ -39,9 +39,9 @@ class PostgresFixtureSafetyTests(unittest.TestCase):
 
     def test_rejects_inherited_alternate_routes(self):
         for name in ("PGHOSTADDR", "PGSERVICE"):
-            with self.subTest(name=name), patch.dict(os.environ, {name: "override"}):
-                with self.assertRaisesRegex(RuntimeError, "routing overrides"):
-                    validate_test_database("host=127.0.0.1 dbname=gaoji_test")
+            with self.subTest(name=name), patch.dict(os.environ, {name: "override"}), \
+                    self.assertRaisesRegex(RuntimeError, "routing overrides"):
+                validate_test_database("host=127.0.0.1 dbname=gaoji_test")
 
     def test_loopback_alias_cannot_bypass_bot_database_guard(self):
         for host in ("localhost", "::1"):

@@ -254,9 +254,9 @@ class ASRTests(Fixtures):
             pass
         with self.assertRaisesRegex(MediaDenied, 'not_configured'):
             await asr.transcribe(WAV, current=current)
-        with patch.object(LocalASRConfig, 'available', return_value=True):
-            with self.assertRaisesRegex(MediaDenied, 'format'):
-                await asr.transcribe(b'<html>not audio.wav', current=current)
+        with patch.object(LocalASRConfig, 'available', return_value=True), \
+                self.assertRaisesRegex(MediaDenied, 'format'):
+            await asr.transcribe(b'<html>not audio.wav', current=current)
 
     async def test_asr_nonfinite_or_oversize_duration_does_not_start_whisper(self):
         for duration in ('nan', 'inf', '121', '-1'):

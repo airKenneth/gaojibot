@@ -106,9 +106,9 @@ class SenderSeamTests(unittest.IsolatedAsyncioTestCase):
                 outbox = SimpleNamespace(recover=lambda token: (), dispatch_row=lambda *args: pending,
                     capture_receipt=capture, finalize=finalize, settle_send_error=Mock())
                 pump = self.pump(slots=self.slots(), send=send, outbox=outbox, events=events)
-                with self.assertLogs('src.plugins.ai_chat.platform_delivery.sender', 'ERROR'):
-                    with self.assertRaisesRegex(RuntimeError, 'TEST_.*_FAILURE'):
-                        await pump.send_delivery(1)
+                with self.assertLogs('src.plugins.ai_chat.platform_delivery.sender', 'ERROR'), \
+                        self.assertRaisesRegex(RuntimeError, 'TEST_.*_FAILURE'):
+                    await pump.send_delivery(1)
                 self.assertEqual(bool(pump._unrecorded), failure == 'capture')
                 self.assertEqual(bool(pump._receipts), failure == 'finalize')
                 self.assertEqual((await pump.send_delivery(1)).status, 'committed')

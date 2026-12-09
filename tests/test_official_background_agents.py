@@ -259,9 +259,9 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(row['state'], 'completed')
             runtime.services.file_service = SimpleNamespace(generation=SimpleNamespace(background=AsyncMock()))
             with patch('src.plugins.ai_chat.application.background_delivery.run_tool_loop', new=AsyncMock()) as foreground:
-                with patch.object(runtime.outbox, 'enqueue', side_effect=RuntimeError('TEST enqueue failure')):
-                    with self.assertRaisesRegex(RuntimeError, 'TEST enqueue failure'):
-                        await present(service, row)
+                with patch.object(runtime.outbox, 'enqueue', side_effect=RuntimeError('TEST enqueue failure')), \
+                        self.assertRaisesRegex(RuntimeError, 'TEST enqueue failure'):
+                    await present(service, row)
                 self.assertIsNone(service.store.get(number)['delivered_at'])
                 service.store.update(number, report=structured_report + ' TEST changed')
                 with self.assertRaises(PermissionError):

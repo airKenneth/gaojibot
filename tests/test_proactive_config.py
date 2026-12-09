@@ -99,9 +99,8 @@ class ProactiveConfigTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 self.assertEqual(model.call_count,2)
                 self.assertEqual(len(fake.received),1)
                 configure(False); configure(True)
-                with runtime.store.transaction() as cursor:
-                    with self.assertRaises(MigrationDenied):
-                        runtime.services.background_service.proactive._load(cursor,fresh)
+                with runtime.store.transaction() as cursor, self.assertRaises(MigrationDenied):
+                    runtime.services.background_service.proactive._load(cursor,fresh)
                 # Policy changes cannot erase a real accepted platform receipt.
                 self.assertEqual(self.query('SELECT status FROM deliveries')[0]['status'],'committed')
                 await runtime.stop()

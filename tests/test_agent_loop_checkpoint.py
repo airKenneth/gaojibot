@@ -38,9 +38,8 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(policies.stop)
 
     async def interrupted(self, args, response, error=Stop):
-        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=response)):
-            with self.assertRaises(error):
-                await run_tool_loop(**loop_inputs(**args))
+        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=response)), self.assertRaises(error):
+            await run_tool_loop(**loop_inputs(**args))
 
     async def test_completed_batch_resume_and_final_recovery(self):
         store = Store(lambda s: s['phase'] == 'batch' and s['next_index'] == 1)

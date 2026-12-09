@@ -298,7 +298,7 @@ class VMLargeExportTests(unittest.IsolatedAsyncioTestCase):
                 if chunk:
                     (work / 'hello.txt').write_bytes(b'TEST_MUTATED_BYTES!')
                 return chunk
-            with patch('os.read', side_effect=mutating_read):
-                with self.assertRaisesRegex(ValueError, 'export_file_changed'):
-                    stage_regular_file(str(work), 'hello.txt', 1024, str(staged_changed))
+            with patch('os.read', side_effect=mutating_read), \
+                    self.assertRaisesRegex(ValueError, 'export_file_changed'):
+                stage_regular_file(str(work), 'hello.txt', 1024, str(staged_changed))
             self.assertFalse(staged_changed.exists())

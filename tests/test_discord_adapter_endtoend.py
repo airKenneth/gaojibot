@@ -197,9 +197,9 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(runtime.store.identity.admitted(endpoint, actor))
             runtime.store.identity.members.clear()
             inbox_id = self.rows('SELECT inbox_id FROM platform_inbound_events WHERE native_message_id=%s', ('TEST_STALE_SOURCE',))[0]['inbox_id']
-            with patch('src.plugins.ai_chat.agent_loop._create_completion') as completion:
-                with self.assertRaisesRegex(ExecutionError, 'turn_source_unavailable'):
-                    await runtime._turn(SimpleNamespace(payload={'inbox_id': inbox_id}))
+            with patch('src.plugins.ai_chat.agent_loop._create_completion') as completion, \
+                    self.assertRaisesRegex(ExecutionError, 'turn_source_unavailable'):
+                await runtime._turn(SimpleNamespace(payload={'inbox_id': inbox_id}))
             completion.assert_not_called()
             self.assertFalse(runtime.store.identity.admitted(endpoint, actor))
 
@@ -239,9 +239,9 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 return DiscordRuntime(*args, **kwargs,
                     rest_factory=lambda token: RestClient(token, base_url=fake.base_url),
                     gateway_factory=lambda token, **options: GatewayConnection(token, gateway_url=fake.gateway_url, **options))
-            with patch('src.plugins.ai_chat.adapters.discord.composition.DiscordRuntime', side_effect=make_runtime):
-                with self.assertRaisesRegex(RuntimeError, 'shared durable application worker'):
-                    await start_account(self.app, env)
+            with patch('src.plugins.ai_chat.adapters.discord.composition.DiscordRuntime', side_effect=make_runtime), \
+                    self.assertRaisesRegex(RuntimeError, 'shared durable application worker'):
+                await start_account(self.app, env)
             self.assertEqual(self.app.accounts, {})
 
     async def test_stopping_account_defers_its_shared_worker_turn(self):

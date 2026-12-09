@@ -39,9 +39,9 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules, {'playwright.async_api':api}), patch.object(browser,'_browser',None), \
                 patch.object(browser,'_driver',None), patch.object(Path,'touch'), patch.object(Path,'is_dir',return_value=True), \
                 patch.object(browser.os,'geteuid',return_value=0), patch.object(browser.shutil,'which',return_value='systemctl'), \
-                patch.object(subprocess,'run',side_effect=subprocess.TimeoutExpired('systemctl',30)) as run:
-            with self.assertRaises(subprocess.TimeoutExpired):
-                await browser._connect_browser()
+                patch.object(subprocess,'run',side_effect=subprocess.TimeoutExpired('systemctl',30)) as run, \
+                self.assertRaises(subprocess.TimeoutExpired):
+            await browser._connect_browser()
         self.assertEqual(run.call_args.kwargs['timeout'],30)
         driver.chromium.connect_over_cdp.assert_awaited_once()
 

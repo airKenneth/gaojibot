@@ -110,9 +110,9 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         with self.store.transaction() as cursor:
             cursor.execute('INSERT INTO conversation_settings(scope_key,stopped,stop_generation) VALUES (%s,TRUE,1)',
                            (self.endpoint.scope.key,))
-        with patch('src.plugins.ai_chat.agent_loop._create_completion') as completion:
-            with self.assertRaisesRegex(PermissionError, '会话已停止'):
-                await present_wake(self.service, self.endpoint, 'TEST_WAKE')
+        with patch('src.plugins.ai_chat.agent_loop._create_completion') as completion, \
+                self.assertRaisesRegex(PermissionError, '会话已停止'):
+            await present_wake(self.service, self.endpoint, 'TEST_WAKE')
         completion.assert_not_called()
         self.assertEqual(self.rows('SELECT * FROM delivery_plans'), [])
 

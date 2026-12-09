@@ -28,10 +28,9 @@ class DurableJournalTests(OutboxFixture):
         self.assertEqual([(row["status"],row["final_text"]) for row in rows], [("succeeded","TEST_RESULT")])
 
     def test_execution_association_failure_rolls_back_journal_start(self):
-        with self.assertRaisesRegex(RuntimeError, "TEST_EXECUTION_ASSOCIATION"):
-            with self.tx() as cursor:
-                self.begin(cursor)
-                raise RuntimeError("TEST_EXECUTION_ASSOCIATION")
+        with self.assertRaisesRegex(RuntimeError, "TEST_EXECUTION_ASSOCIATION"), self.tx() as cursor:
+            self.begin(cursor)
+            raise RuntimeError("TEST_EXECUTION_ASSOCIATION")
         self.assertEqual(self.query("SELECT turn_id FROM agent_turns"), [])
         self.assertEqual(self.begin().turn_ordinal, 1)
 

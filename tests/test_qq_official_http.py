@@ -312,9 +312,9 @@ class RestTests(unittest.IsolatedAsyncioTestCase):
                 clock.now = self.token.expires_at
             else:
                 self.token.invalidate()
-            with patch.object(self.token, "get", side_effect=AssertionError("unexpected refresh")):
-                with self.assertRaises(QQAPIError) as caught:
-                    await self.rest.send_message("group", "OPENID_TEST", {}, prepared=prepared)
+            with patch.object(self.token, "get", side_effect=AssertionError("unexpected refresh")), \
+                    self.assertRaises(QQAPIError) as caught:
+                await self.rest.send_message("group", "OPENID_TEST", {}, prepared=prepared)
             self.assertIs(caught.exception.accepted, False)
             self.assertEqual(caught.exception.stage, "token")
             self.assertEqual(len(self.seen), count)

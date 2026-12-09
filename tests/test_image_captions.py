@@ -66,10 +66,9 @@ class CaptionAdmissionTests(unittest.TestCase):
     def test_ingestion_rollback_also_rolls_back_caption_reservation(self):
         self.settings(1)
         inbox = self.image()
-        with self.assertRaisesRegex(RuntimeError, 'TEST rollback'):
-            with self.tx() as cursor:
-                self.process(inbox, cursor=cursor)
-                raise RuntimeError('TEST rollback')
+        with self.assertRaisesRegex(RuntimeError, 'TEST rollback'), self.tx() as cursor:
+            self.process(inbox, cursor=cursor)
+            raise RuntimeError('TEST rollback')
         self.assertEqual(self.query('SELECT * FROM message_media'), [])
         self.assertEqual(self.query('SELECT * FROM media_jobs'), [])
         self.assertEqual(self.query('SELECT * FROM image_caption_daily'), [])

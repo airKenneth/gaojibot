@@ -90,9 +90,8 @@ class PlatformKeyTests(unittest.TestCase):
                 prefix + ":v1:" + json.dumps([None, *parts[1:]], separators=(",", ":")),
             ]
             for key in invalid:
-                with self.subTest(type=type(value).__name__, key=key):
-                    with self.assertRaises(ValueError):
-                        type(value).parse(key)
+                with self.subTest(type=type(value).__name__, key=key), self.assertRaises(ValueError):
+                    type(value).parse(key)
 
     def test_nested_account_key_must_also_be_canonical(self):
         parts = [ACCOUNT.key.replace(",", ", "), "group", "TEST_GROUP"]

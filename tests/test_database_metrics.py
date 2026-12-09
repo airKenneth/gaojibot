@@ -83,10 +83,10 @@ class DatabaseHealthTests(unittest.IsolatedAsyncioTestCase):
 
     def test_unavailable_database_leaves_all_gauges_unset_and_scrape_works(self):
         self.metrics.refresh()
-        with patch.object(self.database, 'store_connection', side_effect=DatabaseError('TEST_FAILURE')):
-            with self.assertLogs('src.plugins.ai_chat.database_metrics', level='WARNING') as logs:
-                self.metrics.refresh()
-                self.metrics.refresh()
+        with patch.object(self.database, 'store_connection', side_effect=DatabaseError('TEST_FAILURE')), \
+                self.assertLogs('src.plugins.ai_chat.database_metrics', level='WARNING') as logs:
+            self.metrics.refresh()
+            self.metrics.refresh()
         self.assertEqual(len(logs.records), 4)
         self.assertEqual([s for metric in self.registry.collect() for s in metric.samples], [])
         self.assertIn(b'# TYPE gaoji_db_replication_slot_xmin_age gauge', generate_latest(self.registry))

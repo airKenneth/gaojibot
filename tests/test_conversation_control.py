@@ -85,10 +85,9 @@ class ConversationControlTests(unittest.TestCase):
 
     def test_failure_rolls_back_ledger_stop_receipt_and_audit_together(self):
         inbox = self.message('/stop','admin')
-        with self.assertRaisesRegex(RuntimeError,'TEST rollback'):
-            with self.tx() as cursor:
-                self.process(inbox,cursor=cursor)
-                raise RuntimeError('TEST rollback')
+        with self.assertRaisesRegex(RuntimeError,'TEST rollback'), self.tx() as cursor:
+            self.process(inbox,cursor=cursor)
+            raise RuntimeError('TEST rollback')
         self.assertFalse(self.current()['stopped'])
         self.assertIsNone(self.receipt(inbox))
         self.assertFalse(self.query('SELECT * FROM messages'))

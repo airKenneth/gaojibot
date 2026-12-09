@@ -76,9 +76,9 @@ class DiscordInboxTests(InboxFixture, unittest.TestCase):
 
     def test_failed_job_enqueue_rolls_back_everything_including_resume_point(self):
         before = self.store.checkpoint(self.token)
-        with patch.object(self.jobs, 'enqueue', side_effect=RuntimeError('TEST_ROLLBACK')):
-            with self.assertRaisesRegex(RuntimeError, 'TEST_ROLLBACK'):
-                self.accept('MESSAGE_CREATE', message(mentions=[BOT]))
+        with patch.object(self.jobs, 'enqueue', side_effect=RuntimeError('TEST_ROLLBACK')), \
+                self.assertRaisesRegex(RuntimeError, 'TEST_ROLLBACK'):
+            self.accept('MESSAGE_CREATE', message(mentions=[BOT]))
         self.assertEqual(self.store.checkpoint(self.token), before)
         for table in ('messages', 'platform_messages', 'platform_inbound_events', 'durable_jobs'):
             self.assertEqual(self.rows('SELECT * FROM ' + table), [])

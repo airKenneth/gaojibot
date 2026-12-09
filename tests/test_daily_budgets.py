@@ -59,9 +59,8 @@ class DailyBudgetTests(unittest.TestCase):
         state = self.state(refresh=True)
         self.assertFalse(self.state(now=state.day_end).blocked)
         self.assertEqual(self.state(now=state.day_end).generation,state.generation)
-        with self.store.transaction() as cursor:
-            with self.assertRaisesRegex(PermissionError,'replaced'):
-                budgets.require(cursor,self.endpoint,now=state.day_end,generation=state.generation-1)
+        with self.store.transaction() as cursor, self.assertRaisesRegex(PermissionError,'replaced'):
+            budgets.require(cursor,self.endpoint,now=state.day_end,generation=state.generation-1)
 
     def test_concurrent_crossing_restart_and_stop_preserve_once_only_marker(self):
         self.receipt(); self.setting('0.001')

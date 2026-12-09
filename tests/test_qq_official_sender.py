@@ -503,9 +503,9 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_unexpected_errors_are_visible_and_do_not_repeat_a_send(self):
         before = self.enqueue('TEST_BEFORE_SEND')
-        with patch.object(self.rest, 'prepare_send', side_effect=RuntimeError('TEST_PREPARE')):
-            with self.assertRaisesRegex(RuntimeError, 'TEST_PREPARE'):
-                await self.sender.send_delivery(before)
+        with patch.object(self.rest, 'prepare_send', side_effect=RuntimeError('TEST_PREPARE')), \
+                self.assertRaisesRegex(RuntimeError, 'TEST_PREPARE'):
+            await self.sender.send_delivery(before)
         self.assertEqual((await self.sender.send_delivery(before)).status, 'failed')
         self.assertFalse(self.attempts())
 
@@ -516,9 +516,9 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
             raise RuntimeError('TEST_POST')
 
         during = self.enqueue('TEST_DURING_SEND')
-        with patch.object(self.rest, 'send_message', side_effect=lost_result):
-            with self.assertRaisesRegex(RuntimeError, 'TEST_POST'):
-                await self.sender.send_delivery(during)
+        with patch.object(self.rest, 'send_message', side_effect=lost_result), \
+                self.assertRaisesRegex(RuntimeError, 'TEST_POST'):
+            await self.sender.send_delivery(during)
         self.assertEqual((await self.sender.send_delivery(during)).status, 'ambiguous')
         self.assertEqual(self.attempts()[0]['acceptance'], 'unknown')
         self.assertFalse(self.query('SELECT * FROM delivery_receipts'))
@@ -526,9 +526,9 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         for stage in ('capture_receipt', 'finalize'):
             with self.subTest(stage=stage):
                 after = self.enqueue(stage)
-                with patch.object(self.outbox, stage, side_effect=RuntimeError('TEST_RECEIPT')):
-                    with self.assertRaisesRegex(RuntimeError, 'TEST_RECEIPT'):
-                        await self.sender.send_delivery(after)
+                with patch.object(self.outbox, stage, side_effect=RuntimeError('TEST_RECEIPT')), \
+                        self.assertRaisesRegex(RuntimeError, 'TEST_RECEIPT'):
+                    await self.sender.send_delivery(after)
                 self.assertEqual(self.outbox.get(self.token, after)['status'], 'sending')
                 self.assertEqual(len(self.query('SELECT 1 FROM delivery_receipts WHERE applied_at IS NULL')), stage == 'finalize')
                 self.assertEqual(self.outbox.list_due(self.token), ())

@@ -120,11 +120,10 @@ class BackgroundTests(unittest.IsolatedAsyncioTestCase):
 
         # Resume (--fork) validation: rejects running job, accepts completed job.
         running_job = self.submit('TEST_RUNNING_FOR_RESUME')
-        with self.assertRaisesRegex(ValueError, '还在运行'):
-            with self.store.transaction() as cursor:
-                self.store.submit(cursor, kind='TEST_AGENT', key='TEST_RESUME_FAIL', source=self.source,
-                                  task='continue', title='', profile='TEST_MODEL', independent=True,
-                                  resume_job_id=running_job['job_id'])
+        with self.assertRaisesRegex(ValueError, '还在运行'), self.store.transaction() as cursor:
+            self.store.submit(cursor, kind='TEST_AGENT', key='TEST_RESUME_FAIL', source=self.source,
+                              task='continue', title='', profile='TEST_MODEL', independent=True,
+                              resume_job_id=running_job['job_id'])
         self.store.cancel(running_job['job_id'], 'TEST_ENDPOINT', 'TEST_ACTOR')
         with self.store.transaction() as cursor:
             resumed = self.store.submit(cursor, kind='TEST_AGENT', key='TEST_RESUME_OK', source=self.source,

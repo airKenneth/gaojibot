@@ -85,7 +85,7 @@ class SharedJobAndVMTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_two_real_background_workers_route_to_own_account(self):
         entered, release = set(), asyncio.Event()
-        async with FakePlatform() as qq, FakeDiscord() as discord:
+        async with FakePlatform() as qq, FakeDiscord() as discord:  # noqa: SIM117 - app configuration needs started fake transports
             async with both.application(both.configuration(self.root, self.database, qq, discord), both.reply) as host:
                 await self.seed(qq, discord)
                 router = host.context.gateway_router
@@ -128,7 +128,7 @@ class SharedJobAndVMTests(unittest.IsolatedAsyncioTestCase):
                 self.assert_replies(qq, discord, jobs)
 
     async def test_two_vm_callbacks_and_tokens_route_to_own_lifecycle(self):
-        async with FakePlatform() as qq, FakeDiscord() as discord:
+        async with FakePlatform() as qq, FakeDiscord() as discord:  # noqa: SIM117 - app configuration needs started fake transports
             async with both.application(both.configuration(self.root, self.database, qq, discord), both.reply) as host:
                 await self.seed(qq, discord)
                 router = host.context.gateway_router

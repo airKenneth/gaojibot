@@ -79,9 +79,9 @@ class GatewayBillingTests(unittest.IsolatedAsyncioTestCase):
             await self.gateway.create_completion(self.profile,messages=[])
         with billing_scope(self.context),self.assertRaises(LLMConfigError):
             await self.gateway._create_single(self.profile,messages=[],extra_body={'model':'TEST_BYPASS_PRICE'})
-        with patch.object(self.store,'begin',side_effect=RuntimeError('TEST_DB_DOWN')):
-            with billing_scope(self.context),self.assertRaisesRegex(RuntimeError,'TEST_DB_DOWN'):
-                await self.gateway.create_completion(self.profile,messages=[])
+        with patch.object(self.store,'begin',side_effect=RuntimeError('TEST_DB_DOWN')), \
+                billing_scope(self.context),self.assertRaisesRegex(RuntimeError,'TEST_DB_DOWN'):
+            await self.gateway.create_completion(self.profile,messages=[])
         self.provider.create_completion.assert_not_awaited()
         self.assertEqual(self.rows(),[])
 

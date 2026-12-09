@@ -178,9 +178,9 @@ class SandboxGaojiTests(unittest.TestCase):
             seen.update(file=file, args=args, env=env)
             raise SystemExit(0)
 
-        with patch.object(cli.os, 'execvpe', side_effect=execvpe), patch.dict(cli.os.environ, {'GIT_CONFIG_COUNT': '1'}):
-            with self.assertRaises(SystemExit):
-                cli.main(['git', '-C', '/work/repo', 'push', '-u', 'origin', 'TEST_BRANCH'], client=self.client)
+        with patch.object(cli.os, 'execvpe', side_effect=execvpe), \
+                patch.dict(cli.os.environ, {'GIT_CONFIG_COUNT': '1'}), self.assertRaises(SystemExit):
+            cli.main(['git', '-C', '/work/repo', 'push', '-u', 'origin', 'TEST_BRANCH'], client=self.client)
         self.assertEqual(self.server.seen[-1][:3], ('GET', '/git/identity', 'Bearer ' + TOKEN))
         self.assertEqual(seen['args'], ['git', '-C', '/work/repo', 'push', '-u', 'origin', 'TEST_BRANCH'])
         self.assertNotIn(TOKEN, ' '.join(seen['args']))

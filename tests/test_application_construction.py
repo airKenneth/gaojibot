@@ -82,9 +82,8 @@ class OwnedConstructionTests(unittest.IsolatedAsyncioTestCase):
             _construction.own(Resource())
             raise original
 
-        with self.assertLogs('src.plugins.ai_chat.application_construction', level='ERROR') as captured:
-            with self.assertRaises(RuntimeError) as result:
-                await build_owned_context(build, logger=BrokenLogger())
+        with self.assertLogs('src.plugins.ai_chat.application_construction', level='ERROR') as captured, self.assertRaises(RuntimeError) as result:
+            await build_owned_context(build, logger=BrokenLogger())
         self.assertIs(result.exception, original)
         self.assertTrue(any('Application cleanup logger failed' in line for line in captured.output))
 
@@ -128,10 +127,9 @@ class OwnedConstructionTests(unittest.IsolatedAsyncioTestCase):
                 database.require_revision.side_effect=failure
                 database.close.side_effect=RuntimeError('PRIVATE_CLEANUP')
                 tasks=asyncio.all_tasks()
-                with patch('src.plugins.ai_chat.runtime.PostgresDatabase',return_value=database):
-                    with self.assertRaises(type(failure)) as raised:
-                        build_app_context(replace(settings,postgres_dsn='TEST_NOT_CONNECTED'),
-                            state_dir=Path(directory)/'state',project_root=Path(directory),logger=Mock())
+                with patch('src.plugins.ai_chat.runtime.PostgresDatabase',return_value=database), self.assertRaises(type(failure)) as raised:
+                    build_app_context(replace(settings,postgres_dsn='TEST_NOT_CONNECTED'),
+                        state_dir=Path(directory)/'state',project_root=Path(directory),logger=Mock())
                 self.assertIs(raised.exception,failure)
                 database.close.assert_called_once()
                 self.assertEqual(asyncio.all_tasks(),tasks)
@@ -186,9 +184,9 @@ class FailureTests(unittest.IsolatedAsyncioTestCase):
             with patch('src.plugins.ai_chat.runtime.PostgresDatabase', side_effect=build_database), \
                  patch('src.plugins.ai_chat.runtime.LLMGateway',side_effect=gateway_factory), \
                  patch('src.plugins.ai_chat.runtime.LocalModelRuntime',side_effect=local_factory), \
-                 patch.object(MessageLedger,'close',close_ledger):
-                with self.assertRaisesRegex(SecurityError, 'console_secret_unavailable'):
-                    await host.start(FastAPI())
+                 patch.object(MessageLedger,'close',close_ledger), \
+                 self.assertRaisesRegex(SecurityError, 'console_secret_unavailable'):
+                await host.start(FastAPI())
             self.assertEqual(closed,['ledger','llm'])
             self.assertEqual(catalogs[0].resolve('test').api_key,'TEST_EXPLICIT_SECRET')
             self.assertEqual(len(local_clients),1)

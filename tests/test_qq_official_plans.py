@@ -89,10 +89,9 @@ class PlanTests(OutboxFixture):
         self.assertEqual(len(self.query("SELECT * FROM deliveries")), 2)
 
     def test_atomic_rollback_no_partial_manifest(self):
-        with self.assertRaisesRegex(RuntimeError, "TEST rollback"):
-            with self.tx() as cursor:
-                self.enqueue(cursor=cursor)
-                raise RuntimeError("TEST rollback")
+        with self.assertRaisesRegex(RuntimeError, "TEST rollback"), self.tx() as cursor:
+            self.enqueue(cursor=cursor)
+            raise RuntimeError("TEST rollback")
         self.assertFalse(self.query("SELECT * FROM delivery_plans"))
         self.assertFalse(self.query("SELECT * FROM deliveries"))
 

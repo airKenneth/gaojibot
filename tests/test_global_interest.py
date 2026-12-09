@@ -95,10 +95,9 @@ class InterestTests(unittest.IsolatedAsyncioTestCase):
             async def __aiter__(self):
                 yield b"<rss>"
                 await asyncio.sleep(1)
-        with patch.object(interest, "_SOURCE_FETCH_TIMEOUT_SECONDS", 0.02):
-            with self.assertRaises(TimeoutError):
-                await interest._fetch(interest.SOURCES[0], NOW, httpx.MockTransport(
-                    lambda req: httpx.Response(200, stream=SlowStream())))
+        with patch.object(interest, "_SOURCE_FETCH_TIMEOUT_SECONDS", 0.02), self.assertRaises(TimeoutError):
+            await interest._fetch(interest.SOURCES[0], NOW, httpx.MockTransport(
+                lambda req: httpx.Response(200, stream=SlowStream())))
         for result in (httpx.Response(302, headers={"location": "https://example.org/"}),
                        httpx.Response(200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(b"bad")),
                        response(b"x" * (interest.MAX_BYTES + 1))):

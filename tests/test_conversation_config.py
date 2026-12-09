@@ -122,10 +122,9 @@ class ConversationConfigTests(unittest.TestCase):
     def test_invalid_write_and_transaction_rollback_leave_no_settings_or_audit(self):
         for name,value in (('image_daily_limit',True),('image_captions',1),('unknown',2)):
             with self.assertRaises(ValueError):self.change(name,value)
-        with self.assertRaisesRegex(RuntimeError,'TEST rollback'):
-            with self.tx() as cursor:
-                config.change(cursor,self.endpoint,'agent_timeout_hours',2,actor='TEST_ADMIN',now=fixture.NOW)
-                raise RuntimeError('TEST rollback')
+        with self.assertRaisesRegex(RuntimeError,'TEST rollback'), self.tx() as cursor:
+            config.change(cursor,self.endpoint,'agent_timeout_hours',2,actor='TEST_ADMIN',now=fixture.NOW)
+            raise RuntimeError('TEST rollback')
         for table in ('conversation_settings','admin_audit_log','admin_resource_versions'):
             self.assertEqual(self.query('SELECT * FROM '+table),[])
 

@@ -34,9 +34,9 @@ class SettingsGroupFilterTests(unittest.TestCase):
         for name, maximum in (("AI_SANDBOX_CPUS", 16), ("AI_SANDBOX_PIDS_LIMIT", 4096),
                               ("AI_SANDBOX_MEMORY_MIB", 8192)):
             for value in ("0", "-1", "unlimited", str(maximum + 1)):
-                with self.subTest(name=name, value=value), patch.dict(os.environ, {name: value}, clear=True):
-                    with self.assertRaisesRegex(ValueError, name):
-                        Settings.from_env()
+                with self.subTest(name=name, value=value), patch.dict(os.environ, {name: value}, clear=True), \
+                        self.assertRaisesRegex(ValueError, name):
+                    Settings.from_env()
 
     def test_zero_sandbox_file_limit_means_unlimited(self) -> None:
         with patch.dict(

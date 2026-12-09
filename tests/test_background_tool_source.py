@@ -33,16 +33,16 @@ class BackgroundToolSourceTests(unittest.TestCase):
     def test_source_revision_reference_and_kind_are_bounded(self):
         for changes in ({'source_revision':0},{'source_revision':True},{'source_revision':2**63},
                         {'source_ref':''},{'source_ref':'x'*129},{'source_kind':'foreground'}):
-            with self.subTest(changes=changes):
-                with self.assertRaises(ValueError):replace(self.source,**changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                replace(self.source,**changes)
 
     def test_account_and_actor_namespaces_must_match(self):
         other=AccountKey('qq-official','TEST_OTHER_APP','test')
         for actor in (ActorKey(other,'group_member','TEST_GROUP','TEST_OPAQUE_ACTOR'),
                       ActorKey(self.account,'group_member','TEST_OTHER_GROUP','TEST_OPAQUE_ACTOR'),
                       ActorKey(self.account,'bot','','TEST_BOT')):
-            with self.subTest(actor=actor.identity_kind):
-                with self.assertRaises(ValueError):replace(self.source,actor=actor)
+            with self.subTest(actor=actor.identity_kind), self.assertRaises(ValueError):
+                replace(self.source,actor=actor)
 
     def test_context_cannot_combine_inbound_with_background(self):
         inbound=InboundMessage(self.endpoint,self.actor,None,'TEST_NATIVE','test','',

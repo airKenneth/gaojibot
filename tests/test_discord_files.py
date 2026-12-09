@@ -153,9 +153,9 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             await self.service.send_bytes(**self.args)
         self.service.admission = lambda *args: True
         self.permitted.stop()
-        with patch('src.plugins.ai_chat.adapters.discord.files.permitted', return_value=False):
-            with self.assertRaisesRegex(FileUploadError, 'conversation_stopped'):
-                await self.service.send_bytes(**self.args)
+        with patch('src.plugins.ai_chat.adapters.discord.files.permitted', return_value=False), \
+                self.assertRaisesRegex(FileUploadError, 'conversation_stopped'):
+            await self.service.send_bytes(**self.args)
         self.assertFalse(self.service.uploader.directory.exists())
 
     async def test_existing_job_does_not_resend(self):

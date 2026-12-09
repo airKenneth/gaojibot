@@ -37,9 +37,9 @@ class InboxSeamTests(QQOfficialIngestTests):
             record_index(*args)
             raise RuntimeError('TEST_QQ_EVIDENCE_FAILURE')
 
-        with patch.object(qq_inbox, '_record_index', fail_after_index):
-            with self.assertRaisesRegex(RuntimeError, 'TEST_QQ_EVIDENCE_FAILURE'):
-                self.process(inbox_id)
+        with patch.object(qq_inbox, '_record_index', fail_after_index), \
+                self.assertRaisesRegex(RuntimeError, 'TEST_QQ_EVIDENCE_FAILURE'):
+            self.process(inbox_id)
         for table in ('messages', 'platform_messages', 'qq_official_message_indexes'):
             self.assertEqual(self.count(table), 0)
         row, = self.query('SELECT status,canonical_message_id,turn_text FROM platform_inbound_events WHERE inbox_id=%s',
@@ -68,9 +68,9 @@ class InboxSeamTests(QQOfficialIngestTests):
             self.assertEqual(cursor.execute('SELECT durable_seq FROM platform_accounts').fetchone()['durable_seq'], 0)
             raise RuntimeError('TEST_QQ_EVIDENCE_FAILURE')
 
-        with patch.object(qq_inbox, '_record_index', fail_after_index):
-            with self.assertRaisesRegex(RuntimeError, 'TEST_QQ_EVIDENCE_FAILURE'):
-                store.accept(frame, token=self.token, session_id=session)
+        with patch.object(qq_inbox, '_record_index', fail_after_index), \
+                self.assertRaisesRegex(RuntimeError, 'TEST_QQ_EVIDENCE_FAILURE'):
+            store.accept(frame, token=self.token, session_id=session)
         for table in ('messages', 'platform_messages', 'qq_official_message_indexes',
                       'platform_inbound_events', 'platform_inbound_dedup'):
             self.assertEqual(self.count(table), 0)

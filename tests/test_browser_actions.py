@@ -90,9 +90,9 @@ class BrowserProcessTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(actions.os,'geteuid',return_value=0), patch.object(Path,'is_dir',return_value=True), \
                 patch.object(actions.shutil,'which',return_value='systemctl'), \
                 patch.object(actions.subprocess,'run',side_effect=actions.subprocess.TimeoutExpired('systemctl',20)) as run, \
-                patch.object(actions,'processes') as processes:
-            with self.assertRaises(actions.subprocess.TimeoutExpired):
-                await actions.stop_browser(actions.PROFILE)
+                patch.object(actions,'processes') as processes, \
+                self.assertRaises(actions.subprocess.TimeoutExpired):
+            await actions.stop_browser(actions.PROFILE)
         self.assertEqual(run.call_args.kwargs['timeout'],20)
         processes.assert_not_called()
 

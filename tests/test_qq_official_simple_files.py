@@ -50,9 +50,8 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "src.plugins.ai_chat.adapters.qq_official.file_upload.asyncio.timeout",
             side_effect=lambda _: timeout_context(0.01),
-        ) as timeout:
-            with self.assertRaisesRegex(FileUploadError, "远端结果未知"):
-                await uploader.upload(ENDPOINT, b"TEST_DATA", "test.txt")
+        ) as timeout, self.assertRaisesRegex(FileUploadError, "远端结果未知"):
+            await uploader.upload(ENDPOINT, b"TEST_DATA", "test.txt")
 
         timeout.assert_called_once_with(300)
         self.assertTrue(cancelled.is_set())
