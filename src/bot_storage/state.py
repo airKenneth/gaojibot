@@ -4,7 +4,7 @@ import json
 import threading
 import time
 from pathlib import Path
-from typing import Any, Protocol, Union
+from typing import Any, Protocol
 
 from .database import PostgresDatabase
 
@@ -15,7 +15,7 @@ class JsonState(Protocol):
     def save(self, payload: object) -> None: ...
 
 
-StateSource = Union[Path, PostgresDatabase, None]
+StateSource = Path | PostgresDatabase | None
 
 
 class FileJsonState:

@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, Union
+from typing import Any, Literal
 from collections.abc import Callable
 
 
@@ -72,15 +72,15 @@ class UnsupportedNode:
     raw_data: dict[str, Any] = field(default_factory=dict)
 
 
-MessageNode = Union[
-    TextNode,
-    MentionNode,
-    EmoteNode,
-    MediaNode,
-    CardNode,
-    ForwardNode,
-    UnsupportedNode,
-]
+MessageNode = (
+    TextNode
+    | MentionNode
+    | EmoteNode
+    | MediaNode
+    | CardNode
+    | ForwardNode
+    | UnsupportedNode
+)
 
 
 @dataclass(frozen=True)

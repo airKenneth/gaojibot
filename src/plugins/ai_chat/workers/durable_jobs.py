@@ -6,18 +6,18 @@ import os
 import socket
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, Protocol, TypeAlias
+from typing import Any, Protocol
 
 from ..storage.jobs import DurableJob, DurableJobStore
 from ..execution_control import RouteAuthorityLost
 from ..llm_gateway import LLMError, classify_llm_failure
 
 
-DurableJobHandler: TypeAlias = Callable[
+type DurableJobHandler = Callable[
     [DurableJob],
     Awaitable[Mapping[str, Any] | None] | Mapping[str, Any] | None,
 ]
-DurableJobCompensator: TypeAlias = Callable[
+type DurableJobCompensator = Callable[
     [DurableJob, str],
     Awaitable[None] | None,
 ]

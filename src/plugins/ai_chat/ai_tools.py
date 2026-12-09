@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 
-from typing import Any, Union
+from typing import Any
 
 
 ToolDefinition = dict[str, Any]
-ToolChoice = Union[str, dict[str, Any]]
+ToolChoice = str | dict[str, Any]
 
 WEB_SEARCH_TOOL_NAME = "web_search"
 WEB_FETCH_TOOL_NAME = "web_fetch"
