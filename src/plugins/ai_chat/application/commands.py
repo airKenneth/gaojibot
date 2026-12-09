@@ -343,6 +343,47 @@ def _task_command(request: ParsedCommand, inbound: InboundMessage, services: Com
     ))
 
 
+async def _read_setting(request, inbound, services, policy, store) -> CommandResult:
+    model = request.name == "model"
+    default = policy.default_model if model else policy.default_effort
+    options = policy.models if model else policy.efforts
+    value = request.argument.strip()
+    words = value.split(None, 1)
+    keyword = bool(words and words[0].casefold() in {"group", "群默认"})
+    if keyword:
+        value = words[1].strip() if len(words) == 2 else ""
+    shared = model and policy.shared_model
+    group_default = keyword or (shared and inbound.endpoint.kind == "group")
+    global_model = shared and not group_default
+    key = conversation_key(inbound)
+    target_scope = inbound.endpoint.scope
+    if global_model:
+        # The policy already resolved what this conversation actually uses.
+        current = default
+    elif group_default:
+        current = await _store(services, store.get_scope_default if model else store.get_scope_member_default, target_scope)
+    else:
+        current = await _store(services, store.get_explicit, key)
+        if current is None and inbound.endpoint.kind == "group":
+            current = await _store(services, store.get_scope_default if model else store.get_scope_member_default, target_scope)
+    # Policy may hide a saved profile whose access has since been revoked.
+    if not model and current is None and policy.auto_effort:
+        displayed = f"自动（闲聊 `medium` / 提问 `{default or 'high'}`）"
+    else:
+        displayed = current if current is not None and current in options else default if default in options else "宿主默认"
+    if model:
+        inherited = "（本群未单独设置，跟随全局）" if shared and group_default and current is None else ""
+        usage = ("用 `/model <名字>` 切换本群模型，`/model 默认` 恢复跟随全局" if shared and group_default
+                 else "用 `/model <名字>` 切换")
+        return CommandResult("ok", f"## 当前模型\n\n`{displayed}`{inherited}\n\n## 可用模型\n\n" +
+            _model_list(options, displayed) + f"\n\n{usage}")
+    selected = "auto" if current is None and policy.auto_effort else displayed
+    available = options + ("auto",) if options else ()
+    items = "\n".join(f"- `{name}`" + ("（当前）" if name == selected else "") for name in available) or "无"
+    shown = displayed if selected == "auto" else f"`{displayed}`"
+    return CommandResult("ok", f"## 当前推理强度\n\n{shown}\n\n## 可用推理强度\n\n{items}\n\n用 `/effort <强度>` 切换")
+
+
 async def _setting_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
     if services.host_policy is None:
         return CommandResult("denied", "宿主尚未授权模型配置命令。")
@@ -373,7 +414,6 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
     read_allowed = policy.allow_model_read if model else policy.allow_effort_read
     change_allowed = group_default or (policy.allow_model_change if model else policy.allow_effort_change)
     label = "模型" if model else "推理强度"
-    default = policy.default_model if model else policy.default_effort
     options = policy.models if model else policy.efforts
     key = conversation_key(inbound)
     # Defaults are attached to the real endpoint, never a canonical alias.
@@ -381,31 +421,7 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
     if not value:
         if not read_allowed:
             return CommandResult("denied", "宿主未授权查看此模型配置。")
-        if global_model:
-            # The policy already resolved what this conversation actually uses.
-            current = default
-        elif group_default:
-            current = await _store(services, store.get_scope_default if model else store.get_scope_member_default, target_scope)
-        else:
-            current = await _store(services, store.get_explicit, key)
-            if current is None and inbound.endpoint.kind == "group":
-                current = await _store(services, store.get_scope_default if model else store.get_scope_member_default, target_scope)
-        # Policy may hide a saved profile whose access has since been revoked.
-        if not model and current is None and policy.auto_effort:
-            displayed = f"自动（闲聊 `medium` / 提问 `{default or 'high'}`）"
-        else:
-            displayed = current if current in options else default if default in options else "宿主默认"
-        if model:
-            inherited = "（本群未单独设置，跟随全局）" if shared and group_default and current is None else ""
-            usage = ("用 `/model <名字>` 切换本群模型，`/model 默认` 恢复跟随全局" if shared and group_default
-                     else "用 `/model <名字>` 切换")
-            return CommandResult("ok", f"## 当前模型\n\n`{displayed}`{inherited}\n\n## 可用模型\n\n" +
-                _model_list(options, displayed) + f"\n\n{usage}")
-        selected = "auto" if current is None and policy.auto_effort else displayed
-        available = options + ("auto",) if options else ()
-        items = "\n".join(f"- `{name}`" + ("（当前）" if name == selected else "") for name in available) or "无"
-        shown = displayed if selected == "auto" else f"`{displayed}`"
-        return CommandResult("ok", f"## 当前推理强度\n\n{shown}\n\n## 可用推理强度\n\n{items}\n\n用 `/effort <强度>` 切换")
+        return await _read_setting(request, inbound, services, policy, store)
     if not change_allowed:
         if global_model:
             return CommandResult("denied", "全局模型由宿主 owner 设置，其他人只能查看。")
