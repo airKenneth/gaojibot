@@ -295,9 +295,8 @@ class PgVectorBackend:
         with self._lock:
             if self._initialized:
                 return
-            with self._connect() as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(
+            with self._connect() as connection, connection.cursor() as cursor:
+                cursor.execute(
                         """
                         SELECT format_type(attribute.atttypid, attribute.atttypmod)
                         FROM pg_attribute AS attribute
@@ -310,19 +309,19 @@ class PgVectorBackend:
                           AND attribute.attname = 'embedding'
                         """
                         ,
-                        (self.schema,),
+                    (self.schema,),
+                )
+                row = cursor.fetchone()
+                expected = f"vector({self.dimensions})"
+                if row is None:
+                    raise RuntimeError(
+                        "semantic_documents is missing; run Alembic upgrade"
                     )
-                    row = cursor.fetchone()
-                    expected = f"vector({self.dimensions})"
-                    if row is None:
-                        raise RuntimeError(
-                            "semantic_documents is missing; run Alembic upgrade"
-                        )
-                    if str(row[0]) != expected:
-                        raise RuntimeError(
-                            "embedding dimensions do not match PostgreSQL schema: "
-                            f"expected {expected}, got {row[0]}"
-                        )
+                if str(row[0]) != expected:
+                    raise RuntimeError(
+                        "embedding dimensions do not match PostgreSQL schema: "
+                        f"expected {expected}, got {row[0]}"
+                    )
             self._initialized = True
 
     def _connect(self) -> Any:

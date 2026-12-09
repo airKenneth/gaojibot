@@ -272,11 +272,10 @@ class GatewayConnection:
 
         trace.on_request_redirect.append(reject_redirect)
         async with aiohttp.ClientSession(trace_configs=[trace], trust_env=False,
-                                         timeout=aiohttp.ClientTimeout(total=self.hello_timeout)) as session:
-            async with session.ws_connect(
-                url, autoping=True, heartbeat=None, max_msg_size=self.max_frame_bytes,
-            ) as ws:
-                yield _AiohttpSocket(ws)
+                                         timeout=aiohttp.ClientTimeout(total=self.hello_timeout)) as session, session.ws_connect(
+            url, autoping=True, heartbeat=None, max_msg_size=self.max_frame_bytes,
+        ) as ws:
+            yield _AiohttpSocket(ws)
 
     async def stop(self) -> None:
         self._stop.set()

@@ -141,16 +141,15 @@ async def _fetch(source: tuple, now: int, transport=None) -> list[dict]:
     async with asyncio.timeout(_SOURCE_FETCH_TIMEOUT_SECONDS):
         async with httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False,
                                      headers={"User-Agent": "gaoji-interest/1.0", "Accept": "application/rss+xml, application/xml",
-                                              "Accept-Encoding": "identity"}) as client:
-            async with client.stream("GET", source[1]) as response:
-                response.raise_for_status()
-                if response.headers.get("content-encoding", "identity").lower() != "identity":
-                    raise ValueError("rss_content_encoding")
-                data = bytearray()
-                async for chunk in response.aiter_raw():
-                    if len(data) + len(chunk) > MAX_BYTES:
-                        raise ValueError("rss_too_large")
-                    data.extend(chunk)
+                                              "Accept-Encoding": "identity"}) as client, client.stream("GET", source[1]) as response:
+            response.raise_for_status()
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise ValueError("rss_content_encoding")
+            data = bytearray()
+            async for chunk in response.aiter_raw():
+                if len(data) + len(chunk) > MAX_BYTES:
+                    raise ValueError("rss_too_large")
+                data.extend(chunk)
         return _parse_feed(bytes(data), source, now)
 
 

@@ -104,8 +104,8 @@
             {
                 "code": "reportPrivateUsage",
                 "range": {
-                    "startColumn": 32,
-                    "endColumn": 47,
+                    "startColumn": 28,
+                    "endColumn": 43,
                     "lineCount": 1
                 }
             },

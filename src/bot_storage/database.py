@@ -257,10 +257,9 @@ class PostgresDatabase:
 
     def healthcheck(self) -> None:
         try:
-            with self._pool.connection() as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute("SELECT 1")
-                    cursor.fetchone()
+            with self._pool.connection() as connection, connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
         except (psycopg.Error, PoolTimeout) as exc:
             raise DatabaseError("PostgreSQL health check failed") from exc
 
@@ -445,10 +444,9 @@ class PostgresDatabase:
             "SELECT version_num FROM {}.alembic_version"
         ).format(sql.Identifier(self.schema))
         try:
-            with self._pool.connection() as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(statement)
-                    row = cursor.fetchone()
+            with self._pool.connection() as connection, connection.cursor() as cursor:
+                cursor.execute(statement)
+                row = cursor.fetchone()
         except (psycopg.Error, PoolTimeout) as exc:
             raise DatabaseError(
                 "PostgreSQL schema is missing; run the Alembic upgrade first"
@@ -484,16 +482,15 @@ class _PostgresStoreConnection:
     ) -> StoreCursor:
         self._ensure_open()
         try:
-            with self._pool.connection() as connection:
-                with connection.cursor() as cursor:
-                    live = _LivePostgresCursor(cursor)
-                    live.execute(query, parameters)
-                    rows = live._remaining_rows()
-                    return _BufferedCursor(
-                        rows,
-                        rowcount=live.rowcount,
-                        lastrowid=live.lastrowid,
-                    )
+            with self._pool.connection() as connection, connection.cursor() as cursor:
+                live = _LivePostgresCursor(cursor)
+                live.execute(query, parameters)
+                rows = live._remaining_rows()
+                return _BufferedCursor(
+                    rows,
+                    rowcount=live.rowcount,
+                    lastrowid=live.lastrowid,
+                )
         except (psycopg.Error, PoolTimeout) as exc:
             raise DatabaseError("PostgreSQL query failed") from exc
 
