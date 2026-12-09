@@ -144,6 +144,9 @@ class VMLifecycle:
 
     async def _has_active_guest_jobs(self, sandbox_id: str) -> bool:
         try:
+            # A stopped container has no guest jobs and cannot answer the query.
+            if not await self.manager._running(sandbox_id):
+                return False
             code, out, _ = await self.manager._guest_exec(
                 sandbox_id,
                 '/run/current-system/sw/bin/systemctl',
