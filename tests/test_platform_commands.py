@@ -154,6 +154,18 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.text, f'已请求停止任务 `{info.task_id}`。')
         self.assertNotIn('\n', result.text)
 
+    async def test_model_setting_reports_policy_and_storage_failures_safely(self):
+        failing_policy = replace(self.services, host_policy=Mock(side_effect=RuntimeError("TEST_POLICY_FAILURE")))
+        result = await self.run_command("/model", services=failing_policy)
+        self.assertEqual(result.status, "unavailable")
+        self.assertNotIn("TEST_POLICY_FAILURE", result.text)
+
+        invalid_policy = replace(self.services, host_policy=lambda _: object())
+        self.assertEqual((await self.run_command("/model", services=invalid_policy)).status, "denied")
+
+        missing_store = replace(self.services, model_preferences=None)
+        self.assertEqual((await self.run_command("/model", services=missing_store)).status, "unavailable")
+
     async def test_missing_host_policy_and_platform_owner_cannot_change_models(self):
         inbound = replace(message(), platform_role="owner")
         services = replace(self.services, host_policy=None)
