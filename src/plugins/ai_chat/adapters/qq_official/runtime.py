@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 import inspect
 import hashlib
@@ -11,7 +12,10 @@ import logging
 import re
 import traceback
 from types import SimpleNamespace
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from ...execution_control import ConversationTasks
 
 from src.bot_storage import DatabaseCalls, DatabaseError
 from src.plugins.ai_chat.delivery import DeliveryStore
@@ -67,6 +71,16 @@ _OFFICIAL_CLEANUP_INTERVAL_SECONDS = 60
 _OFFICIAL_AGENT_RESULT_SCAN_INTERVAL_SECONDS = 5
 # Maintain file services every thirty seconds.
 _OFFICIAL_FILE_SCAN_INTERVAL_SECONDS = 30
+
+
+@dataclass
+class _ServeState:
+    session_id: str | None
+    work: ConversationTasks
+    active_turns: set[asyncio.Task[None]]
+    active_by_endpoint: dict[str, SimpleNamespace]
+    interrupted: list[SimpleNamespace]
+    self_identity_attempted: bool = False
 
 
 class _FencedToken:
@@ -356,341 +370,374 @@ class OfficialRuntime:
             # Supervisor logs its exception; only a fixed safe diagnostic leaves.
             raise RuntimeError("Official ingress lifecycle failed") from None
 
+    async def _dispatch_serve_frame(self, frame, token, state, gateway):
+        if frame.get("t") == "READY":
+            data = frame.get("d")
+            state.session_id = data.get("session_id") if isinstance(data, dict) else None
+        await self._ensure_current(token)
+        accepted = await self._calls(self.store.accept, frame, token=token,
+                                     session_id=state.session_id, ledger=self.ledger)
+        observe(self.observer, 'inbox', accepted.disposition)
+        if accepted.inbox_id:
+            data = frame.get('d') if isinstance(frame.get('d'), dict) else {}
+            group = data.get('group_openid')
+            author = data.get('author') if isinstance(data.get('author'), dict) else {}
+            native = group or author.get('user_openid', '')
+            self.logger.info(f"QQ receive kind={'group' if group else 'private'} "
+                f"endpoint={hashlib.sha256(str(native).encode()).hexdigest()[:12]} "
+                f"type={frame.get('t')} at={frame.get('t')=='GROUP_AT_MESSAGE_CREATE'} result={accepted.disposition}")
+        if frame.get("t") == "READY":
+            def record_ready():
+                with self.store.transaction() as cursor:
+                    return observe_ready(cursor, token, frame, int(self.store.clock()))
+            identity_result = await self._calls(record_ready)
+            if identity_result.status == "unknown" and not state.self_identity_attempted and self.sender is not None:
+                state.self_identity_attempted = True
+                # This authenticated account self-read is a fallback for a
+                # READY without complete identity evidence. A rejection or
+                # unsupported response leaves sending disabled, never guessed.
+                try:
+                    async with asyncio.timeout(QQ_SELF_IDENTITY_REQUEST_TIMEOUT_SECONDS):
+                        own = await self.sender.rest.request("GET", "/users/@me")
+                except (QQAPIError, TimeoutError):
+                    pass
+                else:
+                    def record_self():
+                        with self.store.transaction() as cursor:
+                            return observe_self_api(cursor, token, own, int(self.store.clock()))
+                    await self._calls(record_self)
+        if accepted.ingested is not None:
+            await self._run_accepted_inbox(accepted.inbox_id, accepted.ingested, token, state, gateway)
+        if self.sender is not None:
+            self.sender.wake()
+        if accepted.binding is not None and accepted.binding.effect is None and self.sender is not None:
+            from ...message_ir import MessageBody, TextNode
+            from ...platform_types import EndpointKey, ActorKey
+            from .renderer import render_plan
+            def reply_binding():
+                with self.store.transaction() as cursor:
+                    source = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=%s',
+                                            (accepted.inbox_id,)).fetchone()
+                    endpoint = EndpointKey.parse(source['endpoint_key'])
+                    self.outbox.enqueue(token,
+                        rendered=render_plan(MessageBody((TextNode(0, accepted.binding.message),)), endpoint,
+                                             markdown=True),
+                        requester=ActorKey.parse(source['control_actor_key']),
+                        logical_key='binding-reply:' + accepted.inbox_id,
+                        source_scope_key=endpoint.scope.key, expires_at=int(self.store.clock()) + 300,
+                        source_native_message_id=source['native_message_id'],
+                        control_reply_id=accepted.inbox_id, transaction_cursor=cursor)
+            await self._calls(reply_binding)
+            self.sender.wake()
+        if accepted.binding is not None and accepted.binding.effect is not None:
+            await self._deliver_binding(token, accepted.binding.effect)
+        if accepted.binding is not None and accepted.binding.status == 'confirmed' and self.sender is not None:
+            await self.sender.refresh_bound_groups()
+
+    async def _resume_serve_turns(self, state, token, gateway):
+        if not state.interrupted or gateway.state != 'ready':
+            return
+        def verified():
+            with self.store.transaction() as cursor:
+                return snapshot(cursor, self.loaded.account) is not None
+        if await self._calls(verified):
+            while state.interrupted:
+                await self._dispatch_serve_turn(state.interrupted.pop(0), state)
+
+    async def _run_accepted_inbox(self, inbox_id, result, token, state, gateway):
+        await self._resume_serve_turns(state, token, gateway)
+        observe(self.observer, 'ingest', result.status)
+        if result.status != 'processed' or result.echo_state != 'not_echo':
+            return
+        if result.conversation_control:
+            self._serve_control_changed(state, result.endpoint_key, result.conversation_control)
+        if not result.reply_requested:
+            return
+        source = SimpleNamespace(
+            inbox_id=inbox_id, batch_message_ids=(), job_id=None,
+            payload={'inbox_id': inbox_id, 'proactive_reason': ''}, lease_owner=token.holder_id,
+            lease_generation=1, attempts=1, endpoint=result.endpoint_key,
+            conversation_generation=result.conversation_generation,
+            canonical_message_id=result.canonical_message_id,
+            proactive_reason="",
+            command=result.turn_text.lstrip().startswith(('/', '!')),
+        )
+        await self._dispatch_serve_turn(source, state)
+
+    async def _dispatch_serve_turn(self, source, state):
+        if not source.command:
+            running_state = state.active_by_endpoint.get(source.endpoint)
+            if running_state is not None and running_state.conversation_generation == source.conversation_generation:
+                running_state.pending.append(source)
+                return
+
+            active_state = SimpleNamespace(
+                endpoint=source.endpoint,
+                conversation_generation=source.conversation_generation,
+                pending=[],
+            )
+            state.active_by_endpoint[source.endpoint] = active_state
+
+            async def run_chat_actor():
+                current = source
+                try:
+                    while current is not None:
+                        current.payload = {**current.payload, 'mid_turn_pending': active_state}
+                        with state.work.track(current.endpoint, current.conversation_generation):
+                            try:
+                                if self.turn_consumer is not None:
+                                    await self.turn_consumer(current)
+                            except asyncio.CancelledError:
+                                raise
+                            except Exception as error:  # noqa: BLE001  # report this turn failure and continue the account actor
+                                frames = [(frame.name, frame.lineno) for frame in traceback.extract_tb(error.__traceback__)[-4:]]
+                                self.logger.warning(f'QQ turn error={type(error).__name__} frames={frames}')
+                        if active_state.pending:
+                            current = active_state.pending.pop(0)
+                        else:
+                            current = None
+                finally:
+                    if state.active_by_endpoint.get(source.endpoint) is active_state:
+                        state.active_by_endpoint.pop(source.endpoint, None)
+
+            task = asyncio.create_task(run_chat_actor())  # noqa: TID251  # active_turns owns this actor; _run cancels and gathers all active turns
+            state.active_turns.add(task)
+            task.add_done_callback(state.active_turns.discard)
+            return
+
+        async def run_control_turn():
+            # Control and inspection commands never queue behind a model.
+            try:
+                if self.turn_consumer is not None:
+                    await self.turn_consumer(source)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:  # noqa: BLE001  # report this control-turn failure and preserve account service
+                frames = [(frame.name, frame.lineno) for frame in traceback.extract_tb(error.__traceback__)[-4:]]
+                self.logger.warning(f'QQ turn error={type(error).__name__} frames={frames}')
+        task = asyncio.create_task(run_control_turn())  # noqa: TID251  # active_turns owns this turn; _run cancels and gathers all active turns
+        state.active_turns.add(task)
+        task.add_done_callback(state.active_turns.discard)
+
+    async def _wake_serve_proactive_turn(self, state, token, *, inbox_id: str, endpoint: str,
+                                         conversation_generation: int, canonical_message_id: int | None = None,
+                                         reason: str = ""):
+        from ...execution_control import active_job_fence
+        source = SimpleNamespace(
+            inbox_id=inbox_id, batch_message_ids=(), job_id=None,
+            payload={'inbox_id': inbox_id, 'proactive_reason': reason}, lease_owner=token.holder_id,
+            lease_generation=1, attempts=1, endpoint=endpoint,
+            conversation_generation=conversation_generation,
+            canonical_message_id=canonical_message_id,
+            proactive_reason=reason,
+            command=False,
+        )
+        fence_reset = active_job_fence.set(None)
+        try:
+            await self._dispatch_serve_turn(source, state)
+        finally:
+            active_job_fence.reset(fence_reset)
+
+    def _forget_serve_pending(self, state, endpoint, *, before_generation=None):
+        current = state.active_by_endpoint.get(endpoint)
+        if current is not None and (before_generation is None or current.conversation_generation < before_generation):
+            current.pending.clear()
+
+    def _serve_control_changed(self, state, endpoint, receipt):
+        if receipt['status'] != 'ok':
+            return
+        state.work.cancel_jobs(receipt.get('cancelled_job_ids', ()))
+        if receipt['action'] == 'stop':
+            generation = receipt['generation']
+            state.work.interrupt(endpoint, before_generation=generation)
+            self._forget_serve_pending(state, endpoint, before_generation=generation)
+
+    async def _reconcile_serve_controls(self, state, token):
+        # Also observes changes made through another host's admin process.
+        endpoints = {item.endpoint for item in state.work.active.values()} | set(state.active_by_endpoint)
+        jobs = tuple({item.job_id for item in state.work.active.values() if item.job_id is not None})
+        if not endpoints:
+            return
+        def read():
+            from ...platform_types import EndpointKey
+            from ...platform_delivery.conversation_control import state as conversation_state
+            with self.store.transaction() as cursor:
+                generations = {key: conversation_state(cursor, EndpointKey.parse(key))['stop_generation']
+                               for key in endpoints}
+                cancelled = cursor.execute(
+                    'SELECT job_id FROM background_jobs WHERE state=\'cancelled\' AND job_id IN (' +
+                    ','.join('%s' for _ in jobs) + ')', jobs).fetchall() if jobs else ()
+                return generations, {row['job_id'] for row in cancelled}
+        generations, cancelled = await self._calls(read)
+        state.work.cancel_jobs(cancelled)
+        for endpoint, generation in generations.items():
+            state.work.interrupt(endpoint, before_generation=generation)
+            self._forget_serve_pending(state, endpoint, before_generation=generation)
+
+    async def _probe_serve_account(self, lease, token):
+        while not self._stopping:
+            if not await self._lease_calls(lease.probe):
+                raise LeaseLost("Official account lease was lost")
+            await asyncio.sleep(self.probe_seconds)
+
+    async def _monitor_serve(self, state, token, gateway):
+        loop = asyncio.get_running_loop()
+        next_purge = 0.0
+        next_result_scan = 0.0
+        next_file_scan = 0.0
+        while not self._stopping:
+            await self._resume_serve_turns(state, token, gateway)
+            await self._reconcile_serve_controls(state, token)
+            if loop.time() >= next_purge:
+                try:
+                    deleted = await self._calls(self.store.purge_terminal_payloads, token)
+                except Exception:
+                    observe(self.observer, 'cleanup', 'failed')
+                    raise
+                observe(self.observer, 'cleanup', 'completed', count=deleted)
+                next_purge = loop.time() + _OFFICIAL_CLEANUP_INTERVAL_SECONDS
+            if self.services.agent_service is not None and loop.time() >= next_result_scan:
+                await self.services.agent_service.reconcile()
+                next_result_scan = loop.time() + _OFFICIAL_AGENT_RESULT_SCAN_INTERVAL_SECONDS
+            if self.services.vm_session is not None:
+                await self.services.vm_session.maintain()
+            if self.services.file_service is not None and loop.time() >= next_file_scan:
+                await self.services.file_service.maintain()
+                next_file_scan = loop.time() + _OFFICIAL_FILE_SCAN_INTERVAL_SECONDS
+            await asyncio.sleep(self.probe_seconds)
+
+    async def _attention_serve_worker(self, background, gateway):
+        while not self._stopping:
+            if gateway.state == 'ready':
+                await background.proactive.glance()
+            await asyncio.sleep(self.probe_seconds)
+
+    async def _setup_serve_services(self, gateway, resources, token, state):
+        if self.migration_factory is not None:
+            from .host_services import OfficialHostSession
+            migration = await self._optional_feature('projects', self.migration_factory, self, token)
+            if migration is not None:
+                if not isinstance(migration, OfficialHostSession):
+                    raise RuntimeError('official_migration_service_invalid')
+                async def close_migration():
+                    try:
+                        await migration.close()
+                    finally:
+                        self.services.vm_session = None
+                resources.push_async_callback(close_migration)
+                await self._calls(migration.attach)
+                self.services.vm_session = migration
+        rest = gateway.rest_client
+        if isinstance(rest, RestClient):
+            from .sender import OfficialSender
+            self.sender = OfficialSender(self.loaded.account, token, self.outbox, rest, self.ledger,
+                journal=self.journal, database_calls=self._calls, observer=self.observer,
+                ensure_current=lambda: self._ensure_current(token))
+            await self.sender.recover()
+            await self.sender.refresh_bound_groups()
+        if self.file_services_factory is not None and isinstance(rest, RestClient):
+            service = await self._optional_feature('files', self.file_services_factory, self, token, rest)
+            if service is not None:
+                self.services.file_service = service
+
+                async def close_files():
+                    try:
+                        await service.close()
+                    finally:
+                        self.services.file_service = None
+
+                resources.push_async_callback(close_files)
+        if self.media_factory is not None:
+            media = await self._optional_feature('media', self.media_factory, self, token)
+            self.services.media_service = media
+            if media is not None:
+                async def close_media():
+                    try:
+                        await media.close()
+                    finally:
+                        self.services.media_service = None
+                resources.push_async_callback(close_media)
+        background = (await self._optional_feature('background', self.background_factory, self, token)
+            if self.background_factory is not None else None)
+        if background is None:
+            from .native_background import NativeBackgroundService
+            background = NativeBackgroundService(runtime=self, token=token)
+            background.attach()
+        self.services.background_service = background
+
+        async def close_background():
+            try:
+                await background.close()
+            finally:
+                self.services.background_service = None
+        resources.push_async_callback(close_background)
+        agent_worker = None
+        if self.application is not None:
+            from .background_factory import background_agents
+            self.services.agent_service = background_agents(self, token, self.application)
+            resources.push_async_callback(self.services.agent_service.close)
+            await self._calls(self.services.agent_service.store.recover, token.account_key)
+            await self.services.agent_service.start()
+            agent_worker = DurableJobWorker(self.jobs, logger=self.logger,
+                poll_seconds=_OFFICIAL_DURABLE_JOB_POLL_INTERVAL_SECONDS,
+                concurrency=3, per_scope_limit=3, database_calls=self._calls)
+            agent_worker.register(account_job_kind("agent", self.loaded.account.key),
+                                  self.services.agent_service.execute)
+        factory = self.turn_consumer_factory
+        if factory is None and self.application is not None:
+            from .turns import build_turn_consumer
+            factory = lambda current, lease_token: build_turn_consumer(current, lease_token, self.application)
+        if factory is not None:
+            self.turn_consumer = factory(self, token)
+        from ...message_vector_worker import build_worker as build_vector_worker
+        vector_worker = await self._optional_feature('semantic', build_vector_worker, self, token)
+        return background, agent_worker, vector_worker
+
     async def _serve(self, lease, token, checkpoint):
-        session_id = checkpoint.session_id if checkpoint is not None else None
         from ...execution_control import ConversationTasks
-        work = self.conversation_tasks = ConversationTasks()
-        active_turns = set()
-        active_by_endpoint = self.active_conversation_turns = {}
-        self_identity_attempted = False
+        state = _ServeState(
+            session_id=checkpoint.session_id if checkpoint is not None else None,
+            work=ConversationTasks(), active_turns=set(), active_by_endpoint={},
+            interrupted=[],
+        )
+        self.conversation_tasks = state.work
+        self.active_conversation_turns = state.active_by_endpoint
 
         async def on_checkpoint(value):
             await self._calls(self.store.checkpoint_callback, token, value)
 
         async def on_dispatch(frame):
-            nonlocal session_id, self_identity_attempted
-            if frame.get("t") == "READY":
-                data = frame.get("d")
-                session_id = data.get("session_id") if isinstance(data, dict) else None
-            await self._ensure_current(token)
-            accepted = await self._calls(self.store.accept, frame, token=token, session_id=session_id, ledger=self.ledger)
-            observe(self.observer, 'inbox', accepted.disposition)
-            if accepted.inbox_id:
-                data=frame.get('d') if isinstance(frame.get('d'),dict) else {}
-                group=data.get('group_openid')
-                author=data.get('author') if isinstance(data.get('author'),dict) else {}
-                native=group or author.get('user_openid','')
-                self.logger.info(f"QQ receive kind={'group' if group else 'private'} "
-                    f"endpoint={hashlib.sha256(str(native).encode()).hexdigest()[:12]} "
-                    f"type={frame.get('t')} at={frame.get('t')=='GROUP_AT_MESSAGE_CREATE'} result={accepted.disposition}")
-            if frame.get("t") == "READY":
-                def record_ready():
-                    with self.store.transaction() as cursor:
-                        return observe_ready(cursor, token, frame, int(self.store.clock()))
-                identity_result = await self._calls(record_ready)
-                if identity_result.status == "unknown" and not self_identity_attempted and self.sender is not None:
-                    self_identity_attempted = True
-                    # This authenticated account self-read is a fallback for a
-                    # READY without complete identity evidence. A rejection or
-                    # unsupported response leaves sending disabled, never guessed.
-                    try:
-                        async with asyncio.timeout(QQ_SELF_IDENTITY_REQUEST_TIMEOUT_SECONDS):
-                            own = await self.sender.rest.request("GET", "/users/@me")
-                    except (QQAPIError, TimeoutError):
-                        pass
-                    else:
-                        def record_self():
-                            with self.store.transaction() as cursor:
-                                return observe_self_api(cursor, token, own, int(self.store.clock()))
-                        await self._calls(record_self)
-            if accepted.ingested is not None:
-                await run_inbox(accepted.inbox_id, accepted.ingested)
-            if self.sender is not None:
-                self.sender.wake()
-            if accepted.binding is not None and accepted.binding.effect is None and self.sender is not None:
-                from ...message_ir import MessageBody, TextNode
-                from ...platform_types import EndpointKey, ActorKey
-                from .renderer import render_plan
-                def reply_binding():
-                    with self.store.transaction() as cursor:
-                        source = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=%s', (accepted.inbox_id,)).fetchone()
-                        endpoint = EndpointKey.parse(source['endpoint_key'])
-                        self.outbox.enqueue(token, rendered=render_plan(MessageBody((TextNode(0, accepted.binding.message),)), endpoint, markdown=True),
-                            requester=ActorKey.parse(source['control_actor_key']), logical_key='binding-reply:'+accepted.inbox_id,
-                            source_scope_key=endpoint.scope.key, expires_at=int(self.store.clock())+300,
-                            source_native_message_id=source['native_message_id'], control_reply_id=accepted.inbox_id, transaction_cursor=cursor)
-                await self._calls(reply_binding)
-                self.sender.wake()
-            if accepted.binding is not None and accepted.binding.effect is not None:
-                await self._deliver_binding(token, accepted.binding.effect)
-            if accepted.binding is not None and accepted.binding.status == 'confirmed' and self.sender is not None:
-                await self.sender.refresh_bound_groups()
+            await self._dispatch_serve_frame(frame, token, state, gateway)
 
-        async def resume_ready_turns():
-            if not interrupted or gateway.state != 'ready':
-                return
-            def verified():
-                with self.store.transaction() as cursor:
-                    return snapshot(cursor, self.loaded.account) is not None
-            if await self._calls(verified):
-                while interrupted:
-                    await dispatch_turn(interrupted.pop(0))
-
-        async def run_inbox(inbox_id, result):
-            await resume_ready_turns()
-            observe(self.observer, 'ingest', result.status)
-            if result.status != 'processed' or result.echo_state != 'not_echo':
-                return
-            if result.conversation_control:
-                on_control(result.endpoint_key, result.conversation_control)
-            if not result.reply_requested:
-                return
-            source = SimpleNamespace(
-                inbox_id=inbox_id, batch_message_ids=(), job_id=None,
-                payload={'inbox_id': inbox_id, 'proactive_reason': ''}, lease_owner=token.holder_id,
-                lease_generation=1, attempts=1, endpoint=result.endpoint_key,
-                conversation_generation=result.conversation_generation,
-                canonical_message_id=result.canonical_message_id,
-                proactive_reason="",
-                command=result.turn_text.lstrip().startswith(('/', '!')),
-            )
-            await dispatch_turn(source)
-
-        async def dispatch_turn(source):
-            if not source.command:
-                running_state = active_by_endpoint.get(source.endpoint)
-                if running_state is not None and running_state.conversation_generation == source.conversation_generation:
-                    running_state.pending.append(source)
-                    return
-
-                active_state = SimpleNamespace(
-                    endpoint=source.endpoint,
-                    conversation_generation=source.conversation_generation,
-                    pending=[],
-                )
-                active_by_endpoint[source.endpoint] = active_state
-
-                async def run_chat_actor():
-                    current = source
-                    try:
-                        while current is not None:
-                            current.payload = {**current.payload, 'mid_turn_pending': active_state}
-                            with work.track(current.endpoint, current.conversation_generation):
-                                try:
-                                    if self.turn_consumer is not None:
-                                        await self.turn_consumer(current)
-                                except asyncio.CancelledError:
-                                    raise
-                                except Exception as error:  # noqa: BLE001  # report this turn failure and continue the account actor
-                                    frames = [(frame.name, frame.lineno) for frame in traceback.extract_tb(error.__traceback__)[-4:]]
-                                    self.logger.warning(f'QQ turn error={type(error).__name__} frames={frames}')
-                            if active_state.pending:
-                                current = active_state.pending.pop(0)
-                            else:
-                                current = None
-                    finally:
-                        if active_by_endpoint.get(source.endpoint) is active_state:
-                            active_by_endpoint.pop(source.endpoint, None)
-
-                task = asyncio.create_task(run_chat_actor())  # noqa: TID251  # active_turns owns this actor; _run cancels and gathers all active turns
-                active_turns.add(task)
-                task.add_done_callback(active_turns.discard)
-                return
-
-            async def run():
-                # Control and inspection commands never queue behind a model.
-                try:
-                    if self.turn_consumer is not None:
-                        await self.turn_consumer(source)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as error:  # noqa: BLE001  # report this control-turn failure and preserve account service
-                    frames = [(frame.name, frame.lineno) for frame in traceback.extract_tb(error.__traceback__)[-4:]]
-                    self.logger.warning(f'QQ turn error={type(error).__name__} frames={frames}')
-            task = asyncio.create_task(run())  # noqa: TID251  # active_turns owns this turn; _run cancels and gathers all active turns
-            active_turns.add(task)
-            task.add_done_callback(active_turns.discard)
-
-        async def wake_proactive_turn(*, inbox_id: str, endpoint: str, conversation_generation: int,
-                                      canonical_message_id: int | None = None, reason: str = ""):
-            from ...execution_control import active_job_fence
-            source = SimpleNamespace(
-                inbox_id=inbox_id, batch_message_ids=(), job_id=None,
-                payload={'inbox_id': inbox_id, 'proactive_reason': reason}, lease_owner=token.holder_id,
-                lease_generation=1, attempts=1, endpoint=endpoint,
+        async def wake_proactive_turn(*, inbox_id: str, endpoint: str,
+                                      conversation_generation: int,
+                                      canonical_message_id: int | None = None,
+                                      reason: str = ""):
+            await self._wake_serve_proactive_turn(
+                state, token, inbox_id=inbox_id, endpoint=endpoint,
                 conversation_generation=conversation_generation,
-                canonical_message_id=canonical_message_id,
-                proactive_reason=reason,
-                command=False,
+                canonical_message_id=canonical_message_id, reason=reason,
             )
-            fence_reset = active_job_fence.set(None)
-            try:
-                await dispatch_turn(source)
-            finally:
-                active_job_fence.reset(fence_reset)
 
         self.wake_proactive_turn = wake_proactive_turn
-
-        def forget_pending(endpoint, *, before_generation=None):
-            st = active_by_endpoint.get(endpoint)
-            if st is not None and (before_generation is None or st.conversation_generation < before_generation):
-                st.pending.clear()
-
-        def on_control(endpoint, receipt):
-            if receipt['status'] != 'ok':
-                return
-            work.cancel_jobs(receipt.get('cancelled_job_ids',()))
-            if receipt['action']=='stop':
-                generation = receipt['generation']
-                work.interrupt(endpoint,before_generation=generation)
-                forget_pending(endpoint,before_generation=generation)
         loop = asyncio.get_running_loop()
-        self.control_changed = lambda endpoint,receipt: loop.call_soon_threadsafe(on_control,endpoint,receipt)
-
-        async def reconcile_controls():
-            # Also observes changes made through another host's admin process.
-            endpoints = {item.endpoint for item in work.active.values()} | set(active_by_endpoint)
-            jobs = tuple({item.job_id for item in work.active.values() if item.job_id is not None})
-            if not endpoints:
-                return
-            def read():
-                from ...platform_types import EndpointKey
-                from ...platform_delivery.conversation_control import state
-                with self.store.transaction() as cursor:
-                    generations = {key:state(cursor,EndpointKey.parse(key))['stop_generation'] for key in endpoints}
-                    cancelled = cursor.execute('SELECT job_id FROM background_jobs WHERE state=\'cancelled\' AND job_id IN ('+
-                        ','.join('%s' for _ in jobs)+')',jobs).fetchall() if jobs else ()
-                    return generations,{row['job_id'] for row in cancelled}
-            generations,cancelled = await self._calls(read)
-            work.cancel_jobs(cancelled)
-            for endpoint,generation in generations.items():
-                work.interrupt(endpoint,before_generation=generation)
-                forget_pending(endpoint,before_generation=generation)
-
-        async def probe_account():
-            while not self._stopping:
-                if not await self._lease_calls(lease.probe):
-                    raise LeaseLost("Official account lease was lost")
-                await asyncio.sleep(self.probe_seconds)
-
-        async def monitor():
-            loop = asyncio.get_running_loop()
-            next_purge = 0.0
-            next_result_scan = 0.0
-            next_file_scan = 0.0
-            while not self._stopping:
-                await resume_ready_turns()
-                await reconcile_controls()
-                if loop.time() >= next_purge:
-                    try:
-                        deleted = await self._calls(self.store.purge_terminal_payloads, token)
-                    except Exception:
-                        observe(self.observer, 'cleanup', 'failed')
-                        raise
-                    observe(self.observer, 'cleanup', 'completed', count=deleted)
-                    next_purge = loop.time() + _OFFICIAL_CLEANUP_INTERVAL_SECONDS
-                if self.services.agent_service is not None and loop.time() >= next_result_scan:
-                    await self.services.agent_service.reconcile()
-                    next_result_scan = loop.time() + _OFFICIAL_AGENT_RESULT_SCAN_INTERVAL_SECONDS
-                if self.services.vm_session is not None:
-                    await self.services.vm_session.maintain()
-                if self.services.file_service is not None and loop.time() >= next_file_scan:
-                    await self.services.file_service.maintain()
-                    next_file_scan = loop.time() + _OFFICIAL_FILE_SCAN_INTERVAL_SECONDS
-                await asyncio.sleep(self.probe_seconds)
-
-        async def attention_worker():
-            while not self._stopping:
-                if gateway.state == 'ready':
-                    await background.proactive.glance()
-                await asyncio.sleep(self.probe_seconds)
+        self.control_changed = lambda endpoint, receipt: loop.call_soon_threadsafe(
+            self._serve_control_changed, state, endpoint, receipt)
 
         async with self.protocol_factory(self.loaded, checkpoint=checkpoint, on_checkpoint=on_checkpoint,
                                          ensure_current=lambda: self._ensure_current(token)) as gateway, AsyncExitStack() as resources:
             self._gateway = gateway
             gateway.observer = self.observer
             gateway.message_gap_at = self._message_gap_at
-            if self.migration_factory is not None:
-                from .host_services import OfficialHostSession
-                migration = await self._optional_feature('projects', self.migration_factory, self, token)
-                if migration is not None:
-                    if not isinstance(migration, OfficialHostSession):
-                        raise RuntimeError('official_migration_service_invalid')
-                    async def close_migration():
-                        try:
-                            await migration.close()
-                        finally:
-                            self.services.vm_session = None
-                    resources.push_async_callback(close_migration)
-                    await self._calls(migration.attach)
-                    self.services.vm_session = migration
-            rest = gateway.rest_client
-            if isinstance(rest, RestClient):
-                from .sender import OfficialSender
-                self.sender = OfficialSender(self.loaded.account, token, self.outbox, rest, self.ledger,
-                    journal=self.journal, database_calls=self._calls, observer=self.observer,
-                    ensure_current=lambda: self._ensure_current(token))
-                await self.sender.recover()
-                await self.sender.refresh_bound_groups()
-            if self.file_services_factory is not None and isinstance(rest, RestClient):
-                service = await self._optional_feature('files', self.file_services_factory, self, token, rest)
-                if service is not None:
-                    self.services.file_service = service
-
-                    async def close_files():
-                        try:
-                            await service.close()
-                        finally:
-                            self.services.file_service = None
-
-                    resources.push_async_callback(close_files)
-            if self.media_factory is not None:
-                media = await self._optional_feature('media', self.media_factory, self, token)
-                self.services.media_service = media
-                if media is not None:
-                    async def close_media():
-                        try:
-                            await media.close()
-                        finally:
-                            self.services.media_service = None
-                    resources.push_async_callback(close_media)
-            background = (await self._optional_feature('background', self.background_factory, self, token)
-                if self.background_factory is not None else None)
-            if background is None:
-                from .native_background import NativeBackgroundService
-                background = NativeBackgroundService(runtime=self, token=token)
-                background.attach()
-            self.services.background_service = background
-            async def close_background():
-                try:
-                    await background.close()
-                finally:
-                    self.services.background_service = None
-            resources.push_async_callback(close_background)
-            factory = self.turn_consumer_factory
-            agent_worker = None
-            if self.application is not None:
-                from .background_factory import background_agents
-                self.services.agent_service = background_agents(self, token, self.application)
-                resources.push_async_callback(self.services.agent_service.close)
-                await self._calls(self.services.agent_service.store.recover, token.account_key)
-                await self.services.agent_service.start()
-                agent_worker = DurableJobWorker(self.jobs, logger=self.logger, poll_seconds=_OFFICIAL_DURABLE_JOB_POLL_INTERVAL_SECONDS,
-                    concurrency=3, per_scope_limit=3, database_calls=self._calls)
-                agent_worker.register(account_job_kind("agent", self.loaded.account.key), self.services.agent_service.execute)
-            if factory is None and self.application is not None:
-                from .turns import build_turn_consumer
-                factory = lambda current, lease_token: build_turn_consumer(current, lease_token, self.application)
-            if factory is not None:
-                self.turn_consumer = factory(self, token)
-            from ...message_vector_worker import build_worker as build_vector_worker
-            vector_worker = await self._optional_feature('semantic',build_vector_worker,self,token)
+            background, agent_worker, vector_worker = await self._setup_serve_services(
+                gateway, resources, token, state)
             self.state, self.reason = "running", "receiving_events"
-            interrupted = await self._calls(self._recover_interrupted_turns, token)
-            tasks = [asyncio.create_task(gateway.run(on_dispatch)), asyncio.create_task(probe_account()),  # noqa: TID251  # _run races account loops and cancels/gathers every task in finally
-                     asyncio.create_task(monitor())]  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
+            state.interrupted = await self._calls(self._recover_interrupted_turns, token)
+            tasks = [asyncio.create_task(gateway.run(on_dispatch)),  # noqa: TID251  # _run races account loops and cancels/gathers every task in finally
+                     asyncio.create_task(self._probe_serve_account(lease, token)),  # noqa: TID251  # _run races account loops and cancels/gathers every task in finally
+                     asyncio.create_task(self._monitor_serve(state, token, gateway))]  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if background.proactive is not None:
-                tasks.append(asyncio.create_task(attention_worker()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
+                tasks.append(asyncio.create_task(self._attention_serve_worker(background, gateway)))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if self.sender is not None:
                 tasks.append(asyncio.create_task(self.sender.run()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if agent_worker is not None:
@@ -708,10 +755,10 @@ class OfficialRuntime:
                     self.state, self.reason = "paused", reason
             finally:
                 self._gateway = None
-                active_by_endpoint.clear()
-                for turn in tuple(active_turns):
+                state.active_by_endpoint.clear()
+                for turn in tuple(state.active_turns):
                     turn.cancel()
-                await asyncio.gather(*tuple(active_turns), return_exceptions=True)
+                await asyncio.gather(*tuple(state.active_turns), return_exceptions=True)
                 self._token = None
                 try:
                     await gateway.stop()
