@@ -56,13 +56,16 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelled_result_does_not_send_its_path(self):
         await self.exercise_background(cancelled=True)
 
+    async def test_agent_cancel_requires_job_number(self):
+        await self.exercise_background(cancel_without_job=True)
+
     async def test_text_report_is_delivered_verbatim_without_model_or_file_tools(self):
         await self.exercise_background(structured=True)
 
     async def test_question_can_still_steer_running_job(self):
         await self.exercise_background(question=True)
 
-    async def exercise_background(self, *, steer_error=None,semantic=False,cancelled=False,structured=False,question=False,wrap_up=False,prompt_snapshot=False):
+    async def exercise_background(self, *, steer_error=None,semantic=False,cancelled=False,structured=False,question=False,wrap_up=False,prompt_snapshot=False,cancel_without_job=False):
         f = ExecutionFixture('runTest')
         f.setUp()
         self.addCleanup(f.doCleanups)
@@ -119,6 +122,9 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
         turn.search_terms = ['TEST question']
         turn.search_found = ['https://example.test/found?token=TEST_SECRET']
         turn.search_read = ['https://example.test/read?key=TEST_SECRET']
+        if cancel_without_job:
+            with self.assertRaisesRegex(ValueError, '请提供要停止的 job#编号。'):
+                await service.control(turn, 'agent_cancel', {})
         brief = {'task': 'TEST paraphrase research', 'acceptance': 'TEST cite the original wording and source', 'title': 'TEST research'}
         if wrap_up:
             receipts = []

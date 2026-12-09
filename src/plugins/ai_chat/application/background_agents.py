@@ -198,6 +198,7 @@ class BackgroundAgents:
                     )
                     return view(row, int(self.clock()))
                 number = job_number(arguments['job']) if arguments.get('job') else None
+                row = None
                 if number is not None:
                     row = self.store.get(number)
                     if row is None or row['endpoint_key'] != inbound.endpoint.key:
@@ -211,6 +212,10 @@ class BackgroundAgents:
                     self.store.steer(number, inbound.endpoint.key, inbound.actor.key, str(arguments['message']))
                     return {'job': arguments['job'], 'steered': True}
                 if name == 'agent_cancel':
+                    if number is None:
+                        raise ValueError('请提供要停止的 job#编号。')
+                    if row is None:
+                        raise ValueError('找不到当前会话里的该任务。')
                     is_privileged = inbound.platform_role in {'owner', 'admin'} or self.host_owner(cursor, inbound.endpoint, inbound.actor)
                     if not is_privileged and row['actor_key'] != inbound.actor.key:
                         raise ValueError('只能停止自己发起的任务（群主或管理员可停止本群任意任务）。')
@@ -222,14 +227,16 @@ class BackgroundAgents:
                     }
                 jobs = [view(row, int(self.clock())) for row in rows]
                 if name == 'agent_status' and number is not None:
+                    if row is None:
+                        raise ValueError('找不到当前会话里的该任务。')
                     receipts = receipt_details(cursor, row)
                     jobs[0]['attachment_receipts'] = receipt_summary(receipts)
                     jobs[0]['attachment_actions'] = receipts
-                if name == 'agent_status' and number is not None and row['state'] == 'completed':
-                    report = text_report(row['report'])
-                    if report is not None:
-                        jobs[0]['report_detail'] = quote_evidence(
-                            json.dumps(report, ensure_ascii=False), 'background_report', stable=True)
+                    if row['state'] == 'completed':
+                        report = text_report(row['report'])
+                        if report is not None:
+                            jobs[0]['report_detail'] = quote_evidence(
+                                json.dumps(report, ensure_ascii=False), 'background_report', stable=True)
                 return {'jobs': jobs}
         return await self.calls(run)
 
