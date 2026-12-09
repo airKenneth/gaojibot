@@ -273,6 +273,7 @@ class ResponsesProviderTests(unittest.IsolatedAsyncioTestCase):
         for path, headers, body in requests:
             self.assertEqual(path, "/v1/responses")
             self.assertEqual(headers["Authorization"], "Bearer TEST_KEY")
+            self.assertNotIn("x-opencode-session", headers)
             self.assertFalse(body["store"])
             self.assertNotIn("stream", body)
             self.assertNotIn("extra_body", body)
@@ -290,3 +291,28 @@ class ResponsesProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(budget.charged_tokens, 36)
         self.assertTrue(budget.summary()["usage_known"])
         self.assertEqual(gateway.health_snapshot()[selected.name]["total_successes"], 2)
+
+    async def test_opencode_calls_of_one_turn_share_a_session_header(self):
+        requests = []
+
+        async def respond(request):
+            requests.append(request.headers.get("x-opencode-session"))
+            return web.json_response(payload([CALL]) if len(requests) == 1 else payload())
+
+        app = web.Application()
+        app.router.add_post("/v1/responses", respond)
+        server = TestServer(app)
+        await server.start_server()
+        self.addAsyncCleanup(server.close)
+        selected = profile(provider="opencode", base_url=str(server.make_url("/v1")))
+        catalog = ModelCatalog({selected.name: selected}, default_profile=selected.name)
+        gateway = LLMGateway(catalog=catalog)
+        self.addAsyncCleanup(gateway.close)
+        with patch.object(agent, "_runtime", return_value=(catalog, gateway)):
+            await agent.run_tool_loop(**loop_inputs(
+                user_text="TEST time?", tools=[TOOL], execute_tool=AsyncMock(return_value="TEST_TIME"),
+                system_prompt="TEST system", profile=selected,
+            ))
+        self.assertEqual(len(requests), 2)
+        self.assertRegex(requests[0], r"^[0-9a-f]{32}$")
+        self.assertEqual(requests[1], requests[0])

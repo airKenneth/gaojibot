@@ -414,7 +414,17 @@ def _leading_system_only(messages: list[Any]) -> list[Any]:
     return result
 
 
-def _agy_session_id(profile: ModelProfile) -> str:
+# Gateways that route a conversation's calls by a session header. OpenCode Go
+# rejects a request without one (MissingSessionID).
+_SESSION_HEADERS = {"agy": "X-Agy-Session-Id", "opencode": "x-opencode-session"}
+
+
+def _session_headers(profile: ModelProfile) -> dict[str, str]:
+    name = _SESSION_HEADERS.get(profile.provider)
+    return {name: _session_id(profile)} if name else {}
+
+
+def _session_id(profile: ModelProfile) -> str:
     billing = active_billing()
     # The host billing scope spans every model/tool round of a conversation turn.
     scope = (f"conversation:{billing.source.endpoint.scope.key}" if billing is not None
@@ -446,11 +456,8 @@ class OpenAIChatProvider:
     ) -> Any:
         client = self._client(profile).with_options(max_retries=0)
         request = {key: value for key, value in kwargs.items() if value is not None}
-        if profile.provider == "agy":
-            request["extra_headers"] = {
-                **request.get("extra_headers", {}),
-                "X-Agy-Session-Id": _agy_session_id(profile),
-            }
+        if session := _session_headers(profile):
+            request["extra_headers"] = {**request.get("extra_headers", {}), **session}
         if not profile.capabilities.mid_system and isinstance(request.get("messages"), list):
             request["messages"] = _leading_system_only(request["messages"])
         if profile.max_output_tokens > 0 and not {"max_tokens", "max_completion_tokens"} & request.keys():
@@ -469,8 +476,7 @@ class OpenAIChatProvider:
             client = client.with_options(max_retries=0)
         try:
             _assert_model_job_owned()
-            options = {"extra_headers": {"X-Agy-Session-Id": _agy_session_id(profile)}} if profile.provider == "agy" else {}
-            response = await client.models.list(**options)
+            response = await client.models.list(extra_headers=_session_headers(profile))
         except RateLimitError as exc:
             raise LLMRateLimitError(
                 f"{profile.provider} rate limit reached"
@@ -508,7 +514,7 @@ class OpenAIResponsesProvider(OpenAIChatProvider):
         request = _responses_request(profile, kwargs)
         try:
             _assert_model_job_owned()
-            response = await client.responses.create(**request)
+            response = await client.responses.create(**request, extra_headers=_session_headers(profile))
         except APIError as exc:
             raise _completion_error(profile, exc) from exc
         return _responses_response(response.model_dump())
