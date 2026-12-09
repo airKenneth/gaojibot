@@ -130,6 +130,8 @@ def record_pending_inbox(
         WHERE endpoint_key=%s AND account_key=%s FOR UPDATE""", (row["endpoint_key"], account.key)).fetchone()
     row = cursor.execute("""SELECT * FROM platform_inbound_events
         WHERE inbox_id=%s AND account_key=%s FOR UPDATE""", (inbox_id, account.key)).fetchone()
+    if row is None:
+        return IngestResult("missing", "inbox_not_found")
     if row["status"] != "pending":
         return IngestResult(str(row["status"]), str(row["reason_code"] or ""),
                             row["canonical_message_id"], str(row["echo_state"]), bool(row["trigger_requested"]))

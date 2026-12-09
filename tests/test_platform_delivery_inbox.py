@@ -9,6 +9,35 @@ from tests.qq_official_inbox_fixture import NOW, QQOfficialIngestTests
 
 
 class InboxSeamTests(QQOfficialIngestTests):
+    def test_pending_row_removed_before_lock_is_reported_missing(self):
+        class Result:
+            def __init__(self, row):
+                self.row = row
+
+            def fetchone(self):
+                return self.row
+
+        class Cursor:
+            def __init__(self):
+                self.inbox_reads = 0
+
+            def execute(self, query, _args=()):
+                if 'FROM platform_inbound_events' in query:
+                    self.inbox_reads += 1
+                    row = {'status': 'pending', 'endpoint_key': 'TEST_ENDPOINT'} if self.inbox_reads == 1 else None
+                    return Result(row)
+                if 'FROM platform_endpoints' in query:
+                    return Result({'endpoint_key': 'TEST_ENDPOINT'})
+                raise AssertionError(f'unexpected query: {query}')
+
+        cursor = Cursor()
+        result = shared_inbox.record_pending_inbox(
+            cursor, inbox_id='TEST_INBOX', lease_token=self.token, ledger=self.ledger,
+            decode=None, prepare_input=None, write=None, epoch_guard=lambda *_args, **_kwargs: None,
+        )
+        self.assertEqual((result.status, result.reason_code), ('missing', 'inbox_not_found'))
+        self.assertEqual(cursor.inbox_reads, 2)
+
     def test_pending_callbacks_share_the_locked_transaction_cursor(self):
         inbox_id = self.seed(mention=True, own_index='TEST_INDEX')
         calls = []
