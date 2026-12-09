@@ -782,6 +782,8 @@ class TurnJournal:
                     return ""
                 self._upsert_digest(cursor, turn, int(time.time()))
                 row = cursor.execute(read, (turn_id,)).fetchone()
+        if row is None:
+            raise RuntimeError(f"turn {turn_id} digest row disappeared after refresh")
         return "\n".join(filter(None, (row["digest_skeleton"], row["digest_approach"])))
 
     def _refresh_digest(self, turn_id: int) -> None:

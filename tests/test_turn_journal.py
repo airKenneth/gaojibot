@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 
 from tests.postgres_fixture import postgres_for_test
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 from src.plugins.ai_chat.conversation_scope import ConversationScope
@@ -290,6 +291,25 @@ class TurnJournalTests(unittest.TestCase):
         turn = self.start(self.group_a, "just chat")
         self.journal.finish_turn(turn.turn_id, status="succeeded", final_text="hello")
         self.assertIn("just chat", self.journal.digest_for_turn(turn.turn_id))
+
+    def test_digest_refresh_reports_a_missing_saved_row(self) -> None:
+        class Cursor:
+            def execute(self, *_args):
+                return self
+
+            def fetchone(self):
+                return None
+
+        connection = Mock()
+        connection.execute.return_value.fetchone.return_value = None
+        cursor = Cursor()
+        turn_id = 999999
+        with patch.object(self.journal, "_connection", connection), \
+                patch.object(self.journal, "_transaction", side_effect=lambda: nullcontext(cursor)), \
+                patch.object(self.journal, "_turn_row", return_value={"status": "succeeded"}), \
+                patch.object(self.journal, "_upsert_digest"), \
+                self.assertRaisesRegex(RuntimeError, f"turn {turn_id} digest row disappeared after refresh"):
+            self.journal.digest_for_turn(turn_id)
 
     def test_send_refreshes_digest_before_and_after_finish(self) -> None:
         turn = self.start(self.group_a, "timed work")
