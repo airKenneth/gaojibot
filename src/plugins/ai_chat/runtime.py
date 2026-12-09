@@ -235,45 +235,11 @@ def build_app_context(
     return context
 
 
-def _build_app_context(
+def _build_model_resources(
     settings: Settings,
-    *,
-    state_dir: Path,
-    cache_dir: Path | None = None,
-    project_root: Path,
-    logger: RuntimeLogger,
-    started_at: int | None = None,
-    environment: Mapping[str, str] | None = None,
-    _construction: ConstructionResources,
-) -> AppContext:
-    state_dir.mkdir(parents=True, exist_ok=True)
-    cache_dir = cache_dir or state_dir / "cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-
-    if not settings.postgres_dsn:
-        raise RuntimeError(
-            "AI_POSTGRES_DSN is required; import legacy data and apply the "
-            "Alembic migrations before starting the bot."
-        )
-    database = _construction.own(PostgresDatabase(
-        settings.postgres_dsn,
-        schema=settings.postgres_schema,
-        min_size=settings.postgres_pool_min_size,
-        max_size=max(settings.postgres_pool_max_size, settings.postgres_pool_min_size),
-        timeout_seconds=settings.postgres_pool_timeout_seconds,
-        health_check_interval_seconds=settings.postgres_health_check_interval_seconds,
-        node_names=settings.postgres_node_names,
-    ))
-    database.require_revision(HEAD_REVISION)
-    logger.info(f"PostgreSQL storage ready in schema {settings.postgres_schema}.")
-
-    running_tasks = RunningTaskRegistry()
-    user_profiles = _construction.own(GroupUserProfileStore(database))
-    model_preferences = _construction.own(ModelPreferenceStore(database))
-    reasoning_preferences = _construction.own(ModelPreferenceStore(
-        database,
-        namespace="reasoning_preferences",
-    ))
+    construction: ConstructionResources,
+    environment: Mapping[str, str] | None,
+) -> tuple[ModelCatalog, LocalModelRuntime | None, LLMGateway]:
     model_catalog = ModelCatalog.from_settings(settings, environ=environment)
     if settings.model_simple_chat_profile:
         try:
@@ -292,12 +258,12 @@ def _build_app_context(
                 f"{group_id} to unknown model profile {profile_name!r}"
             ) from exc
     local_profile = next((item for item in model_catalog.profiles if item.name == settings.local_model_profile), None)
-    local_model = _construction.own(LocalModelRuntime(
+    local_model = construction.own(LocalModelRuntime(
         local_profile,
         interval_seconds=settings.local_model_probe_interval_seconds,
         timeout_seconds=settings.local_model_probe_timeout_seconds,
     )) if local_profile is not None else None
-    llm_gateway = _construction.own(LLMGateway(
+    llm_gateway = construction.own(LLMGateway(
         local_model=local_model,
         catalog=model_catalog,
         failure_threshold=settings.model_circuit_failure_threshold,
@@ -306,22 +272,38 @@ def _build_app_context(
             settings.model_circuit_long_cooldown_seconds
         ),
     ))
+    return model_catalog, local_model, llm_gateway
 
+
+def _build_persistent_services(
+    settings: Settings,
+    database: PostgresDatabase,
+    construction: ConstructionResources,
+    logger: RuntimeLogger,
+) -> tuple[
+    MessageLedger | None,
+    ConversationStore | None,
+    SecurityStore | None,
+    DeliveryStore | None,
+    UsageStore | None,
+    SemanticRecallService | None,
+    TurnJournal | None,
+]:
     message_ledger: MessageLedger | None = None
     if settings.ledger_enabled:
         try:
-            message_ledger = _construction.own(MessageLedger(database))
+            message_ledger = construction.own(MessageLedger(database))
         except (OSError, RuntimeError, DatabaseError) as exc:
             logger.error(f"Canonical message ledger could not be opened: {exc}")
 
-    conversations = _construction.own(ConversationStore(database)) if message_ledger is not None else None
+    conversations = construction.own(ConversationStore(database)) if message_ledger is not None else None
     console_store = build_console_store(settings, database)
     if console_store is not None:
-        _construction.own(console_store)
+        construction.own(console_store)
     delivery_store: DeliveryStore | None = None
     if settings.outbox_enabled:
         try:
-            delivery_store = _construction.own(DeliveryStore(
+            delivery_store = construction.own(DeliveryStore(
                 database,
                 max_attempts=settings.outbox_max_attempts,
                 lease_seconds=settings.outbox_lease_seconds,
@@ -337,7 +319,7 @@ def _build_app_context(
     usage_store: UsageStore | None = None
     if settings.quota_enabled:
         try:
-            usage_store = _construction.own(UsageStore(
+            usage_store = construction.own(UsageStore(
                 database,
                 daily_call_limit=settings.quota_daily_calls,
                 daily_input_token_limit=settings.quota_daily_input_tokens,
@@ -386,7 +368,7 @@ def _build_app_context(
     turn_journal: TurnJournal | None = None
     if settings.turn_journal_enabled and message_ledger is not None:
         try:
-            turn_journal = _construction.own(TurnJournal(
+            turn_journal = construction.own(TurnJournal(
                 database,
                 archive_ttl_days=settings.turn_archive_ttl_days,
                 archive_max_per_scope=settings.turn_archive_max_per_scope,
@@ -395,6 +377,105 @@ def _build_app_context(
             ))
         except (OSError, RuntimeError, DatabaseError) as exc:
             logger.error(f"Turn journal could not be opened: {exc}")
+
+    return message_ledger, conversations, console_store, delivery_store, usage_store, semantic_recall, turn_journal
+
+
+def _build_durable_job_services(
+    settings: Settings,
+    database: PostgresDatabase,
+    media_library: MediaLibrary | None,
+    construction: ConstructionResources,
+    logger: RuntimeLogger,
+) -> tuple[DurableJobStore | None, DurableJobWorker | None]:
+    job_store: DurableJobStore | None = None
+    job_worker: DurableJobWorker | None = None
+    if settings.durable_jobs_enabled:
+        try:
+            job_store = construction.own(DurableJobStore(
+                database,
+                lease_seconds=settings.durable_job_lease_seconds,
+                default_max_attempts=settings.durable_job_max_attempts,
+            ))
+            job_worker = DurableJobWorker(
+                job_store,
+                logger=logger,
+                poll_seconds=settings.durable_job_poll_seconds,
+                concurrency=settings.durable_job_concurrency,
+            )
+            if media_library is not None:
+                async def index_stickers(_job):
+                    queued = await asyncio.to_thread(
+                        media_library.enqueue_sticker_embeddings
+                    )
+                    return {"queued": queued}
+
+                job_worker.register("media.index_stickers", index_stickers)
+
+            if job_store.recovered_jobs:
+                logger.warning(
+                    f"Recovered {job_store.recovered_jobs} expired durable job lease(s)."
+                )
+        except (OSError, RuntimeError, DatabaseError) as exc:
+            if job_store is not None:
+                construction.close_one(job_store)
+            job_store = None
+            job_worker = None
+            logger.error(f"Durable application job queue could not be opened: {exc}")
+    return job_store, job_worker
+
+
+def _build_app_context(
+    settings: Settings,
+    *,
+    state_dir: Path,
+    cache_dir: Path | None = None,
+    project_root: Path,
+    logger: RuntimeLogger,
+    started_at: int | None = None,
+    environment: Mapping[str, str] | None = None,
+    _construction: ConstructionResources,
+) -> AppContext:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = cache_dir or state_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    if not settings.postgres_dsn:
+        raise RuntimeError(
+            "AI_POSTGRES_DSN is required; import legacy data and apply the "
+            "Alembic migrations before starting the bot."
+        )
+    database = _construction.own(PostgresDatabase(
+        settings.postgres_dsn,
+        schema=settings.postgres_schema,
+        min_size=settings.postgres_pool_min_size,
+        max_size=max(settings.postgres_pool_max_size, settings.postgres_pool_min_size),
+        timeout_seconds=settings.postgres_pool_timeout_seconds,
+        health_check_interval_seconds=settings.postgres_health_check_interval_seconds,
+        node_names=settings.postgres_node_names,
+    ))
+    database.require_revision(HEAD_REVISION)
+    logger.info(f"PostgreSQL storage ready in schema {settings.postgres_schema}.")
+
+    running_tasks = RunningTaskRegistry()
+    user_profiles = _construction.own(GroupUserProfileStore(database))
+    model_preferences = _construction.own(ModelPreferenceStore(database))
+    reasoning_preferences = _construction.own(ModelPreferenceStore(
+        database,
+        namespace="reasoning_preferences",
+    ))
+    model_catalog, local_model, llm_gateway = _build_model_resources(
+        settings, _construction, environment
+    )
+    (
+        message_ledger,
+        conversations,
+        console_store,
+        delivery_store,
+        usage_store,
+        semantic_recall,
+        turn_journal,
+    ) = _build_persistent_services(settings, database, _construction, logger)
 
     media_library: MediaLibrary | None = None
     media_cleanup: LegacyMediaCleanup | None = None
@@ -470,40 +551,9 @@ def _build_app_context(
 
     sandbox_manager = _construction.own(manager_from_settings(settings))
 
-    job_store: DurableJobStore | None = None
-    job_worker: DurableJobWorker | None = None
-    if settings.durable_jobs_enabled:
-        try:
-            job_store = _construction.own(DurableJobStore(
-                database,
-                lease_seconds=settings.durable_job_lease_seconds,
-                default_max_attempts=settings.durable_job_max_attempts,
-            ))
-            job_worker = DurableJobWorker(
-                job_store,
-                logger=logger,
-                poll_seconds=settings.durable_job_poll_seconds,
-                concurrency=settings.durable_job_concurrency,
-            )
-            if media_library is not None:
-                async def index_stickers(_job):
-                    queued = await asyncio.to_thread(
-                        media_library.enqueue_sticker_embeddings
-                    )
-                    return {"queued": queued}
-
-                job_worker.register("media.index_stickers", index_stickers)
-
-            if job_store.recovered_jobs:
-                logger.warning(
-                    f"Recovered {job_store.recovered_jobs} expired durable job lease(s)."
-                )
-        except (OSError, RuntimeError, DatabaseError) as exc:
-            if job_store is not None:
-                _construction.close_one(job_store)
-            job_store = None
-            job_worker = None
-            logger.error(f"Durable application job queue could not be opened: {exc}")
+    job_store, job_worker = _build_durable_job_services(
+        settings, database, media_library, _construction, logger
+    )
 
     background_tasks = BackgroundTaskSupervisor(logger)
     return AppContext(
