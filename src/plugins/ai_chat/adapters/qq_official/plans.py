@@ -1,6 +1,8 @@
 """QQ rendering, authorization and frozen manifest/key construction."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from src.plugins.ai_chat.platform_types import ActorKey
 
 from .binding import control_authorized
@@ -14,7 +16,7 @@ def enqueue_plan(cursor, *, token, rendered: RenderedPlan, requester: ActorKey,
                  logical_key: str, source_scope_key: str, expires_at: int, now: int,
                  purpose: str = "final", source_native_message_id: str = "",
                  source_canonical_message_id: int | None = None, turn_id: int | None = None,
-                 admission=None, control_reply_id=None, epoch_guard=assert_epoch,
+                 admission: Callable[..., bool], control_reply_id=None, epoch_guard=assert_epoch,
                  max_wait_seconds: int = outbox.DEFAULT_MAX_WAIT_SECONDS,
                  source_guard=None, source_proof=None,
                  source_generation=None, vm_request=None) -> PlanRef:

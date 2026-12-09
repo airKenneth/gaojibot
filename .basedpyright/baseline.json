@@ -1108,24 +1108,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/adapters/qq_official/plans.py": [
-            {
-                "code": "reportOptionalCall",
-                "range": {
-                    "startColumn": 23,
-                    "endColumn": 56,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalCall",
-                "range": {
-                    "startColumn": 54,
-                    "endColumn": 92,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/adapters/qq_official/proactive_ingress.py": [
             {
                 "code": "reportArgumentType",
