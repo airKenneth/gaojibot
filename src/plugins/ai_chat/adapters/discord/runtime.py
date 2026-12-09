@@ -228,6 +228,8 @@ class DiscordRuntime:
         with self.store.transaction() as cursor:
             row = cursor.execute('SELECT * FROM platform_inbound_events WHERE inbox_id=%s AND account_key=%s',
                 (job.payload['inbox_id'], self.loaded.account.key)).fetchone()
+            if row is None:
+                raise RuntimeError(f"Discord turn inbox row is missing for inbox_id={job.payload['inbox_id']}")
             execution = cursor.execute('SELECT * FROM platform_turn_executions WHERE inbox_id=%s', (row['inbox_id'],)).fetchone()
         if not self.authenticated:
             raise JobDeferred('discord_not_ready', 1)

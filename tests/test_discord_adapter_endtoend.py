@@ -243,6 +243,13 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 await start_account(self.app, env)
             self.assertEqual(self.app.accounts, {})
 
+    async def test_turn_job_missing_inbox_fails_with_context(self):
+        async with FakeDiscord() as fake:
+            runtime = await self.open(fake)
+            job = SimpleNamespace(payload={'inbox_id': 'TEST_MISSING_INBOX'})
+            with self.assertRaisesRegex(RuntimeError, 'Discord turn inbox row is missing'):
+                await runtime._consume_turn(job)
+
     async def test_stopping_account_defers_its_shared_worker_turn(self):
         from src.plugins.ai_chat.conversation_keys import account_job_kind
         started = asyncio.Event()
