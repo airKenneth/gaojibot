@@ -122,7 +122,7 @@ async def build_owned_context(builder, *args, **kwargs):
                 cancelled = error
         cleanup.result()
         if cancelled is not None:
-            raise cancelled
+            raise cancelled from None
         raise
     resources.transfer()
     return context

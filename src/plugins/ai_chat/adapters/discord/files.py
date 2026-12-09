@@ -127,7 +127,7 @@ class FileUploader:
             except FileExistsError:
                 existing = self._read(directory, sha, len(content))
                 if existing != content:
-                    raise FileUploadError('discord_file_blob_changed')
+                    raise FileUploadError('discord_file_blob_changed') from None
         finally:
             try:
                 os.unlink(temp, dir_fd=directory)
