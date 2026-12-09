@@ -319,9 +319,15 @@ class PostgresDatabase:
             values = conninfo_to_dict(self.dsn)
         except (psycopg.Error, ValueError):
             return []
-        hosts = [item.strip() for item in values.get("host", "").split(",")]
+        raw_host = values.get("host")
+        if raw_host is not None and not isinstance(raw_host, str):
+            raise DatabaseError("invalid_database_host")
+        hosts = [item.strip() for item in (raw_host or "").split(",")]
         hosts = [item for item in hosts if item]
-        raw_ports = [item.strip() for item in values.get("port", "").split(",")]
+        raw_port = values.get("port")
+        if isinstance(raw_port, int):
+            raw_port = str(raw_port)
+        raw_ports = [item.strip() for item in (raw_port or "").split(",")]
         ports = [item for item in raw_ports if item]
         if len(ports) == 1 and len(hosts) > 1:
             ports *= len(hosts)

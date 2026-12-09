@@ -14,6 +14,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 
 from src.bot_storage.database import (
+    DatabaseError,
     PostgresDatabase,
     StoreRow,
     _translate_sql,
@@ -110,6 +111,22 @@ class PostgresCompatibilityTests(unittest.TestCase):
                 {"name": "tank", "host": "100.64.0.4", "port": "55432"},
             ],
         )
+
+    def test_topology_handles_missing_host_and_integer_port(self) -> None:
+        database = object.__new__(PostgresDatabase)
+        database.dsn = "TEST_DSN"
+        database._node_names = ()
+        with patch("src.bot_storage.database.conninfo_to_dict", return_value={"host": None, "port": None}):
+            self.assertEqual(database._configured_nodes(), [])
+        with patch("src.bot_storage.database.conninfo_to_dict", return_value={"host": "TEST_HOST", "port": 5432}):
+            self.assertEqual(database._configured_nodes(), [
+                {"name": "数据库 1", "host": "TEST_HOST", "port": "5432"},
+            ])
+        with (
+            patch("src.bot_storage.database.conninfo_to_dict", return_value={"host": 7, "port": None}),
+            self.assertRaisesRegex(DatabaseError, "invalid_database_host"),
+        ):
+            database._configured_nodes()
 
     def test_rows_support_numeric_and_named_access(self) -> None:
         row = StoreRow(("message_id", "body"), (7, "hello"))
