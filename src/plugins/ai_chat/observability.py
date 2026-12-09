@@ -570,7 +570,9 @@ def _histogram_breakdown(
         for sample in samples
         if sample.name == f"{metric_name}_count"
     }
-    rows = [{**dict(zip(group_labels, key, strict=True))} for key in sorted(keys)]
+    rows: list[dict[str, object]] = [
+        {**dict(zip(group_labels, key, strict=True))} for key in sorted(keys)
+    ]
     _attach_histogram_percentile(rows, samples, metric_name, group_labels)
     return rows
 
