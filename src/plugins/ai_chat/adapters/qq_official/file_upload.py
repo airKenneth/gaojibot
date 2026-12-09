@@ -8,11 +8,13 @@ import hashlib
 import logging
 import mimetypes
 import time
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 
 from src.qq_official.errors import QQAPIError
+from src.qq_official.http import RestClient
 from ...application.owned_sandbox import GenerationError
 
 MAX_FILE_BYTES = 200 * 1024 * 1024
@@ -54,7 +56,7 @@ class UploadedFile:
 
 
 class FileUploader:
-    def __init__(self, rest, *, clock=time.time, client=None):
+    def __init__(self, rest: RestClient, *, clock=time.time, client=None):
         self.rest, self.clock = rest, clock
         self.client = client or httpx.AsyncClient(
             timeout=QQ_UPLOAD_HTTP_TIMEOUT_SECONDS, trust_env=False
@@ -67,7 +69,7 @@ class FileUploader:
         if self._owns_client:
             await self.client.aclose()
 
-    async def _request(self, path, payload, current=None):
+    async def _request(self, path, payload, current=None) -> dict[str, Any]:
         if current is not None:
             await current()
         try:
