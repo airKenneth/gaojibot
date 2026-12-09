@@ -10,12 +10,12 @@ from src.plugins.ai_chat.conversation_scope import ConversationScope
 from src.plugins.ai_chat.ledger import MessageLedger
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
 from src.plugins.ai_chat.storage.jobs import DurableJobStore
-from tests.postgres_fixture import isolated_postgres_for_test
+from tests.postgres_fixture import postgres_for_test
 
 
 class BackgroundTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        database = isolated_postgres_for_test(self)
+        database = postgres_for_test(self)
         self.queue = DurableJobStore(database)
         ledger = MessageLedger(database)
         self.addCleanup(self.queue.close)

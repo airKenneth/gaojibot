@@ -18,15 +18,13 @@ from src.plugins.ai_chat.platform_types import AccountKey,ActorKey,EndpointKey
 from src.bot_security.passwords import hash_password
 from tests.admin_session_fixture import ApprovedClient,PASSWORD,register_admin
 from tests.background_job_fixture import BackgroundJobFixture
-from tests.postgres_fixture import isolated_postgres_for_test
 from tests.test_llm_gateway import profile
 
 
 class AdminBillingTests(BackgroundJobFixture,unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
-        with patch('tests.qq_official_outbox_fixture.postgres_for_test',side_effect=isolated_postgres_for_test):
-            BackgroundJobFixture.setUp(self)
+        BackgroundJobFixture.setUp(self)
         self.store = ModelBilling(self.database,clock=lambda:self.now)
         self.profile = replace(profile('test',api_key='TEST_PRIVATE_KEY'),pricing=ModelPricing('2','0.2','8'))
         self.source = BillingSource(self.endpoint,'background_agent',self.actor,background_job_id=self.job.job_id)

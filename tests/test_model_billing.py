@@ -8,14 +8,14 @@ from src.plugins.ai_chat.model_billing import BillingSource,ModelBilling
 from src.plugins.ai_chat.model_pricing import ModelPricing
 from src.plugins.ai_chat.model_usage import TokenUsage
 from src.plugins.ai_chat.platform_types import AccountKey,ActorKey,EndpointKey
-from tests.postgres_fixture import isolated_postgres_for_test
+from tests.postgres_fixture import postgres_for_test
 from tests.test_llm_gateway import profile
 
 
 class ModelBillingTests(unittest.TestCase):
     def setUp(self):
         self.now = 360000
-        self.store = ModelBilling(isolated_postgres_for_test(self),clock=lambda:self.now)
+        self.store = ModelBilling(postgres_for_test(self),clock=lambda:self.now)
         account = AccountKey('qq-official','TEST_BILLING','test')
         self.endpoint = EndpointKey(account,'group','TEST_PHYSICAL')
         self.other = EndpointKey(account,'group','TEST_OTHER')

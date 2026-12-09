@@ -13,7 +13,7 @@ from src.plugins.ai_chat.platform_delivery.store import AccountEndpointStore
 from tests import test_two_platforms_runtime as both
 from tests.fake_discord import FakeDiscord
 from tests.fake_platform import FakePlatform
-from tests.postgres_fixture import isolated_postgres_for_test
+from tests.postgres_fixture import postgres_for_test
 
 
 async def worker(config_path):
@@ -37,7 +37,7 @@ async def worker(config_path):
 
 class ApplicationCompetitionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.database = isolated_postgres_for_test(self)
+        self.database = postgres_for_test(self)
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)

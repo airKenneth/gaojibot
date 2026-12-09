@@ -20,7 +20,7 @@ from src.plugins.ai_chat.platform_types import AccountKey, EndpointKey, ActorKey
 from src.plugins.ai_chat.adapters.qq_official.authority import OwnerAuthority
 from src.plugins.ai_chat.adapters.qq_official.runtime import OfficialRuntime, open_official_protocol
 from tests.fake_platform import FakePlatform
-from tests.postgres_fixture import isolated_postgres_for_test
+from tests.postgres_fixture import isolated_postgres_for_test, postgres_for_test
 
 
 def private(path,value):
@@ -29,7 +29,7 @@ def private(path,value):
 
 class NativeConsoleTests(unittest.TestCase):
     def setUp(self):
-        self.database=isolated_postgres_for_test(self)
+        self.database=postgres_for_test(self)
         self.store=SecurityStore(self.database,b'TEST_LOCAL_CONSOLE_SECRET_32_BYTES!')
         self.addCleanup(self.store.close)
 

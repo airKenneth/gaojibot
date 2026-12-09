@@ -27,7 +27,7 @@ from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
 from src.plugins.ai_chat.runtime import AppContext
 from tests.fake_discord import FakeDiscord, USER, message
 from tests.fake_platform import FakePlatform
-from tests.postgres_fixture import isolated_postgres_for_test, validate_test_database
+from tests.postgres_fixture import postgres_for_test, validate_test_database
 from tests.test_job_gateway import free_port
 from tests.test_qq_official_turn_endtoend import model_response
 
@@ -163,7 +163,7 @@ async def crash_child(path):
 
 class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.database = isolated_postgres_for_test(self)
+        self.database = postgres_for_test(self)
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
