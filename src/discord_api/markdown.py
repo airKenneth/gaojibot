@@ -111,10 +111,10 @@ def split_message(text: str) -> list[str]:
         if fence is not None:
             if _closes(fence[1], line):
                 after = None
-        elif (run := _opens(line)) is not None:
+        elif ((run := _opens(line)) is not None
+              and len(line.strip()) + len(run) + 2 < LIMIT):
             # An oversized opener cannot be repeated within Discord's limit.
-            if len(line.strip()) + len(run) + 2 < LIMIT:
-                after = (line.strip(), run)
+            after = (line.strip(), run)
 
         if len(_closed(part + line, after)) > LIMIT and len(part) > len(prefix):
             parts.append(_closed(part, fence))

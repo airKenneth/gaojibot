@@ -124,8 +124,8 @@ def _record_stream_failure(channel, candidate, next_model):
 
 
 def _record_stream_success(observer, channel, candidate, next_model, key):
-    if observer.error_reason and _is_transient_or_model_error(observer.error_reason) and not channel.revoked:
-        if next_model is not None:
+    if (observer.error_reason and _is_transient_or_model_error(observer.error_reason)
+            and not channel.revoked and next_model is not None):
             next_index, next_candidate = next_model
             reason = observer.error_reason.replace(key, '[REDACTED]') if key else observer.error_reason
             channel.fallbacks.append((candidate, next_candidate, f'SSE error: {reason[:120]}'))

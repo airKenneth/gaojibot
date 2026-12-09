@@ -230,9 +230,9 @@ class InboxStore(AccountEndpointStore):
         current_endpoint = endpoint.key if endpoint else None
         if not same_family(original["event_type"], event_type) or original["endpoint_key"] != current_endpoint or original["native_message_id"] != native_id:
             return self._terminal(cursor, account, event_type, now, "conflicting_message_aliases")
-        if actor is not None and original["payload_json"] is not None:
-            if not matches_actor(original, account, actor):
-                return self._terminal(cursor, account, event_type, now, "conflicting_message_aliases")
+        if (actor is not None and original["payload_json"] is not None
+                and not matches_actor(original, account, actor)):
+            return self._terminal(cursor, account, event_type, now, "conflicting_message_aliases")
         self._save_aliases(cursor, account, aliases, inbox_id, now)
         if (trigger_requested and not original["trigger_requested"] and actor is not None
                 and original["echo_state"] == "not_echo" and original["payload_json"] is not None

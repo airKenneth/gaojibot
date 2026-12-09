@@ -406,8 +406,7 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
     shared = model and policy.shared_model
     group_default = keyword or (shared and inbound.endpoint.kind == "group")
     global_model = shared and not group_default
-    if group_default:
-        if inbound.endpoint.kind != "group" or (value and not policy.allow_group_default):
+    if group_default and (inbound.endpoint.kind != "group" or (value and not policy.allow_group_default)):
             if shared:
                 return CommandResult("denied", "本群模型只有 bot 主人和群主、管理员能改，其他人只能查看。")
             return CommandResult("denied", "宿主未授权修改当前入口的群默认配置。")

@@ -42,9 +42,9 @@ class ToolContext:
         if self.inbound is not None and not isinstance(self.inbound, InboundMessage):
             raise TypeError("inbound must be an InboundMessage")
         source = structured_tool_source(self)
-        if source is not None and self.platform is not None:
-            if source.endpoint.account != self.platform.account:
-                raise ValueError("tool platform account does not match inbound endpoint")
+        if (source is not None and self.platform is not None
+                and source.endpoint.account != self.platform.account):
+            raise ValueError("tool platform account does not match inbound endpoint")
 
     @property
     def app(self) -> AppContext:

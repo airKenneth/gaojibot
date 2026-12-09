@@ -691,9 +691,9 @@ class MessageLedger:
             # A clear must consume preexisting directional grants even when the
             # target has no physical conversation or this second has cleared
             # already. Default None preserves the legacy zero-extra-I/O path.
-            if self.public_history_clear is not None:
-                if self.public_history_clear(cursor, scope) is not None:
-                    raise PermissionError("Public history clear was not authorized")
+            if (self.public_history_clear is not None
+                    and self.public_history_clear(cursor, scope) is not None):
+                raise PermissionError("Public history clear was not authorized")
             conversation = cursor.execute(
                 """
                 SELECT conversation_id, COALESCE(min_canonical_message_id, 1) AS minimum
