@@ -344,6 +344,21 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual({r['msg_id'] for r in sent}, {'TEST_NEWEST'})
         self.assertEqual(self.query("SELECT * FROM deliveries WHERE status='pending'"), [])
 
+    async def test_passive_reply_limit_rejection_exhausts_cached_credential(self):
+        self.fake.proactive_allowed[('group', self.endpoint.native_conversation_id)] = False
+        self.fake.next_errors.extend([(400, 40034105), (400, 40034128)])
+
+        first = await self.sender.send_delivery(self.enqueue('TEST_PASSIVE_EXHAUSTED'))
+        self.assertEqual((first.status, first.reason), ('failed', 'proactive_disabled_no_reply_window'))
+        self.assertEqual(self.sender._passive[self.endpoint.key]['used'], 5)
+        self.assertEqual(len(self.fake.received), 0)
+        attempts = len(self.attempts())
+
+        second = await self.sender.send_delivery(self.enqueue('TEST_PASSIVE_EXHAUSTED_AGAIN'))
+        self.assertEqual((second.status, second.reason), ('failed', 'proactive_disabled_no_reply_window'))
+        self.assertEqual(len(self.fake.received), 0)
+        self.assertEqual(len(self.attempts()), attempts)
+
     async def test_private_has_four_replies_and_five_minute_expiry(self):
         endpoint = EndpointKey(self.account, 'private', 'TEST_PRIVATE')
         actor = ActorKey(self.account, 'c2c_user', '', 'TEST_PRIVATE')
