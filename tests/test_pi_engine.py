@@ -278,6 +278,23 @@ class PiEngineTests(unittest.IsolatedAsyncioTestCase):
             )
         self.gateway.revoke.assert_called_once_with('TEST_TOKEN')
 
+    async def test_missing_result_and_exit_reports_an_incomplete_unit(self) -> None:
+        guest = FakePiGuest()
+        engine = self._engine(guest)
+        engine._inspect = AsyncMock(return_value={
+            'active': False, 'token': '', 'steered': 0, 'last_tool': '',
+            'result': None, 'exit': None, 'err_tail': '',
+        })
+
+        with self.assertRaisesRegex(RuntimeError, '后台进程没能启动：容器单元未生成运行结果。'):
+            await engine(
+                {'job_id': 22, 'task': 'TEST', 'deadline_at': 7200},
+                self._session(),
+                feedback=AsyncMock(return_value=[]),
+                progress=AsyncMock(),
+                trace=AgentTrace(),
+            )
+
     async def test_steer_progress_usage_and_final_report(self) -> None:
         guest = FakePiGuest(wait_for_steer=True)
         session = self._session()
