@@ -5,6 +5,7 @@ run on the caller's cursor, inside the same transaction.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import hashlib
@@ -80,7 +81,7 @@ def assert_execution_current(cursor, *, token, handle: ExecutionHandle, now: int
 class ExecutionBinding:
     token: object = field(repr=False)
     handle: ExecutionHandle = field(repr=False)
-    admission: object = field(repr=False)
+    admission: Callable[..., bool] = field(repr=False)
 
     def current(self, cursor, now):
         return assert_execution_current(
