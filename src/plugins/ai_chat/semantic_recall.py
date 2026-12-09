@@ -226,10 +226,9 @@ class PgVectorBackend:
         self._ensure_schema()
         bounded = min(max(int(limit), 1), 50)
         encoded_vector = _vector_literal(vector)
-        with self._connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
                     SELECT scope_key, source_type, source_handle,
                            content, metadata_json,
                            LEAST(
@@ -243,15 +242,15 @@ class PgVectorBackend:
                     ORDER BY score DESC, updated_at DESC
                     LIMIT %s
                     """,
-                    (
-                        encoded_vector,
-                        f"%{query}%",
-                        scopes,
-                        model,
-                        bounded,
-                    ),
-                )
-                rows = cursor.fetchall()
+                (
+                    encoded_vector,
+                    f"%{query}%",
+                    scopes,
+                    model,
+                    bounded,
+                ),
+            )
+            rows = cursor.fetchall()
         hits: list[SemanticHit] = []
         for row in rows:
             metadata = row[4]
@@ -274,15 +273,14 @@ class PgVectorBackend:
 
     def stats(self) -> dict[str, object]:
         self._ensure_schema()
-        with self._connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
                     SELECT COUNT(*), COUNT(DISTINCT scope_key),
                            MAX(updated_at) FROM semantic_documents
                     """
-                )
-                row = cursor.fetchone()
+            )
+            row = cursor.fetchone()
         return {
             "configured": True,
             "documents": int(row[0] if row else 0),
