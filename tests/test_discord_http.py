@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -88,12 +89,48 @@ class DiscordRestTests(unittest.IsolatedAsyncioTestCase):
         }))
         async def send(channel):
             return await self.client.create_message(channel, "TEST", nonce="TEST_ROW.0", allowed_mentions={"parse": []})
-        await send("TEST_CHANNEL")
-        await asyncio.gather(send("TEST_CHANNEL"), send("TEST_OTHER_CHANNEL"))
-        first, other, second = self.fake.requests
-        self.assertIn("TEST_OTHER_CHANNEL", other["path"])
-        self.assertLess(other["at"] - first["at"], 0.07)
-        self.assertGreaterEqual(second["at"] - first["at"], 0.07)
+
+        clock = [100.0]
+        sleep_started, release_sleep, other_started = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        sleep_delays = []
+        same_task = None
+        original_sleep = asyncio.sleep
+        original_request = self.client._client.request
+
+        async def controlled_sleep(delay):
+            if asyncio.current_task() is same_task:
+                sleep_delays.append(delay)
+                sleep_started.set()
+                await release_sleep.wait()
+            else:
+                await original_sleep(delay)
+
+        async def observe_request(method, url, **kwargs):
+            if url.endswith("/channels/TEST_OTHER_CHANNEL/messages"):
+                other_started.set()
+            return await original_request(method, url, **kwargs)
+
+        with patch("src.discord_api.http.time", SimpleNamespace(monotonic=lambda: clock[0])), \
+                patch("src.discord_api.http.asyncio.sleep", new=controlled_sleep), \
+                patch.object(self.client._client, "request", new=observe_request):
+            await send("TEST_CHANNEL")
+            same_task = asyncio.create_task(send("TEST_CHANNEL"), name="same-channel-retry")
+            await asyncio.wait_for(sleep_started.wait(), timeout=1)
+            other_task = asyncio.create_task(send("TEST_OTHER_CHANNEL"), name="other-major-channel")
+            try:
+                await asyncio.wait_for(other_started.wait(), timeout=1)
+                self.assertFalse(same_task.done())
+                await wait_until(lambda: any(request["path"].endswith("TEST_OTHER_CHANNEL/messages")
+                                             for request in self.fake.requests), timeout=1)
+            finally:
+                clock[0] = 101.0
+                release_sleep.set()
+            await asyncio.gather(same_task, other_task)
+
+        paths = [request["path"] for request in self.fake.requests]
+        self.assertEqual(paths, [path, "/channels/TEST_OTHER_CHANNEL/messages", path])
+        self.assertEqual(len(sleep_delays), 1)
+        self.assertAlmostEqual(sleep_delays[0], 0.08)
 
     async def test_routes_sharing_bucket_and_concurrent_callers_wait(self):
         headers = {"X-RateLimit-Bucket": "TEST_SHARED", "X-RateLimit-Remaining": "1", "X-RateLimit-Reset-After": "0.08"}
