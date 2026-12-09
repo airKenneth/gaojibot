@@ -34,6 +34,20 @@ class ChatFailure(Exception):
         self.code = code
 
 
+async def _chat_failure_result(finish, interrupted, error, turn_id):
+    try:
+        await finish("crashed", error.reply, error.code)
+    except BaseException:
+        await interrupted("result_commit_unavailable")
+        raise
+    return ChatTurnResult(
+        reply=error.reply,
+        turn_id=turn_id,
+        status="crashed",
+        error_code=error.code,
+    )
+
+
 @dataclass(frozen=True)
 class ChatPorts:
     """Platform and presentation operations needed by the chat use case."""
@@ -94,6 +108,78 @@ class ChatOrchestrator:
         self.simple_chat_profile = str(simple_chat_profile).strip()
         self.db_call = db_call if db_call is not None else DatabaseCalls()
 
+    async def _quota_result(self, scope, durable_lifecycle):
+        if self.usage_store is None:
+            return None
+        quota = await self.db_call(self.usage_store.status, scope.key)
+        if quota.allowed:
+            return None
+        reply = "今天这个会话的模型额度已经用完了。可以在本机管理页调整配额，或者明天再继续。"
+        if durable_lifecycle is not None:
+            await durable_lifecycle.assert_current()
+            await durable_lifecycle.finish(turn_id=None, status="succeeded", trace=None,
+                final_text=reply, error_code="model_quota", scope_key=scope.key)
+        return ChatTurnResult(reply=reply, turn_id=None)
+
+    async def _select_profile(self, inbound, kwargs):
+        caller_selected_profile = "selected_profile_override" in kwargs
+        # Personal models were retired: one model per conversation keeps the
+        # provider cache warm. Old personal entries are ignored.
+        explicit_profile = None
+        group_default_profile = await self.db_call(
+            self.ports.group_default_profile, inbound
+        )
+        selected_profile = self.model_catalog.resolve_preference(
+            group_default_profile
+        )
+        simple_chat_routing_allowed = (
+            not caller_selected_profile
+            and explicit_profile is None
+            and group_default_profile is None
+        )
+        if explicit_profile is None and group_default_profile is None:
+            previous_turn = await self.db_call(self.ports.reply_target_turn, inbound)
+            if previous_turn is not None:
+                inherited_profile = self.model_catalog.find_runtime(
+                    profile=previous_turn.profile,
+                    provider=previous_turn.provider,
+                    model=previous_turn.model,
+                )
+                if inherited_profile is not None:
+                    selected_profile = inherited_profile
+                    simple_chat_routing_allowed = False
+        kwargs.setdefault("selected_profile_override", selected_profile)
+        kwargs.setdefault(
+            "simple_chat_profile",
+            self.simple_chat_profile if simple_chat_routing_allowed else "",
+        )
+
+        trace = None
+        if self.usage_store is not None:
+            trace = AgentTrace(
+                provider=selected_profile.provider_identity,
+                model=selected_profile.model,
+                profile=selected_profile.name,
+            )
+            kwargs.setdefault("turn_trace", trace)
+        return selected_profile, trace
+
+    async def _legacy_trigger_id(self, inbound):
+        trigger_message_id = await self.db_call(
+            self.message_ledger.canonical_id_for_native,
+            inbound.scope,
+            inbound.native_message_id,
+            endpoint=inbound.endpoint,
+        )
+        if trigger_message_id is None:
+            try:
+                trigger_message_id = await self.db_call(
+                    self.ports.record_trigger, inbound, inbound.scope
+                )
+            except Exception as exc:  # noqa: BLE001  # preserve best-effort journaling and report its failure
+                self.logger.warning(f"Could not journal the turn trigger: {exc}")
+        return trigger_message_id
+
     async def run(
         self,
         inbound: InboundMessage,
@@ -110,15 +196,9 @@ class ChatOrchestrator:
         conversation_id = self.ports.conversation_id(inbound)
         scope = inbound.scope
         stream_context = kwargs.pop("_stream_context", None)
-        if self.usage_store is not None:
-            quota = await self.db_call(self.usage_store.status, scope.key)
-            if not quota.allowed:
-                reply = "今天这个会话的模型额度已经用完了。可以在本机管理页调整配额，或者明天再继续。"
-                if durable_lifecycle is not None:
-                    await durable_lifecycle.assert_current()
-                    await durable_lifecycle.finish(turn_id=None, status="succeeded", trace=None,
-                        final_text=reply, error_code="model_quota", scope_key=scope.key)
-                return ChatTurnResult(reply=reply, turn_id=None)
+        quota_result = await self._quota_result(scope, durable_lifecycle)
+        if quota_result is not None:
+            return quota_result
 
         task = self.running_tasks.register_inbound(
             conversation_id=conversation_id,
@@ -154,45 +234,7 @@ class ChatOrchestrator:
                     pass
 
         try:
-            caller_selected_profile = "selected_profile_override" in kwargs
-            # Personal models were retired: one model per conversation keeps the
-            # provider cache warm. Old personal entries are ignored.
-            explicit_profile = None
-            group_default_profile = await self.db_call(
-                self.ports.group_default_profile, inbound
-            )
-            selected_profile = self.model_catalog.resolve_preference(
-                group_default_profile
-            )
-            simple_chat_routing_allowed = (
-                not caller_selected_profile
-                and explicit_profile is None
-                and group_default_profile is None
-            )
-            if explicit_profile is None and group_default_profile is None:
-                previous_turn = await self.db_call(self.ports.reply_target_turn, inbound)
-                if previous_turn is not None:
-                    inherited_profile = self.model_catalog.find_runtime(
-                        profile=previous_turn.profile,
-                        provider=previous_turn.provider,
-                        model=previous_turn.model,
-                    )
-                    if inherited_profile is not None:
-                        selected_profile = inherited_profile
-                        simple_chat_routing_allowed = False
-            kwargs.setdefault("selected_profile_override", selected_profile)
-            kwargs.setdefault(
-                "simple_chat_profile",
-                self.simple_chat_profile if simple_chat_routing_allowed else "",
-            )
-
-            if self.usage_store is not None:
-                trace = AgentTrace(
-                    provider=selected_profile.provider_identity,
-                    model=selected_profile.model,
-                    profile=selected_profile.name,
-                )
-                kwargs.setdefault("turn_trace", trace)
+            selected_profile, trace = await self._select_profile(inbound, kwargs)
 
             journal_scope_enabled = inbound.endpoint.kind == "private" or (
                 await self.db_call(self.ports.endpoint_enabled, inbound.endpoint)
@@ -221,21 +263,7 @@ class ChatOrchestrator:
                 and self.message_ledger is not None
                 and journal_scope_enabled
             ):
-                trigger_message_id = await self.db_call(
-                    self.message_ledger.canonical_id_for_native,
-                    scope,
-                    inbound.native_message_id,
-                    endpoint=inbound.endpoint,
-                )
-                if trigger_message_id is None:
-                    try:
-                        trigger_message_id = await self.db_call(
-                            self.ports.record_trigger, inbound, scope
-                        )
-                    except Exception as exc:  # noqa: BLE001  # preserve best-effort journaling and report its failure
-                        self.logger.warning(
-                            f"Could not journal the turn trigger: {exc}"
-                        )
+                trigger_message_id = await self._legacy_trigger_id(inbound)
                 try:
 
                     def start_turn() -> None:
@@ -281,13 +309,7 @@ class ChatOrchestrator:
             await finish(status, self.ports.journal_reply_text(reply))
             return ChatTurnResult(reply=reply, turn_id=journal_turn_id, status=status)
         except ChatFailure as exc:
-            try:
-                await finish("crashed", exc.reply, exc.code)
-            except BaseException:  # preserve the original finish failure for the caller
-                await interrupted("result_commit_unavailable")
-                raise
-            return ChatTurnResult(reply=exc.reply, turn_id=journal_turn_id,
-                                  status="crashed", error_code=exc.code)
+            return await _chat_failure_result(finish, interrupted, exc, journal_turn_id)
         except asyncio.CancelledError:
             if durable_lifecycle is not None:
                 await interrupted("turn_cancelled_or_owner_lost")
