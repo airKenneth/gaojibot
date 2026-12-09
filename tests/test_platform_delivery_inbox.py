@@ -9,6 +9,11 @@ from tests.qq_official_inbox_fixture import NOW, QQOfficialIngestTests
 
 
 class InboxSeamTests(QQOfficialIngestTests):
+    def test_insert_missing_endpoint_row_fails_with_context(self):
+        with self.assertRaisesRegex(shared_inbox.IngressError, "inbox_endpoint_row_missing"):
+            shared_inbox.InboxStore._insert(None, None, self.account, "MESSAGE_CREATE", NOW,
+                                            endpoint=self.endpoint, endpoint_row=None)
+
     def test_pending_row_removed_before_lock_is_reported_missing(self):
         class Result:
             def __init__(self, row):

@@ -266,12 +266,18 @@ class InboxStore(AccountEndpointStore):
     def _insert(self, cursor, account, event_type, now, *, endpoint=None, endpoint_row=None,
                 native_id=None, event_id=None, status="pending", reason=None, payload=None, echo="unknown", trigger=False):
         inbox_id = secrets.token_hex(16)
+        if endpoint is None:
+            endpoint_generation = route_epoch = None
+        else:
+            if endpoint_row is None:
+                raise IngressError("inbox_endpoint_row_missing")
+            endpoint_generation, route_epoch = endpoint_row["generation"], endpoint_row["route_epoch"]
         cursor.execute("""INSERT INTO platform_inbound_events
             (inbox_id,account_key,endpoint_key,endpoint_generation,route_epoch,event_type,native_message_id,event_id,
              payload_json,status,reason_code,echo_state,trigger_requested,received_at,payload_expires_at,created_at,updated_at,processed_at)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (inbox_id, account.key, endpoint.key if endpoint else None,
-             endpoint_row["generation"] if endpoint else None, endpoint_row["route_epoch"] if endpoint else None,
+             endpoint_generation, route_epoch,
              event_type, native_id, event_id, payload, status, reason, echo, trigger, now,
              now + self.payload_retention_seconds if payload is not None else None, now, now,
              None if status == "pending" else now))
