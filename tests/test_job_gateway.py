@@ -67,6 +67,18 @@ class JobGatewayTests(unittest.IsolatedAsyncioTestCase):
             revoked = await client.post(self.base + '/responses', json={}, headers={'Authorization': 'Bearer ' + token})
             self.assertEqual(revoked.status_code, 401)
 
+    async def test_oversized_response_body_is_rejected_before_model_dispatch(self):
+        token, _ = self.gateway.open()
+        async with httpx.AsyncClient(trust_env=False) as client:
+            with patch("src.plugins.ai_chat.job_gateway.MAX_BODY", 4):
+                response = await client.post(
+                    self.base + "/responses",
+                    content=b"12345",
+                    headers={"Authorization": "Bearer " + token},
+                )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(self.seen, [])
+
     async def test_lost_headers_do_not_trigger_a_second_model_post(self):
         calls = []
 
