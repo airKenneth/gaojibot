@@ -113,15 +113,18 @@ class GatewayConnection:
         while not self._stop.is_set():
             frame = await queue.get()
             event = parse_dispatch(frame)
-            try:
-                await on_dispatch(event)
-            except Exception as exc:
-                raise GatewayError("Discord dispatch callback failed") from exc
             if event.event_type == "READY":
                 body = frame["d"]
                 session = GatewaySession(body["session_id"], event.seq, body["resume_gateway_url"])
             else:
-                session = GatewaySession(self.session.session_id, event.seq, self.session.resume_gateway_url)
+                previous = self.session
+                if previous is None:
+                    raise GatewayError("Discord dispatch arrived before READY")
+                session = GatewaySession(previous.session_id, event.seq, previous.resume_gateway_url)
+            try:
+                await on_dispatch(event)
+            except Exception as exc:
+                raise GatewayError("Discord dispatch callback failed") from exc
             await self._save_session(session)
             if event.event_type in {"READY", "RESUMED"}:
                 self._ready_at = time.monotonic()

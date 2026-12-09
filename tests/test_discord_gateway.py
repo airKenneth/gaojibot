@@ -27,6 +27,20 @@ class DiscordGatewayTests(unittest.IsolatedAsyncioTestCase):
         await self.fake.__aexit__()
         self.random.stop()
 
+    async def test_dispatch_before_ready_is_rejected_before_callback(self):
+        self.gateway = GatewayConnection(self.fake.token, on_session=self.sessions.put,
+                                         gateway_url=self.fake.gateway_url)
+        queue = asyncio.Queue()
+        queue.put_nowait({"op": 0, "s": 1, "t": "MESSAGE_CREATE", "d": message()})
+        dispatched = []
+
+        async def record(event):
+            dispatched.append(event)
+
+        with self.assertRaisesRegex(GatewayError, "dispatch arrived before READY"):
+            await self.gateway._dispatch(queue, record)
+        self.assertEqual(dispatched, [])
+
     async def start(self, session=None, callback=None):
         async def dispatch(event):
             await self.events.put(event)

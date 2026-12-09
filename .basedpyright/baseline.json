@@ -318,24 +318,6 @@
                 }
             }
         ],
-        "./src/discord_api/gateway.py": [
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 54,
-                    "endColumn": 64,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 90,
-                    "endColumn": 108,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/discord_api/http.py": [
             {
                 "code": "reportArgumentType",
