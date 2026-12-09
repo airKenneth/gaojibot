@@ -208,10 +208,13 @@ class OfficialTurnConsumer(TurnConsumer):
             await self._calls(begin)
 
         services = self.command_services(life, inbound) if callable(self.command_services) else self.command_services
+        business_services = self.business_services
+        services_factory = None
+        if business_services is not None:
+            services_factory = lambda: business_services(life, inbound, platform, services)
         result = await route_command(
             text, inbound, services=services, admission=admitted, before_effect=before_effect,
-            services_factory=(lambda: self.business_services(life, inbound, platform, services))
-            if self.business_services is not None else None,
+            services_factory=services_factory,
         )
         if result.kind != "reply" or result.result is None:
             await life.close_interrupted("command_route_suppressed")

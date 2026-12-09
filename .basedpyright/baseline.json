@@ -1698,14 +1698,6 @@
                 }
             },
             {
-                "code": "reportOptionalCall",
-                "range": {
-                    "startColumn": 38,
-                    "endColumn": 95,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportArgumentType",
                 "range": {
                     "startColumn": 26,
