@@ -9,8 +9,12 @@ import httpx
 from fastapi import FastAPI
 
 from src.plugins.ai_chat.admin import AdminServices
+from src.plugins.ai_chat.admin_api.model_views import _group_model_overview
+from src.plugins.ai_chat.conversation_keys import ScopeSettingAddress
+from src.plugins.ai_chat.conversation_scope import ConversationScope
 from src.plugins.ai_chat.model_catalog import ModelCatalog
 from src.plugins.ai_chat.model_preferences import ModelPreferenceStore
+from src.plugins.ai_chat.platform_types import AccountKey
 from tests.admin_session_fixture import ApprovedClient, register_admin
 from tests.test_llm_gateway import profile
 
@@ -76,6 +80,85 @@ class AdminModelRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item["group_id"], GROUP_ID)
         self.assertEqual(item["default_profile"], "test_model")
         self.assertTrue(item["enabled"])
+
+    async def test_group_model_overview_collects_and_classifies_all_sources(self):
+        selected = replace(profile("test_model", provider="openai"), reasoning_effort="medium")
+        catalog = ModelCatalog({selected.name: selected}, default_profile=selected.name)
+        discord_scope = ConversationScope(
+            "discord", "group", "TEST_GUILD",
+            account=AccountKey("discord", "TEST_DISCORD_APP", "test"),
+        )
+        preference_items = [
+            (f"group:{GROUP_ID}:user:{USER_ID}", "test_model"),
+            (f"group:{GROUP_ID}:user:900003", "model-test_model"),
+            (f"group:{GROUP_ID}:user:900004", "TEST_UNKNOWN_PROFILE"),
+            (f"group:{GROUP_ID}:default", "test_model"),
+            (f"group:{GROUP_ID}:enabled", "disabled"),
+            (f"group:{GROUP_ID}:vision-auto-describe", "enabled"),
+            (ScopeSettingAddress(discord_scope, "default").key, "test_model"),
+        ]
+        reasoning_items = [
+            (f"group:{GROUP_ID}:user:900003", "high"),
+            (f"group:{GROUP_ID}:member-default", "low"),
+            (f"group:{GROUP_ID}:user:900004", "unsupported"),
+        ]
+        preferences = SimpleNamespace(
+            items=lambda: preference_items,
+            get_group_enabled_override=lambda group_id: False if group_id == GROUP_ID else None,
+            get_group_vision_auto_describe_override=lambda group_id: True if group_id == GROUP_ID else None,
+            get_group_default=lambda group_id: "test_model" if group_id == GROUP_ID else None,
+        )
+        reasoning_preferences = SimpleNamespace(items=lambda: reasoning_items)
+        scopes = [
+            ConversationScope("onebot-v11", "group", "900005"),
+            ConversationScope("onebot-v11", "group", "NOT_A_GROUP_ID"),
+            ConversationScope("discord", "group", "TEST_GUILD",
+                              account=AccountKey("discord", "TEST_DISCORD_APP", "test")),
+        ]
+        ledger = SimpleNamespace(list_scopes=lambda: scopes)
+
+        def members(group_id):
+            if group_id == 900006:
+                raise RuntimeError("TEST_MEMBER_LOOKUP_FAILURE")
+            if group_id == GROUP_ID:
+                return [{
+                    "user_id": 900003, "nickname": "TEST_NICK", "card": "",
+                    "display_name": "TEST_MEMBER", "last_seen": 100,
+                }]
+            return []
+
+        user_profiles = SimpleNamespace(group_ids=lambda: {900006}, members=members)
+        test_settings = SimpleNamespace(
+            enabled_groups={GROUP_ID}, disabled_groups={900007},
+            group_model_profiles={900008: "test_model"}, admin_user_ids={USER_ID},
+            vision_auto_describe=False,
+            is_group_enabled=lambda group_id: group_id != 900007,
+        )
+
+        result = _group_model_overview(
+            catalog, preferences, reasoning_preferences, test_settings, ledger, user_profiles,
+        )
+
+        groups = {item["group_id"]: item for item in result["items"]}
+        self.assertEqual(set(groups), {GROUP_ID, 900005, 900006, 900007, 900008})
+        self.assertFalse(groups[GROUP_ID]["enabled"])
+        self.assertIs(groups[GROUP_ID]["enabled_override"], False)
+        self.assertEqual(groups[GROUP_ID]["enabled_source"], "dashboard")
+        self.assertTrue(groups[GROUP_ID]["vision_auto_describe"])
+        self.assertEqual(groups[GROUP_ID]["group_default_source"], "dashboard")
+        self.assertEqual(groups[GROUP_ID]["member_reasoning_effort"], "low")
+        overrides = {item["user_id"]: item for item in groups[GROUP_ID]["overrides"]}
+        self.assertTrue(overrides[USER_ID]["recognized"])
+        self.assertTrue(overrides[900003]["recognized"])
+        self.assertFalse(overrides[900004]["recognized"])
+        admins = {item["user_id"]: item for item in groups[GROUP_ID]["admins"]}
+        members = {item["user_id"]: item for item in groups[GROUP_ID]["members"]}
+        self.assertTrue(admins[USER_ID]["is_admin"])
+        self.assertEqual(admins[USER_ID]["reasoning_effort_source"], "model")
+        self.assertEqual(members[900003]["reasoning_effort_source"], "user")
+        self.assertEqual(members[900004]["reasoning_effort_source"], "group")
+        self.assertEqual(len(result["scoped_items"]), 1)
+        self.assertFalse(_group_model_overview(None, None, None, None, None)["configured"])
 
     async def test_model_mutations_set_clear_and_advance_resource_versions(self):
         base = f"/group-models/{GROUP_ID}"
