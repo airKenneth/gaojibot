@@ -435,6 +435,20 @@ def _validate_value(
     if depth > 12:
         errors.append(f"{path} 嵌套过深。")
         return
+    if not _validate_type_and_enum(value, schema, path, errors):
+        return
+
+    if isinstance(value, dict):
+        _validate_object(value, schema, path, errors, depth, allow_patterns)
+    elif isinstance(value, list):
+        _validate_array(value, schema, path, errors, depth, allow_patterns)
+    elif isinstance(value, str):
+        _validate_string(value, schema, path, errors, allow_patterns)
+    elif _is_number(value):
+        _validate_number(value, schema, path, errors)
+
+
+def _validate_type_and_enum(value, schema, path, errors) -> bool:
     expected = schema.get("type")
     if isinstance(expected, list):
         allowed_types = tuple(str(item) for item in expected)
@@ -449,87 +463,89 @@ def _validate_value(
             f"{path} 类型应为 {'/'.join(allowed_types)}，"
             f"实际是 {_type_name(value)}。"
         )
-        return
+        return False
 
     enum = schema.get("enum")
     if isinstance(enum, list) and value not in enum:
         errors.append(f"{path} 不在允许值 {enum!r} 中。")
-        return
+        return False
+    return True
 
-    if isinstance(value, dict):
-        properties = schema.get("properties")
-        property_map = properties if isinstance(properties, dict) else {}
-        required = schema.get("required")
-        required_names = required if isinstance(required, list) else []
-        for name in required_names:
-            if isinstance(name, str) and name not in value:
-                errors.append(f"{path}.{name} 是必填字段。")
-        if schema.get("additionalProperties") is False:
-            unknown = sorted(set(value) - set(property_map))
-            if unknown:
-                errors.append(
-                    f"{path} 包含未声明字段：{', '.join(unknown[:8])}。"
-                )
-        for key, item in value.items():
-            child_schema = property_map.get(key)
-            if isinstance(child_schema, dict):
-                _validate_value(
-                    item,
-                    child_schema,
-                    f"{path}.{key}",
-                    errors,
-                    depth=depth + 1,
-                    allow_patterns=allow_patterns,
-                )
-        return
 
-    if isinstance(value, list):
-        minimum_items = _safe_number(schema.get("minItems"))
-        maximum_items = _safe_number(schema.get("maxItems"))
-        if minimum_items is not None and len(value) < minimum_items:
-            errors.append(f"{path} 至少需要 {int(minimum_items)} 项。")
-        if maximum_items is not None and len(value) > maximum_items:
-            errors.append(f"{path} 最多允许 {int(maximum_items)} 项。")
-        item_schema = schema.get("items")
-        if isinstance(item_schema, dict):
-            for index, item in enumerate(value[:100]):
-                _validate_value(
-                    item,
-                    item_schema,
-                    f"{path}[{index}]",
-                    errors,
-                    depth=depth + 1,
-                    allow_patterns=allow_patterns,
-                )
-        return
+def _validate_object(value, schema, path, errors, depth, allow_patterns) -> None:
+    properties = schema.get("properties")
+    property_map = properties if isinstance(properties, dict) else {}
+    required = schema.get("required")
+    required_names = required if isinstance(required, list) else []
+    for name in required_names:
+        if isinstance(name, str) and name not in value:
+            errors.append(f"{path}.{name} 是必填字段。")
+    if schema.get("additionalProperties") is False:
+        unknown = sorted(set(value) - set(property_map))
+        if unknown:
+            errors.append(
+                f"{path} 包含未声明字段：{', '.join(unknown[:8])}。"
+            )
+    for key, item in value.items():
+        child_schema = property_map.get(key)
+        if isinstance(child_schema, dict):
+            _validate_value(
+                item,
+                child_schema,
+                f"{path}.{key}",
+                errors,
+                depth=depth + 1,
+                allow_patterns=allow_patterns,
+            )
 
-    if isinstance(value, str):
-        minimum_length = _safe_number(schema.get("minLength"))
-        maximum_length = _safe_number(schema.get("maxLength"))
-        if minimum_length is not None and len(value) < minimum_length:
-            errors.append(f"{path} 至少需要 {int(minimum_length)} 个字符。")
-        if maximum_length is not None and len(value) > maximum_length:
-            errors.append(f"{path} 最多允许 {int(maximum_length)} 个字符。")
-        pattern = schema.get("pattern")
-        # Remote schemas are useful to the model but are not trusted code. A
-        # backtracking regex must not run on the Bot's event-loop thread.
-        if allow_patterns and isinstance(pattern, str):
-            try:
-                matched = re.search(pattern, value) is not None
-            except re.error:
-                errors.append(f"{path} 的宿主 schema 正则无效。")
-            else:
-                if not matched:
-                    errors.append(f"{path} 格式不符合宿主 schema。")
-        return
 
-    if _is_number(value):
-        minimum = _safe_number(schema.get("minimum"))
-        maximum = _safe_number(schema.get("maximum"))
-        if minimum is not None and value < minimum:
-            errors.append(f"{path} 不能小于 {minimum:g}。")
-        if maximum is not None and value > maximum:
-            errors.append(f"{path} 不能大于 {maximum:g}。")
+def _validate_array(value, schema, path, errors, depth, allow_patterns) -> None:
+    minimum_items = _safe_number(schema.get("minItems"))
+    maximum_items = _safe_number(schema.get("maxItems"))
+    if minimum_items is not None and len(value) < minimum_items:
+        errors.append(f"{path} 至少需要 {int(minimum_items)} 项。")
+    if maximum_items is not None and len(value) > maximum_items:
+        errors.append(f"{path} 最多允许 {int(maximum_items)} 项。")
+    item_schema = schema.get("items")
+    if isinstance(item_schema, dict):
+        for index, item in enumerate(value[:100]):
+            _validate_value(
+                item,
+                item_schema,
+                f"{path}[{index}]",
+                errors,
+                depth=depth + 1,
+                allow_patterns=allow_patterns,
+            )
+
+
+def _validate_string(value, schema, path, errors, allow_patterns) -> None:
+    minimum_length = _safe_number(schema.get("minLength"))
+    maximum_length = _safe_number(schema.get("maxLength"))
+    if minimum_length is not None and len(value) < minimum_length:
+        errors.append(f"{path} 至少需要 {int(minimum_length)} 个字符。")
+    if maximum_length is not None and len(value) > maximum_length:
+        errors.append(f"{path} 最多允许 {int(maximum_length)} 个字符。")
+    pattern = schema.get("pattern")
+    # Remote schemas are useful to the model but are not trusted code. A
+    # backtracking regex must not run on the Bot's event-loop thread.
+    if allow_patterns and isinstance(pattern, str):
+        try:
+            matched = re.search(pattern, value) is not None
+        except re.error:
+            errors.append(f"{path} 的宿主 schema 正则无效。")
+        else:
+            if not matched:
+                errors.append(f"{path} 格式不符合宿主 schema。")
+
+
+def _validate_number(value, schema, path, errors) -> None:
+    minimum = _safe_number(schema.get("minimum"))
+    maximum = _safe_number(schema.get("maximum"))
+    if minimum is not None and value < minimum:
+        errors.append(f"{path} 不能小于 {minimum:g}。")
+    if maximum is not None and value > maximum:
+        errors.append(f"{path} 不能大于 {maximum:g}。")
 
 
 def _matches_type(value: Any, expected: str) -> bool:
