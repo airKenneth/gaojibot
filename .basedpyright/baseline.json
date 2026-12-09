@@ -2996,16 +2996,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/image_captions.py": [
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 43,
-                    "endColumn": 51,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/job_gateway.py": [
             {
                 "code": "reportIncompatibleMethodOverride",

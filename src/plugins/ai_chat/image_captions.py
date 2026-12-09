@@ -36,7 +36,9 @@ def ingest_captions(cursor, message, now):
     physical_scope = EndpointKey.parse(message.source_endpoint_key).scope.key
     settings = cursor.execute('SELECT * FROM conversation_settings WHERE scope_key=%s FOR SHARE',
                               (physical_scope,)).fetchone()
-    enabled = settings is not None and settings['image_captions']
+    caption_policy = ((physical_scope, settings['image_daily_limit'])
+                      if settings is not None and settings['image_captions'] else None)
+    enabled = caption_policy is not None
     for node in nodes:
         link = cursor.execute('''INSERT INTO message_media(scope_key,canonical_message_id,native_message_id,
             sender_native_user_id,segment_index,media_kind,source_type,source_url,fetch_status,created_at,updated_at)
@@ -49,7 +51,7 @@ def ingest_captions(cursor, message, now):
             continue
         # One atomic row update caps concurrent messages; replay cannot reserve twice.
         # Stickers outside captioned conversations count against one host-wide cap.
-        counter, limit = ((physical_scope, settings['image_daily_limit']) if enabled
+        counter, limit = (caption_policy if caption_policy is not None
                           else (STICKER_COLLECTION_SCOPE, sticker_daily_limit()))
         day = caption_day(now)
         cursor.execute('''INSERT INTO image_caption_daily(scope_key,day) VALUES (%s,%s) ON CONFLICT DO NOTHING''',
