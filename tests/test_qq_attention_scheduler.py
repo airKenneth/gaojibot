@@ -225,13 +225,17 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
         async with verified_ready_platform() as fake:
             runtime,p,manual,ep,now=await self.setup_group(fake)
             await self.emit(fake,'TEST_DUE_1','first group question')
+            overdue_at=now[0]-1
             with runtime.store.transaction() as c:
                 c.execute('UPDATE platform_endpoints SET attention_next_at=%s WHERE endpoint_key=%s',
-                    (now[0]-1,ep.key))
+                    (overdue_at,ep.key))
             await self.emit(fake,'TEST_DUE_2','second group question')
+            # The source received_at values use the real store clock; keep the
+            # manually controlled claim clock at least as new as both events.
+            now[0]=int(runtime.store.clock())
             state=self.query('SELECT attention_next_at FROM platform_endpoints WHERE endpoint_key=%s',
                 (ep.key,))[0]
-            self.assertEqual(state['attention_next_at'],now[0]-1)
+            self.assertEqual(state['attention_next_at'],overdue_at)
             claimed=p.claim_due()
             self.assertIsNotNone(claimed)
             self.assertEqual(len(claimed.batch),2)
