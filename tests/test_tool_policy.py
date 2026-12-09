@@ -69,8 +69,75 @@ class ToolPolicyTests(unittest.TestCase):
     def test_rejects_wrong_types_and_bounds(self) -> None:
         wrong_type = self.catalog.validate("search", {"query": "docs", "limit": True})
         too_large = self.catalog.validate("search", {"query": "docs", "limit": 9})
+        too_long = self.catalog.validate("search", {"query": "x" * 21})
         self.assertIn("类型", wrong_type.message)
         self.assertIn("不能大于", too_large.message)
+        self.assertIn("最多允许 20 个字符", too_long.message)
+
+    def test_validates_array_bounds_item_enums_and_union_types(self) -> None:
+        catalog = ToolCatalog([{
+            "type": "function",
+            "function": {
+                "name": "TEST_SCHEMA",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "colors": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 3,
+                            "items": {"type": "string", "enum": ["red", "blue"]},
+                        },
+                        "enabled": {"type": ["boolean", "null"]},
+                    },
+                    "required": ["colors"],
+                },
+            },
+        }])
+
+        self.assertTrue(catalog.validate("TEST_SCHEMA", {
+            "colors": ["red", "blue"], "enabled": True,
+        }).ok)
+        self.assertTrue(catalog.validate("TEST_SCHEMA", {
+            "colors": ["red", "blue"], "enabled": None,
+        }).ok)
+        too_few = catalog.validate("TEST_SCHEMA", {"colors": ["red"]})
+        too_many = catalog.validate("TEST_SCHEMA", {"colors": ["red", "blue", "red", "blue"]})
+        bad_item = catalog.validate("TEST_SCHEMA", {"colors": ["red", "green"]})
+        wrong_type = catalog.validate("TEST_SCHEMA", {"colors": "red,blue"})
+        self.assertIn("至少需要 2 项", too_few.message)
+        self.assertIn("最多允许 3 项", too_many.message)
+        self.assertIn("不在允许值", bad_item.message)
+        self.assertIn("类型应为 array", wrong_type.message)
+
+    def test_reports_invalid_schema_patterns_and_excessive_nesting(self) -> None:
+        bad_pattern = ToolCatalog([{
+            "type": "function",
+            "function": {
+                "name": "TEST_PATTERN",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"value": {"type": "string", "pattern": "["}},
+                },
+            },
+        }]).validate("TEST_PATTERN", {"value": "TEST"})
+        self.assertIn("宿主 schema 正则无效", bad_pattern.message)
+
+        schema = {"type": "string"}
+        value = "TEST"
+        for _ in range(13):
+            schema = {
+                "type": "object",
+                "properties": {"child": schema},
+                "required": ["child"],
+            }
+            value = {"child": value}
+        deep_catalog = ToolCatalog([{
+            "type": "function",
+            "function": {"name": "TEST_DEEP", "parameters": schema},
+        }])
+        deep = deep_catalog.validate("TEST_DEEP", value)
+        self.assertIn("嵌套过深", deep.message)
 
     def test_parse_errors_fail_before_schema(self) -> None:
         result = self.catalog.validate(
