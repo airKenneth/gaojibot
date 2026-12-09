@@ -743,7 +743,9 @@ class _ToolLoopRun:
             )
         request = _completion_kwargs(self.messages, self.profile, self.tool_chars)
         offered = self.tools
-        if self.limits.foreground_quiet_calls:
+        quiet_calls = self.limits.foreground_quiet_calls
+        estimated = None
+        if quiet_calls:
             limit, _ = _context_limits(_actual_profile(self.profile))
             estimated = _request_tokens(request, self.tools)
             used = estimated + self.state.prompt_overhead
@@ -776,7 +778,7 @@ class _ToolLoopRun:
             tools=offered,
             tool_choice="auto" if self.state.closing else self.state.next_tool_choice,
         )
-        if self.limits.foreground_quiet_calls:
+        if quiet_calls and estimated is not None:
             usage = _model_dump(getattr(response, "usage", None))
             actual = _safe_usage_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
             if actual:
