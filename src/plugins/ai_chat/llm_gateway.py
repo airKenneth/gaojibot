@@ -10,7 +10,7 @@ from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from types import SimpleNamespace
 from typing import Any, Protocol
 from collections.abc import Callable
@@ -95,7 +95,7 @@ class LLMEmptyResponseError(LLMError):
 
 
 
-class LLMFailureKind(str, Enum):
+class LLMFailureKind(StrEnum):
     NETWORK = "network"
     RATE_LIMIT = "rate_limit"
     AUTH = "auth"
