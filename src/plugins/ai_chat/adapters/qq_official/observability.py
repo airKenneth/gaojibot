@@ -9,6 +9,7 @@ import asyncio
 import logging
 from copy import deepcopy
 import time
+from typing import Any
 from fastapi.responses import JSONResponse
 
 from src.plugins.ai_chat.observability import telemetry
@@ -32,7 +33,7 @@ def _count(value):
     return max(0,min(value,2**63-1)) if type(value) is int else 0
 
 
-def _disabled(now,enabled=False,reason='disabled'):
+def _disabled(now,enabled=False,reason='disabled') -> dict[str, Any]:
     return dict(enabled=enabled,state='disabled' if not enabled else 'degraded',healthy=False,
         reason=reason,observed_at=now,lease={'current':False,'checked_at':None},
         gateway={'state':'closed','message_gap':False,'queue_depth':0,'queue_limit':0},
@@ -76,7 +77,7 @@ class OfficialObservability:
         if runtime is not self.account.adapter or self._closed:raise DetailsUnavailable()
         return result
 
-    def snapshot(self):
+    def snapshot(self) -> dict[str, Any]:
         value=deepcopy(self._value)
         value['download']=self._download(self.account)
         if self._closed or self._observed_monotonic is None or time.monotonic()-self._observed_monotonic>self.interval*3:
