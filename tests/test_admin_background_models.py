@@ -28,6 +28,8 @@ class BackgroundModelPickerTests(unittest.IsolatedAsyncioTestCase):
             patch.object(background_agents, 'authorize'),
             patch.object(background_agents, 'upstream_profile',
                           side_effect=RuntimeError('TEST_UPSTREAM_FAILURE')),
+            # Monotonic time shortly after boot must not count as a fresh cache.
+            patch.object(background_agents.time, 'monotonic', return_value=1.0),
             self.assertLogs('src.plugins.ai_chat.admin_api.background_agents',
                             level='WARNING') as captured,
         ):

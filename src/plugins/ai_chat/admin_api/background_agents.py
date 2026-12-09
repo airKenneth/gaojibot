@@ -29,7 +29,8 @@ def create_router(context):
     store = context.services.background_jobs
     services = context.services
     model_settings = BackgroundModelSettings(services.model_preferences, services.settings)
-    listed = {'at': 0.0, 'models': []}
+    # -inf, not 0.0: monotonic time can be under the TTL shortly after boot.
+    listed = {'at': float('-inf'), 'models': []}
 
     async def available_models():
         # What the upstream serves, for the console's picker; a failure only empties the list.
