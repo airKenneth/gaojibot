@@ -434,6 +434,8 @@ class JobGateway:
                 scope = f"job:{channel.source['job_id']}"
                 headers['X-Agy-Session-Id'] = hashlib.sha256(scope.encode()).hexdigest()[:32]
             upstream = None
+            content = b''
+            should_fallback = False
             try:
                 upstream = await self.client.send(
                     self.client.build_request(
@@ -604,6 +606,7 @@ class JobGateway:
                     await asyncio.wait({task}, timeout=self.tool_heartbeat_seconds)
                     if not task.done():
                         yield b'{"type":"heartbeat"}\n'
+                raw = None
                 try:
                     raw = task.result()
                     error = None
