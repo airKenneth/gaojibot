@@ -341,7 +341,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
                 result = self._terminal(cursor, account, dispatch.event_type, now, "migration_route_unavailable")
                 self._save_aliases(cursor, account, aliases, result.inbox_id, now)
                 return result
-        decision = None
+        binding_decision = None
         payload = None
         prepared = None
         status, reason, echo = "skipped", "not_admitted", "not_echo"
@@ -368,7 +368,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
             elif prepared_input.kind == "quarantine":
                 status, reason = "quarantined", prepared_input.reason
             elif command is not None:
-                decision = self.binding.apply(
+                binding_decision = command, self.binding.apply(
                     cursor,
                     context=BindingContext(endpoint, decoded.actor,
                         shared_inbox.durable_key("binding-receipt", account.key, str(dispatch.seq), event_id or "", native_id),
@@ -396,14 +396,16 @@ class OfficialInboxStore(shared_inbox.InboxStore):
             native_id=native_id, event_id=event_id, status=status, reason=reason, payload=payload, echo=echo,
             trigger=isinstance(decoded, DecodedMessage) and decoded.mentions_bot and status == "pending",
         )
-        if decision is not None:
+        if binding_decision is not None:
+            command, decision = binding_decision
             cursor.execute("""UPDATE platform_inbound_events
                 SET control_actor_key=%s,control_action=%s,control_decision_code=%s WHERE inbox_id=%s""",
                 (decoded.actor.key, command.action, decision.status, inbox_id))
         self._save_aliases(cursor, account, aliases, inbox_id, now)
         disposition = ("inbox" if status == "pending" else "quarantined" if status == "quarantined"
-                       else "control" if decision or reason == "admin_control_unavailable" else "skipped")
-        return shared_inbox.Acceptance(disposition, inbox_id, reason or "", decision,
+                       else "control" if binding_decision or reason == "admin_control_unavailable" else "skipped")
+        return shared_inbox.Acceptance(disposition, inbox_id, reason or "",
+                          binding_decision[1] if binding_decision is not None else None,
                           native_admission, prepared)
 
     def _lifecycle(self, cursor, account, dispatch, now):
