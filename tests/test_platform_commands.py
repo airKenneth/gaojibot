@@ -76,6 +76,14 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
         self.workers.append(task)
         return await ready, task
 
+    async def test_dispatch_rejects_missing_request_identity_and_oversized_input(self):
+        self.assertEqual((await dispatch_command(None, message(), services=self.services)).status, "unknown")
+        self.assertEqual((await dispatch_command(ParsedCommand("unrecognized"), message(), services=self.services)).status,
+                         "unknown")
+        self.assertEqual((await dispatch_command(parse_command("/help"), services=self.services)).status, "error")
+        self.assertEqual((await dispatch_command(ParsedCommand("bind", valid=False), message(), services=self.services)).status,
+                         "syntax")
+
     async def test_status_is_a_billing_command_not_an_alias_for_task_or_foreign_query(self):
         self.assertEqual(parse_command('/status').name,'status')
         self.assertEqual((await self.run_command('/status')).status,'unavailable')
