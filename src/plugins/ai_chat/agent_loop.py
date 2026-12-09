@@ -43,6 +43,11 @@ _FINAL_ANSWER_REPAIR_TIMEOUT_SECONDS = 60
 _HANDOFF_TOOL_TIMEOUT_CAP_SECONDS = 30
 
 ChatMessage = dict[str, Any]
+ToolLoopReply = (
+    tuple[Literal["continue"], None]
+    | tuple[Literal["final"], str]
+    | tuple[Literal["tools"], None]
+)
 ToolExecutor = Callable[[str, dict[str, Any]], Awaitable[str]]
 FeedbackProvider = Callable[[], Awaitable[list[str]]]
 FinalTextSink = Callable[[str], Awaitable[None]]
@@ -795,7 +800,7 @@ class _ToolLoopRun:
         message: Any,
         tool_calls: list[Any],
         emitted: str,
-    ) -> tuple[str, str | None]:
+    ) -> ToolLoopReply:
         if tool_calls and self.callbacks.tool_batch_sink is not None and self.state.phase not in {"batch", "inflight"}:
             self.callbacks.tool_batch_sink(
                 tuple(str(getattr(getattr(call, "function", None), "name", "")) for call in tool_calls)
