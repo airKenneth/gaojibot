@@ -194,6 +194,7 @@ async def web_search(turn: TurnState, arguments: dict[str, object]) -> str:
         all_results: list[SearchResult] = []
         started = time.monotonic()
         failed = True
+        results: list[SearchResult] = []
         try:
             results = await search_web(
                 queries, max_results=max_results, timeout_seconds=settings.search_timeout_seconds,
