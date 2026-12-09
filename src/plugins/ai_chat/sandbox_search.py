@@ -1,4 +1,6 @@
 """Public guest search; metrics go to the guest journal, not host fallback logs."""
+# pyright: reportMissingImports=false, reportMissingModuleSource=false
+# Guest-only libraries are installed by nix/guest/tools.nix, not on the host.
 import asyncio
 import json
 import logging

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# pyright: reportMissingImports=false, reportMissingModuleSource=false
+# Guest-only libraries are installed by nix/guest/tools.nix, not on the host.
 import argparse
 import os
 import html

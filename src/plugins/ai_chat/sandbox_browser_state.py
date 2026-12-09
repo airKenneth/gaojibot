@@ -1,4 +1,6 @@
 """Guest-only browser state. Emit domains/results, never cookie/storage values."""
+# pyright: reportMissingImports=false, reportMissingModuleSource=false
+# Guest-only libraries are installed by nix/guest/tools.nix, not on the host.
 import argparse
 import asyncio
 import ipaddress

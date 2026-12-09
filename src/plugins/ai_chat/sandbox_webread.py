@@ -1,4 +1,6 @@
 """webread URL [--offset N]: read public HTML or PDF inside the isolated VM."""
+# pyright: reportMissingImports=false, reportMissingModuleSource=false
+# Guest-only libraries are installed by nix/guest/tools.nix, not on the host.
 import argparse
 import hashlib
 from pathlib import Path

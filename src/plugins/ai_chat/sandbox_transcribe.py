@@ -1,4 +1,6 @@
 """gaoji-transcribe FILE: CPU Whisper inside the conversation VM."""
+# pyright: reportMissingImports=false, reportMissingModuleSource=false
+# Guest-only libraries are installed by nix/guest/tools.nix, not on the host.
 import argparse
 from pathlib import Path
 

@@ -1,4 +1,6 @@
 """Import as gaoji_browser inside a conversation VM; no host credentials."""
+# pyright: reportMissingImports=false, reportMissingModuleSource=false
+# Guest-only libraries are installed by nix/guest/tools.nix, not on the host.
 import asyncio
 import logging
 import os
