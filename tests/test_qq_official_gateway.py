@@ -185,6 +185,34 @@ class GatewayPolicyTests(unittest.TestCase):
 
 
 class GatewayUnitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_run_rejects_a_second_concurrent_owner(self):
+        gateway = GatewayConnection(StubRest())
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def discovery():
+            entered.set()
+            await release.wait()
+            return "TEST_GATEWAY_URL"
+
+        gateway._gateway = discovery
+        async def callback(_):
+            self.fail("stopped discovery must not dispatch")
+
+        task = asyncio.create_task(gateway.run(callback))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            with self.assertRaisesRegex(GatewayError, "already running"):
+                await gateway.run(callback)
+            self.assertTrue(gateway._running)
+            await gateway.stop()
+            release.set()
+            await asyncio.wait_for(task, 2)
+            self.assertEqual(gateway.reason, "stopped")
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def test_resumed_can_advance_over_unreplayed_sequences(self):
         socket = ScriptSocket([HELLO, {"op": 0, "t": "RESUMED", "s": 141, "d": {}},
                                {"op": 0, "t": "GROUP_AT_MESSAGE_CREATE", "s": 142, "d": {}}])
