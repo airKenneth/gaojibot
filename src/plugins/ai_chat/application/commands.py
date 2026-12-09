@@ -142,6 +142,135 @@ def _model_list(models: tuple[str, ...], current: str) -> str:
     return "\n\n".join(f"**{family}**\n\n" + "\n".join(items) for family, items in groups.items()) or "无"
 
 
+async def _help_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    if request.argument:
+        return CommandResult("syntax", "用法：`/help`")
+    commands = [
+        ("/help", "查看命令帮助"),
+        ("/bind", "旧绑定入口，已停用"),
+        ("/model", "查看或切换模型"),
+        ("/effort", "查看或设置推理强度"),
+        ("/usage", "查看本人在当前入口的已完成回合用量"),
+        ("/task", "查看本人在当前入口的运行任务"),
+        ("/cancel [运行任务ID]", "停止本人在当前入口的运行任务"),
+    ]
+    service_enabled = {
+        "persona": services.persona is not None,
+        "memory": services.memory is not None,
+        "clear": services.clear is not None,
+        "browser": services.browser is not None,
+        "config": services.config is not None,
+        "status": services.status is not None,
+        "background": services.background is not None,
+    }
+    commands += [(syntax, about) for key, syntax, about in (
+        ("persona", "/persona", "查看或设置会话人设"),
+        ("memory", "/memory", "查看会话记忆"),
+        ("clear", "/clear", "清空上下文，保留聊天记录"),
+        ("browser", "/logins", "查看浏览器 Cookie 域名"),
+        ("browser", "/logout <域名>", "清理指定域名的浏览器站点状态"),
+        ("config", "/config", "查看或修改会话配置"),
+        ("status", "/status", "查看会话状态、账单和运行任务"),
+        ("background", "/bgmodel", "查看或设置后台模型链与推理强度"),
+    ) if service_enabled[key]]
+    if services.conversation_control is not None:
+        commands += [("/stop", "停止会话回复"), ("/start", "恢复会话回复"), ("/kill", "取消会话全部后台任务")]
+    text = "## 可用命令\n\n" + "\n".join(f"- `{syntax}`：{about}" for syntax, about in commands)
+    if services.conversation_control is not None:
+        text += '\n\n`/stop`、`/start`、`/kill` 是会话级控制，需要群主、群管理员或宿主 owner；私聊仅控制自己的会话。'
+    return CommandResult('ok', text)
+
+
+async def _browser_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    if (request.name == 'logins' and request.argument) or (request.name == 'logout' and not request.argument):
+        return CommandResult('syntax', '## 用法\n\n- `/logins`：查看浏览器 Cookie 域名\n- `/logout <域名>`：清理站点状态')
+    if services.browser is None:
+        return CommandResult('unavailable', '浏览器状态服务尚未配置。')
+    try:
+        result = await _await(services.browser(inbound, request))
+        return result if isinstance(result, CommandResult) else CommandResult('error', '命令服务返回无效结果。')
+    except Exception:  # noqa: BLE001  # report arbitrary browser-service failures with a safe command result
+        return CommandResult('unavailable', '浏览器状态暂时不可用。')
+
+
+async def _status_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    if request.argument:
+        return CommandResult('syntax', '用法：`/status`')
+    if services.status is None:
+        return CommandResult('unavailable', '会话账单尚未配置；运行任务请用 `/task`。')
+    try:
+        result = await _await(services.status(inbound, request))
+        if not isinstance(result, CommandResult):
+            return CommandResult('error', '命令服务返回无效结果。')
+        if result.status == 'ok' and services.running_tasks is not None:
+            result = CommandResult(
+                'ok', result.text + '\n\n' + _task_command(ParsedCommand('task'), inbound, services).text,
+            )
+        return result
+    except Exception:  # noqa: BLE001  # report arbitrary status-service failures with a safe command result
+        return CommandResult('unavailable', '会话状态暂时不可用。')
+
+
+async def _config_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    if services.config is None:
+        return CommandResult('unavailable', '会话配置入口尚未接通。')
+    try:
+        result = await _await(services.config(inbound, request))
+        return result if isinstance(result, CommandResult) else CommandResult('error', '命令服务返回无效结果。')
+    except Exception:  # noqa: BLE001  # report arbitrary config-service failures without claiming a mutation
+        return CommandResult('unavailable', '会话配置暂时不可用；请重新查询，不能假定已修改。')
+
+
+async def _background_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    if services.background is None:
+        return CommandResult('unavailable', '后台任务尚未配置。')
+    try:
+        result = await _await(services.background(inbound, request))
+        return result if isinstance(result, CommandResult) else CommandResult('error', '命令服务返回无效结果。')
+    except Exception:  # noqa: BLE001  # report arbitrary background-service failures without claiming a mutation
+        return CommandResult('unavailable', '后台模型设置暂时不可用；请重新查询，不能假定已修改。')
+
+
+async def _persona_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    if services.persona is None:
+        return CommandResult('unavailable', '人设配置入口尚未接通。')
+    try:
+        result = await _await(services.persona(inbound, request))
+        return result if isinstance(result, CommandResult) else CommandResult('error', '命令服务返回无效结果。')
+    except Exception:  # noqa: BLE001  # report arbitrary persona-service failures with a safe command result
+        return CommandResult('unavailable', '人设配置暂时不可用；请稍后再试。')
+
+
+async def _conversation_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    if request.argument:
+        return CommandResult('syntax', f'用法：`/{request.name}`')
+    if services.conversation_control is None:
+        return CommandResult('unavailable', '会话控制尚未配置；取消本人任务请用 `/cancel`。')
+    return await _await(services.conversation_control(inbound, request))
+
+
+async def _memory_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    callback = {'memory': services.memory, 'clear': services.clear}[request.name]
+    if callback is None:
+        return CommandResult('unavailable', '该业务命令尚未配置。')
+    result = await _await(callback(inbound, request))
+    return result if isinstance(result, CommandResult) else CommandResult('error', '命令服务返回无效结果。')
+
+
+async def _binding_usage_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
+    callback = services.binding_handler if request.name == 'bind' else services.usage
+    if callback is None:
+        return CommandResult('unavailable', '绑定功能尚未接入。' if request.name == 'bind' else '用量查询暂时不可用。')
+    if request.name == 'usage' and request.argument:
+        return CommandResult('syntax', '用法：`/usage`')
+    # Error text never contains callback exceptions or binding arguments.
+    try:
+        result = await _await(callback(inbound, request))
+        return result if isinstance(result, CommandResult) else CommandResult('error', '命令服务返回无效结果。')
+    except Exception:  # noqa: BLE001  # report arbitrary command-service failures with a safe result
+        return CommandResult('unavailable', '命令服务暂时不可用。')
+
+
 async def dispatch_command(
     request: ParsedCommand | None,
     inbound: InboundMessage | None = None,
@@ -149,126 +278,33 @@ async def dispatch_command(
     services: CommandServices | None = None,
 ) -> CommandResult:
     if request is None or request.name not in set(_ALIASES.values()):
-        return CommandResult("unknown", "未知命令。")
+        return CommandResult('unknown', '未知命令。')
     if inbound is None:
-        return CommandResult("error", "命令缺少平台身份。")
+        return CommandResult('error', '命令缺少平台身份。')
     if not request.valid:
-        return CommandResult("syntax", "命令参数过长。")
+        return CommandResult('syntax', '命令参数过长。')
     services = services or CommandServices()
-    if request.name == "help":
-        if request.argument:
-            return CommandResult("syntax", "用法：`/help`")
-        commands = [
-            ("/help", "查看命令帮助"),
-            ("/bind", "旧绑定入口，已停用"),
-            ("/model", "查看或切换模型"),
-            ("/effort", "查看或设置推理强度"),
-            ("/usage", "查看本人在当前入口的已完成回合用量"),
-            ("/task", "查看本人在当前入口的运行任务"),
-            ("/cancel [运行任务ID]", "停止本人在当前入口的运行任务"),
-        ]
-        service_enabled = {
-            "persona": services.persona is not None,
-            "memory": services.memory is not None,
-            "clear": services.clear is not None,
-            "browser": services.browser is not None,
-            "config": services.config is not None,
-            "status": services.status is not None,
-            "background": services.background is not None,
-        }
-        commands += [(syntax, about) for key, syntax, about in (
-            ("persona", "/persona", "查看或设置会话人设"),
-            ("memory", "/memory", "查看会话记忆"),
-            ("clear", "/clear", "清空上下文，保留聊天记录"),
-            ("browser", "/logins", "查看浏览器 Cookie 域名"),
-            ("browser", "/logout <域名>", "清理指定域名的浏览器站点状态"),
-            ("config", "/config", "查看或修改会话配置"),
-            ("status", "/status", "查看会话状态、账单和运行任务"),
-            ("background", "/bgmodel", "查看或设置后台模型链与推理强度"),
-        ) if service_enabled[key]]
-        if services.conversation_control is not None:
-            commands += [("/stop", "停止会话回复"), ("/start", "恢复会话回复"), ("/kill", "取消会话全部后台任务")]
-        text = "## 可用命令\n\n" + "\n".join(f"- `{syntax}`：{about}" for syntax, about in commands)
-        if services.conversation_control is not None:
-            text += '\n\n`/stop`、`/start`、`/kill` 是会话级控制，需要群主、群管理员或宿主 owner；私聊仅控制自己的会话。'
-        return CommandResult('ok', text)
-    if request.name in {'logins','logout'}:
-        if (request.name=='logins' and request.argument) or (request.name=='logout' and not request.argument):
-            return CommandResult('syntax','## 用法\n\n- `/logins`：查看浏览器 Cookie 域名\n- `/logout <域名>`：清理站点状态')
-        if services.browser is None:
-            return CommandResult('unavailable','浏览器状态服务尚未配置。')
-        try:
-            result = await _await(services.browser(inbound,request))
-            return result if isinstance(result,CommandResult) else CommandResult('error','命令服务返回无效结果。')
-        except Exception:  # noqa: BLE001  # report arbitrary browser-service failures with a safe command result
-            return CommandResult('unavailable','浏览器状态暂时不可用。')
-    if request.name=='status':
-        if request.argument:
-            return CommandResult('syntax','用法：`/status`')
-        if services.status is None:
-            return CommandResult('unavailable','会话账单尚未配置；运行任务请用 `/task`。')
-        try:
-            result = await _await(services.status(inbound,request))
-            if not isinstance(result,CommandResult):return CommandResult('error','命令服务返回无效结果。')
-            if result.status=='ok' and services.running_tasks is not None:
-                result = CommandResult('ok',result.text+'\n\n'+_task_command(ParsedCommand('task'),inbound,services).text)
-            return result
-        except Exception:  # noqa: BLE001  # report arbitrary status-service failures with a safe command result
-            return CommandResult('unavailable','会话状态暂时不可用。')
-    if request.name=='config':
-        if services.config is None:
-            return CommandResult('unavailable','会话配置入口尚未接通。')
-        try:
-            result = await _await(services.config(inbound,request))
-            return result if isinstance(result,CommandResult) else CommandResult('error','命令服务返回无效结果。')
-        except Exception:  # noqa: BLE001  # report arbitrary config-service failures without claiming a mutation
-            return CommandResult('unavailable','会话配置暂时不可用；请重新查询，不能假定已修改。')
-    if request.name=='background':
-        if services.background is None:
-            return CommandResult('unavailable','后台任务尚未配置。')
-        try:
-            result = await _await(services.background(inbound,request))
-            return result if isinstance(result,CommandResult) else CommandResult('error','命令服务返回无效结果。')
-        except Exception:  # noqa: BLE001  # report arbitrary background-service failures without claiming a mutation
-            return CommandResult('unavailable','后台模型设置暂时不可用；请重新查询，不能假定已修改。')
-    if request.name=='persona':
-        if services.persona is None:
-            return CommandResult('unavailable','人设配置入口尚未接通。')
-        try:
-            result = await _await(services.persona(inbound,request))
-            return result if isinstance(result,CommandResult) else CommandResult('error','命令服务返回无效结果。')
-        except Exception:  # noqa: BLE001  # report arbitrary persona-service failures with a safe command result
-            return CommandResult('unavailable','人设配置暂时不可用；请稍后再试。')
-    if request.name in {'stop','start','kill'}:
-        if request.argument:
-            return CommandResult('syntax', f'用法：`/{request.name}`')
-        if services.conversation_control is None:
-            return CommandResult('unavailable', '会话控制尚未配置；取消本人任务请用 `/cancel`。')
-        return await _await(services.conversation_control(inbound,request))
-    if request.name in {"memory", "clear"}:
-        callback = {
-            "memory": services.memory,
-            "clear": services.clear,
-        }[request.name]
-        if callback is None:
-            return CommandResult("unavailable", "该业务命令尚未配置。")
-        result = await _await(callback(inbound, request))
-        return result if isinstance(result, CommandResult) else CommandResult("error", "命令服务返回无效结果。")
-    if request.name in {"bind", "usage"}:
-        callback = services.binding_handler if request.name == "bind" else services.usage
-        if callback is None:
-            return CommandResult("unavailable", "绑定功能尚未接入。" if request.name == "bind" else "用量查询暂时不可用。")
-        if request.name == "usage" and request.argument:
-            return CommandResult("syntax", "用法：`/usage`")
-        # Error text never contains callback exceptions or binding arguments.
-        try:
-            result = await _await(callback(inbound, request))
-            return result if isinstance(result, CommandResult) else CommandResult("error", "命令服务返回无效结果。")
-        except Exception:  # noqa: BLE001  # report arbitrary command-service failures with a safe result
-            return CommandResult("unavailable", "命令服务暂时不可用。")
-    if request.name in {"task", "cancel"}:
-        return _task_command(request, inbound, services)
-    return await _setting_command(request, inbound, services)
+    handlers = {
+        'help': _help_command,
+        'logins': _browser_command,
+        'logout': _browser_command,
+        'status': _status_command,
+        'config': _config_command,
+        'background': _background_command,
+        'persona': _persona_command,
+        'stop': _conversation_command,
+        'start': _conversation_command,
+        'kill': _conversation_command,
+        'memory': _memory_command,
+        'clear': _memory_command,
+        'bind': _binding_usage_command,
+        'usage': _binding_usage_command,
+        'task': _task_command,
+        'cancel': _task_command,
+        'model': _setting_command,
+        'effort': _setting_command,
+    }
+    return await _await(handlers[request.name](request, inbound, services))
 
 
 def _task_command(request: ParsedCommand, inbound: InboundMessage, services: CommandServices) -> CommandResult:
