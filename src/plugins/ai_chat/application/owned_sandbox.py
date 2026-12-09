@@ -744,7 +744,7 @@ class OwnedSandboxExecutor:
             if (not isinstance(result, tuple) or len(result) != 2 or result[1] is not False
                     or not isinstance(result[0], bytes) or not 0 < len(result[0]) <= cap):
                 raise GenerationError('invalid_export_receipt')
-        content, directory = await self._call(self.sandbox_manager.export_artifact,
+        content, _ = await self._call(self.sandbox_manager.export_artifact,
             self.owner, sid, path, file_only=True, max_bytes=cap, observed=validate_receipt)
         mime = mimetypes.guess_type(filename)[0] or 'application/octet-stream'
         checks = ()

@@ -129,7 +129,9 @@ class Broker:
         return code, out, err
 
     async def _active(self, unit):
-        code, out, _ = await self._run(
+        # Preserve an explicit active result as fail-closed for state removal,
+        # even if systemctl exits nonzero.
+        _code, out, _ = await self._run(
             self.systemctl, "is-active", unit, timeout=SYSTEMD_ACTIVE_CHECK_TIMEOUT_SECONDS
         )
         return out.strip() == b"active"

@@ -178,7 +178,7 @@ class ProactiveIngress:
 
     def _text(self,source):
         with self.tx() as c:
-            _,(inbox,ep,actor,message,_)=self._candidate(c,source)
+            _,(_,ep,actor,_,_)=self._candidate(c,source)
             recent=c.execute('''SELECT m.body_json,m.sender_display,m.direction FROM messages m
                 JOIN conversations c USING(conversation_id)
                 WHERE m.source_endpoint_key=%s AND m.canonical_message_id>=c.min_canonical_message_id
@@ -204,7 +204,7 @@ class ProactiveIngress:
 
     def _send_policy(self,source,*,purpose,deadline):
         with self.tx() as c:
-            row,(inbox,ep,_,_,physical)=self._candidate(c,source)
+            row,(_,_,_,_,physical)=self._candidate(c,source)
             if deadline!=row['deadline_at'] or purpose!='unsolicited':raise MigrationDenied('proactive_deadline_changed')
             return physical['membership_state']=='present' and physical['binding_state']=='active'
 
