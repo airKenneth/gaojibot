@@ -103,7 +103,7 @@ def snapshot(database,*,dimension,days,as_of,scope_key='',limit=50,after=''):
     more = len(rows)>limit
     rows = rows[:limit]
     last = rows[-1] if more else None
-    next_cursor = base64.urlsafe_b64encode(json.dumps(query+[last['scope_key'],last['bucket']],
+    next_cursor = base64.urlsafe_b64encode(json.dumps([*query,last['scope_key'],last['bucket']],
         ensure_ascii=False,separators=(',',':')).encode()).decode().rstrip('=') if last else None
     return dict(dimension=dimension,days=days,as_of=as_of,since=since,items=[_item(row,dimension) for row in rows],
         totals=public_metrics(totals),group_count=count,next_cursor=next_cursor,

@@ -169,7 +169,7 @@ class BackgroundJobs:
                 (job_id, endpoint)).fetchone()
             if row is None:
                 raise ValueError('找不到当前会话里正在运行的任务。')
-            messages = json.loads(row['steering_json']) + [message]
+            messages = [*json.loads(row['steering_json']), message]
             cursor.execute('UPDATE background_jobs SET steering_json=%s WHERE job_id=%s',
                            (json.dumps(messages, ensure_ascii=False), job_id))
 

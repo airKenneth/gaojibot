@@ -226,7 +226,7 @@ class BackgroundToolSession:
         self.file_actions = None
         _, self.turn, self.registry, shared = build_shared_context(app, inbound.endpoint, inbound=inbound)
         self.turn.search_background = True
-        self.tools = shared + (GITHUB_TOOL,)
+        self.tools = (*shared, GITHUB_TOOL)
 
     async def execute_tool(self, name, arguments):
         await self.current()
@@ -284,7 +284,7 @@ class ContainerToolSession:
         self.units_handler = units_handler
         self.endpoint = scope.identity.endpoint
         _, self.turn, self.registry, shared = build_shared_context(app, self.endpoint, inbound=inbound)
-        self.tools = shared + (GITHUB_TOOL,) + VM_ACTION_TOOLS
+        self.tools = (*shared, GITHUB_TOOL, *VM_ACTION_TOOLS)
 
     async def execute_tool(self, name, arguments):
         await self.scope.current()

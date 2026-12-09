@@ -64,7 +64,7 @@ def read_many(cursor,endpoints,*,now):
         COUNT(b.call_id) FILTER(WHERE b.finished_at IS NULL) AS pending
         FROM targets t LEFT JOIN conversation_settings s ON s.scope_key=t.scope_key
         LEFT JOIN model_usage_calls b ON b.endpoint_key=t.endpoint_key AND b.scope_key=t.scope_key AND b.started_at>=%s AND b.started_at<%s
-        GROUP BY t.endpoint_key,s.daily_budget_usd,s.budget_generation,s.stopped''',args+(start,end)).fetchall()
+        GROUP BY t.endpoint_key,s.daily_budget_usd,s.budget_generation,s.stopped''',(*args,start,end)).fetchall()
     return {row['endpoint_key']:BudgetState(row['daily_budget_usd'],Decimal(row['spent']),row['incomplete'],row['pending'],
         row['generation'],start,end,row['stopped']) for row in rows}
 

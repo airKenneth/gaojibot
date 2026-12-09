@@ -378,7 +378,7 @@ async def _read_setting(request, inbound, services, policy, store) -> CommandRes
         return CommandResult("ok", f"## 当前模型\n\n`{displayed}`{inherited}\n\n## 可用模型\n\n" +
             _model_list(options, displayed) + f"\n\n{usage}")
     selected = "auto" if current is None and policy.auto_effort else displayed
-    available = options + ("auto",) if options else ()
+    available = (*options, "auto") if options else ()
     items = "\n".join(f"- `{name}`" + ("（当前）" if name == selected else "") for name in available) or "无"
     shown = displayed if selected == "auto" else f"`{displayed}`"
     return CommandResult("ok", f"## 当前推理强度\n\n{shown}\n\n## 可用推理强度\n\n{items}\n\n用 `/effort <强度>` 切换")

@@ -88,7 +88,8 @@ _CODES = frozenset({
     "copyright_violation", "responsibleaipolicyviolation", "insufficient_quota",
     "quota_exceeded", "resource_exhausted", "rate_limit_exceeded", "invalid_request_error",
 })
-_EXCERPTS = _RESTRICTED + (
+_EXCERPTS = (
+    *_RESTRICTED,
     "quota exceeded", "insufficient quota", "exceeded your current quota",
     "rate limit exceeded", "high demand", "额度不足", "配额不足",
 )
