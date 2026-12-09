@@ -262,98 +262,125 @@ def git_environment(client, environ):
     return env
 
 
+def _run_git_command(argv, client):
+    # Not argparse: everything after `git` is git's own, flags included.
+    try:
+        env = git_environment(client or Client(), os.environ)
+    except ClientError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    os.execvpe('git', ['git', *argv[1:]], env)
+
+
+def _dispatch_agent(args, client):
+    question = sys.stdin.read(4000) if args['question'] == '-' else args['question']
+    job_dir = os.environ.get('GAOJI_JOB_DIR', '').strip()
+    asked_file = Path(job_dir) / 'asked' if job_dir and Path(job_dir).is_dir() else None
+    if asked_file is not None:
+        asked_file.write_text(question, encoding='utf-8')
+    payload = {'question': question}
+    job_id = args.get('job_id') or (int(os.environ['GAOJI_JOB_ID']) if os.environ.get('GAOJI_JOB_ID', '').isdigit() else None)
+    if job_id is not None:
+        payload['job_id'] = job_id
+    status, value = client.call_tool('agent_ask', payload)
+    if not 200 <= status < 300 and asked_file is not None:
+        asked_file.unlink(missing_ok=True)
+    return status, value
+
+
+def _dispatch_github(args, client):
+    payload = {'method': args['method'], 'path': args['path']}
+    if args.get('query'):
+        payload['query'] = _read_json_arg(args['query'])
+    if args.get('body'):
+        payload['body'] = _read_json_arg(args['body'])
+    return client.call_tool('github', payload)
+
+
+def _dispatch_wake(args, client):
+    raw_text = sys.stdin.read(16000) if args['text'] == '-' else args['text']
+    try:
+        parsed_obj = json.loads(raw_text)
+        wake_text = str(parsed_obj['text']) if isinstance(parsed_obj, dict) and 'text' in parsed_obj else raw_text
+    except ValueError:
+        wake_text = raw_text
+    return client.call_tool('units_wake', {'text': wake_text[:4000]})
+
+
+def _dispatch_units(args, client):
+    mod_dir = str(Path(__file__).resolve().parent)
+    if mod_dir not in sys.path:
+        sys.path.insert(0, mod_dir)
+    import sandbox_gaoji_units as units_mod  # type: ignore[import-not-found]
+    sub = args['units_command']
+    if sub == 'apply':
+        return units_mod.apply_units(client, boot=bool(args.get('boot')))
+    if sub == 'start':
+        cmd_str = sys.stdin.read(65536) if args['cmd_text'] == '-' else args['cmd_text']
+        return units_mod.start_command(
+            command=cmd_str,
+            title=args['title'],
+            workdir=args['workdir'],
+            limit=args['limit'],
+            unit=args['unit'],
+        )
+    if sub == 'list':
+        return units_mod.list_units()
+    if sub == 'stop':
+        target = '--all' if args.get('stop_all') else args.get('target', '')
+        return units_mod.stop_units(target)
+    if sub == 'ended':
+        return units_mod.ended_hook(args['unit_name'])
+    if sub == 'notify':
+        return units_mod.notify_hook(client, args['unit_name'])
+    raise ClientError(f'unknown units command: {sub}')
+
+
+def _dispatch_general(command, args, client):
+    pos_q = args.pop('positional_query', None)
+    data = {key: value for key, value in args.items() if value is not None}
+    if pos_q and 'query' not in data:
+        data['query'] = pos_q
+    if command in {'say', 'send-file', 'send-image'}:
+        data.setdefault('request_id', secrets.token_hex(16))
+        print('request_id=' + data['request_id'], file=sys.stderr, flush=True)
+        if data.get('text') == '-':
+            data['text'] = sys.stdin.read(1801)
+        if 'text' in data and len(data['text']) > 1800:
+            raise ClientError('text exceeds action limit')
+    if command == 'history' and not any(data.get(key) for key in ('query', 'who', 'from', 'to', 'around')):
+        data['to'] = '#9223372036854775807'
+    return client.call_tool(command.replace('-', '_'), data)
+
+
+def _dispatch_command(command, args, client):
+    if command == 'tools':
+        return client.list_tools()
+    if command == 'call':
+        return client.call_tool(args['tool_name'].replace('-', '_'), _read_json_arg(args['json_args']))
+    if command == 'status':
+        payload = {key: value for key, value in args.items() if value is not None}
+        return client.call_tool('action_status', payload)
+    if command == 'agent':
+        return _dispatch_agent(args, client)
+    if command == 'github':
+        return _dispatch_github(args, client)
+    if command == 'wake':
+        return _dispatch_wake(args, client)
+    if command == 'units':
+        return _dispatch_units(args, client)
+    return _dispatch_general(command, args, client)
+
+
 def main(argv=None, *, client=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ['git']:
-        # Not argparse: everything after `git` is git's own, flags included.
-        try:
-            env = git_environment(client or Client(), os.environ)
-        except ClientError as error:
-            print(str(error), file=sys.stderr)
-            return 1
-        os.execvpe('git', ['git', *argv[1:]], env)
+        return _run_git_command(argv, client)
     args = vars(parser().parse_args(argv))
     command = args.pop('command')
     client = client or Client()
     try:
-        if command == 'tools':
-            status, value = client.list_tools()
-        elif command == 'call':
-            status, value = client.call_tool(args['tool_name'].replace('-', '_'), _read_json_arg(args['json_args']))
-        elif command == 'status':
-            payload = {k: v for k, v in args.items() if v is not None}
-            status, value = client.call_tool('action_status', payload)
-        elif command == 'agent':
-            question = sys.stdin.read(4000) if args['question'] == '-' else args['question']
-            job_dir = os.environ.get('GAOJI_JOB_DIR', '').strip()
-            asked_file = Path(job_dir) / 'asked' if job_dir and Path(job_dir).is_dir() else None
-            if asked_file is not None:
-                asked_file.write_text(question, encoding='utf-8')
-            payload = {'question': question}
-            job_id = args.get('job_id') or (int(os.environ['GAOJI_JOB_ID']) if os.environ.get('GAOJI_JOB_ID', '').isdigit() else None)
-            if job_id is not None:
-                payload['job_id'] = job_id
-            status, value = client.call_tool('agent_ask', payload)
-            if not 200 <= status < 300 and asked_file is not None:
-                asked_file.unlink(missing_ok=True)
-        elif command == 'github':
-            payload = {'method': args['method'], 'path': args['path']}
-            if args.get('query'):
-                payload['query'] = _read_json_arg(args['query'])
-            if args.get('body'):
-                payload['body'] = _read_json_arg(args['body'])
-            status, value = client.call_tool('github', payload)
-        elif command == 'wake':
-            raw_text = sys.stdin.read(16000) if args['text'] == '-' else args['text']
-            try:
-                parsed_obj = json.loads(raw_text)
-                wake_text = str(parsed_obj['text']) if isinstance(parsed_obj, dict) and 'text' in parsed_obj else raw_text
-            except ValueError:
-                wake_text = raw_text
-            status, value = client.call_tool('units_wake', {'text': wake_text[:4000]})
-        elif command == 'units':
-            mod_dir = str(Path(__file__).resolve().parent)
-            if mod_dir not in sys.path:
-                sys.path.insert(0, mod_dir)
-            import sandbox_gaoji_units as units_mod  # type: ignore[import-not-found]
-            sub = args['units_command']
-            if sub == 'apply':
-                status, value = units_mod.apply_units(client, boot=bool(args.get('boot')))
-            elif sub == 'start':
-                cmd_str = sys.stdin.read(65536) if args['cmd_text'] == '-' else args['cmd_text']
-                status, value = units_mod.start_command(
-                    command=cmd_str,
-                    title=args['title'],
-                    workdir=args['workdir'],
-                    limit=args['limit'],
-                    unit=args['unit'],
-                )
-            elif sub == 'list':
-                status, value = units_mod.list_units()
-            elif sub == 'stop':
-                target = '--all' if args.get('stop_all') else args.get('target', '')
-                status, value = units_mod.stop_units(target)
-            elif sub == 'ended':
-                status, value = units_mod.ended_hook(args['unit_name'])
-            elif sub == 'notify':
-                status, value = units_mod.notify_hook(client, args['unit_name'])
-            else:
-                raise ClientError(f'unknown units command: {sub}')
-        else:
-            pos_q = args.pop('positional_query', None)
-            data = {key: value for key, value in args.items() if value is not None}
-            if pos_q and 'query' not in data:
-                data['query'] = pos_q
-            if command in {'say', 'send-file', 'send-image'}:
-                data.setdefault('request_id', secrets.token_hex(16))
-                print('request_id=' + data['request_id'], file=sys.stderr, flush=True)
-                if data.get('text') == '-':
-                    data['text'] = sys.stdin.read(1801)
-                if 'text' in data and len(data['text']) > 1800:
-                    raise ClientError('text exceeds action limit')
-            if command == 'history' and not any(data.get(key) for key in ('query', 'who', 'from', 'to', 'around')):
-                data['to'] = '#9223372036854775807'
-            status, value = client.call_tool(command.replace('-', '_'), data)
+        status, value = _dispatch_command(command, args, client)
         if isinstance(value, str):
             print(value, flush=True)
         else:
