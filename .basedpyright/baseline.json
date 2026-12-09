@@ -2888,14 +2888,6 @@
         ],
         "./src/plugins/ai_chat/application/background_agents.py": [
             {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 20,
-                    "endColumn": 49,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportAttributeAccessIssue",
                 "range": {
                     "startColumn": 16,
@@ -2956,14 +2948,6 @@
                 "range": {
                     "startColumn": 64,
                     "endColumn": 85,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOperatorIssue",
-                "range": {
-                    "startColumn": 64,
-                    "endColumn": 101,
                     "lineCount": 1
                 }
             }
