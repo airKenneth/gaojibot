@@ -145,9 +145,9 @@ class MessageLedger:
             source_endpoint.account.platform in {"qq-official", "discord"}
             if source_endpoint is not None else scope.platform in {"qq-official", "discord"}
         )
-        if official and (actor is None or source_endpoint is None):
-            raise ValueError("official messages require actor and source endpoint")
         if official:
+            if actor is None or source_endpoint is None:
+                raise ValueError("official messages require actor and source endpoint")
             if actor.identity_kind == "bot" and direction != "outbound":
                 raise ValueError("official bot authors are only valid for outbound messages")
             if direction == "outbound" and actor.identity_kind != "bot":
