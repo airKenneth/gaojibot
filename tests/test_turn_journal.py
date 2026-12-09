@@ -31,6 +31,12 @@ class TurnJournalTests(unittest.TestCase):
             tool_catalog_version="tools-v1",
         )
 
+    def test_record_tail_cuts_reports_a_missing_turn(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "turn 999999 was not found in scope"):
+            self.journal.record_tail_cuts(
+                self.group_a, 999999, first_trigger_id=1, snapshot_before_id=2
+            )
+
     def test_records_normalized_tool_events_and_renders_digest(self) -> None:
         turn = self.start(self.group_a)
         self.journal.record_model_note(turn.turn_id, 1, "先检查项目")

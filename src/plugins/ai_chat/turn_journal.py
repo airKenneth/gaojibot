@@ -176,6 +176,8 @@ class TurnJournal:
                 WHERE turn_id = %s AND scope_key = %s RETURNING tail_cut_ids""",
                 ([first_trigger_id, snapshot_before_id], turn_id, scope.key),
             ).fetchone()
+        if row is None:
+            raise RuntimeError(f"turn {turn_id} was not found in scope {scope.key}")
         return tuple(row["tail_cut_ids"])
 
     def tail_cut_points(self, scope: ConversationScope, *, after_id: int) -> list[int]:
