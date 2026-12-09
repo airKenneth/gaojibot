@@ -89,6 +89,18 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             recall_own_message=None,
         )
 
+    async def test_force_search_is_rejected_before_model_when_search_disabled(self) -> None:
+        llm = AsyncMock()
+        service = self._service(llm=llm)
+
+        answer = await service.ask(
+            self.inbound, self._platform(), "TEST query", force_search=True,
+            selected_profile_override=self.profile,
+        )
+
+        self.assertEqual(answer, "联网搜索暂时没有开启。")
+        llm.assert_not_awaited()
+
     async def test_no_delivery_empty_answer_raises_empty_response(self) -> None:
         async def llm(*_args, **kwargs) -> str:
             self.assertEqual((kwargs['limits'].max_rounds, kwargs['limits'].foreground_quiet_calls), (40, 12))
