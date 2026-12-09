@@ -146,13 +146,16 @@ class OfficialSender(SenderPump):
                 if isinstance(caught, asyncio.CancelledError):
                     raise
                 return SendOutcome('ambiguous', 'possibly_not_sent', delivery_id)
+            else:
+                elapsed = self.clock() - started
+                observe(self.observer, 'send', 'accepted', mode=mode, seconds=elapsed)
+                log.info('QQ send mode=%s seconds=%.2f result=accepted code=0', mode, elapsed)
+                return await drain(asyncio.create_task(self._record(reservation, response)))  # noqa: TID251  # _send drains receipt capture and finalization before returning
             elapsed = self.clock() - started
-            observe(self.observer, 'send', 'unknown' if error and error.accepted is not False else 'confirmed_no' if error else 'accepted',
+            observe(self.observer, 'send', 'unknown' if error.accepted is not False else 'confirmed_no',
                 mode=mode, seconds=elapsed)
             log.info('QQ send mode=%s seconds=%.2f result=%s code=%s', mode, elapsed,
-                error.category if error else 'accepted', error.code if error else 0)
-            if error is None:
-                return await drain(asyncio.create_task(self._record(reservation, response)))  # noqa: TID251  # _send drains receipt capture and finalization before returning
+                error.category, error.code)
             if error.accepted is not False:
                 return await self._calls(self.outbox.fail, self.token, delivery_id,
                     'possibly_not_sent', reservation=reservation, error=error)

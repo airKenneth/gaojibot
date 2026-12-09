@@ -1290,16 +1290,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/adapters/qq_official/sender.py": [
-            {
-                "code": "reportPossiblyUnboundVariable",
-                "range": {
-                    "startColumn": 81,
-                    "endColumn": 89,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/adapters/qq_official/turn_platform.py": [
             {
                 "code": "reportAttributeAccessIssue",
