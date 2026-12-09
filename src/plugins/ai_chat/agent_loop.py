@@ -1374,13 +1374,13 @@ class _ToolLoopRun:
                 if result is None:
                     break
                 message, tool_calls, emitted = result
-            action, answer = await self._handle_tool_loop_model_reply(
+            reply = await self._handle_tool_loop_model_reply(
                 message, tool_calls, emitted
             )
-            if action == "continue":
+            if reply[0] == "continue":
                 continue
-            if action == "final":
-                return answer
+            if reply[0] == "final":
+                return reply[1]
             max_calls = (
                 1
                 if self.state.closing
