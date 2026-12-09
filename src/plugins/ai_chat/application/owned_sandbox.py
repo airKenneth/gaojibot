@@ -78,6 +78,9 @@ class GenerationLimits:
             raise GenerationError('invalid_generation_limits')
 
 
+_DEFAULT_GENERATION_LIMITS = GenerationLimits()
+
+
 @dataclass(frozen=True)
 class ArtifactAvailability:
     available: bool
@@ -207,7 +210,7 @@ def _identity(binding):
 
 class OwnedSandboxExecutor:
     def __init__(self, *, manager: SandboxManagerPort, binding: GenerationBinding, delivery: ArtifactDeliveryPort,
-                 limits=GenerationLimits(), clock=time.time):
+                 limits=_DEFAULT_GENERATION_LIMITS, clock=time.time):
         identity = _identity(binding)
         endpoint, actor, source, deadline, native = identity
         valid_native = (isinstance(native,str) and bool(native)) or (native is None

@@ -18,7 +18,10 @@ class ProactiveConfiguration:
             raise ValueError('invalid_proactive_configuration')
 
 
-def background_factory(*,proactive_configuration=ProactiveConfiguration()):
+_DEFAULT_PROACTIVE_CONFIGURATION = ProactiveConfiguration()
+
+
+def background_factory(*,proactive_configuration=_DEFAULT_PROACTIVE_CONFIGURATION):
     async def create(runtime,token):
         app=runtime.application
         proactive=None

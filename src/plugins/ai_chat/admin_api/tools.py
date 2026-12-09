@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 
 from ..tool_policy import (
     TOOL_POLICIES,
@@ -9,7 +9,12 @@ from ..tool_policy import (
     set_tool_enabled,
     tool_enabled,
 )
-from .context import AdminRouteContext, authorize, mutation_context, mutation_payload
+from .context import (
+    MUTATION_CONTEXT_DEPENDENCY,
+    AdminRouteContext,
+    authorize,
+    mutation_payload,
+)
 from .contracts import AdminMutationContext, ToolEnabledRequest
 
 
@@ -38,7 +43,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     def set_tool_permission(
         tool_name: str,
         selection: ToolEnabledRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)

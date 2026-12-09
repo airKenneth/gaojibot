@@ -3,12 +3,16 @@ import asyncio
 import logging
 import time
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Header, HTTPException
 import httpx
 from pydantic import BaseModel
 
 from ..pi_engine import EFFORTS, BackgroundModelSettings, upstream_profile
-from .context import authorize, mutation_context, mutation_payload
+from .context import (
+    MUTATION_CONTEXT_DEPENDENCY,
+    authorize,
+    mutation_payload,
+)
 from .contracts import AdminMutationContext
 
 
@@ -60,7 +64,7 @@ def create_router(context):
 
     @router.put('/api/background-agents/settings')
     def set_model(selection: BackgroundModelRequest, authorization: str | None = Header(default=None),
-                  mutation_info: AdminMutationContext = Depends(mutation_context)):
+                  mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY):
         authorize(authorization)
         _, effort = model_settings.get()
         before_chain = ', '.join(model_settings.chain())
@@ -79,7 +83,7 @@ def create_router(context):
 
     @router.post('/api/background-agents/{job_id}/cancel')
     def cancel(job_id: int, authorization: str | None = Header(default=None),
-               mutation_info: AdminMutationContext = Depends(mutation_context)):
+               mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY):
         authorize(authorization)
         row = store.get(job_id) if store is not None else None
         if row is None:

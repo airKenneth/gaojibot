@@ -2,10 +2,15 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 
 from ..sandbox import SANDBOX_ID_PATTERN, SandboxError
-from .context import AdminRouteContext, authorize, mutation_context, mutation_payload
+from .context import (
+    MUTATION_CONTEXT_DEPENDENCY,
+    AdminRouteContext,
+    authorize,
+    mutation_payload,
+)
 from .contracts import AdminMutationContext, SandboxActionRequest
 
 
@@ -70,7 +75,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     async def sandbox_action(
         sandbox_id: str,
         body: SandboxActionRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)

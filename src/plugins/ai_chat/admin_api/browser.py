@@ -6,7 +6,7 @@ import json
 import time
 from uuid import uuid4
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import HTTPException, Query, Request
 
 from src.bot_security.store import SecurityError
 from ..admin_security import SESSION_COOKIE,require_admin
@@ -14,7 +14,7 @@ from ..admin_control import AdminVersionConflict
 from ..application.browser_mutations import mutate,BrowserActionUnknown
 from ..application.browser_runtime import BrowserUnavailable
 from ..platform_types import EndpointKey
-from .context import mutation_context,mutation_payload
+from .context import MUTATION_CONTEXT_DEPENDENCY,mutation_payload
 from .contracts import AdminMutationContext,BrowserClearRequest
 
 
@@ -207,7 +207,7 @@ def create_router(context):
 
     @router.post('/api/conversations/browser/clear')
     async def clear(selection: BrowserClearRequest, request: Request,
-                    info: AdminMutationContext = Depends(mutation_context)):
+                    info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY):
         return await _browser_clear(context, services, selection, request, info)
 
     return router

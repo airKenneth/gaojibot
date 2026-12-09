@@ -28,6 +28,9 @@ class ForwardLimits:
             raise MediaDenied('invalid_forward_limits')
 
 
+_DEFAULT_FORWARD_LIMITS = ForwardLimits()
+
+
 @dataclass(frozen=True)
 class ForwardExport:
     plan: object = field(repr=False)
@@ -53,7 +56,7 @@ def _node_text(node):
     return '[未识别的转发内容]'
 
 
-def forward_text(node, *, limits=ForwardLimits()):
+def forward_text(node, *, limits=_DEFAULT_FORWARD_LIMITS):
     if (not isinstance(node, ForwardNode) or node.raw_data.get('source') != 'qq-official.forward'
             or node.raw_data.get('version') != 1):
         raise MediaDenied('forward_evidence_unavailable')
@@ -119,7 +122,7 @@ def forward_text(node, *, limits=ForwardLimits()):
     return value, truncated
 
 
-def render_forward(node, endpoint, *, limits=ForwardLimits(), file_available=False):
+def render_forward(node, endpoint, *, limits=_DEFAULT_FORWARD_LIMITS, file_available=False):
     text, truncated = forward_text(node, limits=limits)
     plan = render_plan(MessageBody((TextNode(0, text),)), endpoint, max_parts=1,
                        max_chars=20000, max_bytes=limits.message_bytes)

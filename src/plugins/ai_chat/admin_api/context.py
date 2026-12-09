@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.routing import APIRoute
 
 from src.bot_security.service import audit_actor
@@ -40,6 +40,9 @@ def mutation_context(
         expected_version=expected_version,
         actor=audit_actor(),
     )
+
+
+MUTATION_CONTEXT_DEPENDENCY = Depends(mutation_context)
 
 
 def mutation_payload(result: MutationResult, **payload: object) -> dict[str, object]:

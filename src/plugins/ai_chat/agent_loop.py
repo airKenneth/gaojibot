@@ -1399,14 +1399,19 @@ class _ToolLoopRun:
         return await self._finalize_tool_loop()
 
 
+_DEFAULT_MODEL_RUN = ModelRun()
+_DEFAULT_TOOL_LOOP_LIMITS = ToolLoopLimits()
+_DEFAULT_TOOL_LOOP_CALLBACKS = ToolLoopCallbacks()
+
+
 async def run_tool_loop(
     prompt: AgentPrompt,
     toolset: ToolSet,
     *,
-    model: ModelRun = ModelRun(),
+    model: ModelRun = _DEFAULT_MODEL_RUN,
     tool_choice: ToolChoice = "auto",
-    limits: ToolLoopLimits = ToolLoopLimits(),
-    callbacks: ToolLoopCallbacks = ToolLoopCallbacks(),
+    limits: ToolLoopLimits = _DEFAULT_TOOL_LOOP_LIMITS,
+    callbacks: ToolLoopCallbacks = _DEFAULT_TOOL_LOOP_CALLBACKS,
     checkpoint: ToolLoopCheckpoint | None = None,
 ) -> str:
     """Run one loop. Checkpoint sink commits fenced snapshots or raises.

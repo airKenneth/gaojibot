@@ -1,13 +1,13 @@
 """Budget resource CAS shares native config transactions, not conversation versions."""
 import time
 
-from fastapi import Depends,HTTPException
+from fastapi import HTTPException
 
 from ..admin_control import AdminVersionConflict
 from ..budget_views import project
 from ..conversation_config import SETTINGS,change
 from ..platform_types import EndpointKey
-from .context import authorize,mutation_context
+from .context import MUTATION_CONTEXT_DEPENDENCY, authorize
 from .contracts import AdminMutationContext,ConversationBudgetRequest
 
 
@@ -29,7 +29,7 @@ def create_router(context):
         finally:connection.close()
 
     @router.post('/api/conversations/budgets')
-    def configure(selection: ConversationBudgetRequest,info: AdminMutationContext = Depends(mutation_context)):
+    def configure(selection: ConversationBudgetRequest,info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY):
         authorize()
         if services.database is None:raise HTTPException(503,'预算设置未配置')
         if info.expected_version is None:raise HTTPException(428,'请刷新预算快照并提供其 If-Match')

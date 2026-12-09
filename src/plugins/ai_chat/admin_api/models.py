@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 
-from .context import AdminRouteContext, authorize, mutation_context, mutation_payload
+from .context import (
+    MUTATION_CONTEXT_DEPENDENCY,
+    AdminRouteContext,
+    authorize,
+    mutation_payload,
+)
 from .contracts import (
     AdminMutationContext,
     GroupEnabledRequest,
@@ -28,7 +33,7 @@ def _add_group_model_routes(router: APIRouter, context: AdminRouteContext) -> No
     async def set_group_model(
         group_id: int,
         selection: ModelSelectionRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -72,7 +77,7 @@ def _add_group_model_routes(router: APIRouter, context: AdminRouteContext) -> No
     async def set_group_enabled(
         group_id: int,
         selection: GroupEnabledRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -103,7 +108,7 @@ def _add_group_model_routes(router: APIRouter, context: AdminRouteContext) -> No
     async def set_group_vision_auto_describe(
         group_id: int,
         selection: GroupEnabledRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -135,7 +140,7 @@ def _add_group_model_routes(router: APIRouter, context: AdminRouteContext) -> No
         group_id: int,
         user_id: int,
         selection: ModelSelectionRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -238,7 +243,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     async def set_group_reasoning_effort(
         group_id: int,
         selection: ReasoningEffortRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -280,7 +285,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         group_id: int,
         user_id: int,
         selection: ReasoningEffortRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)

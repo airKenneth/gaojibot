@@ -6,9 +6,14 @@ from ..image_captions import CaptionSettings
 from ..admin_control import AdminVersionConflict
 from ..conversation_scope import ConversationScope
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 
-from .context import AdminRouteContext, authorize, mutation_context, mutation_payload
+from .context import (
+    MUTATION_CONTEXT_DEPENDENCY,
+    AdminRouteContext,
+    authorize,
+    mutation_payload,
+)
 from .contracts import (
     AdminMutationContext,
     CleanupConfirmationRequest,
@@ -105,7 +110,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.put('/api/media/captions/settings')
     def caption_settings(
         selection: ImageCaptionSettingsRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -143,7 +148,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     def review_media(
         media_id: int,
         review: MediaReviewRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -174,7 +179,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.delete("/api/media/legacy-images")
     async def cleanup_legacy_images(
         confirmation: CleanupConfirmationRequest,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Header, Query
 
 from .context import (
     AdminRouteContext,
     authorize,
-    mutation_context,
+    MUTATION_CONTEXT_DEPENDENCY,
     mutation_payload,
     require_changed,
 )
@@ -38,7 +38,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.post("/api/deliveries/{delivery_id}/retry")
     async def retry_delivery(
         delivery_id: int,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -62,7 +62,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.post("/api/deliveries/{delivery_id}/cancel")
     async def cancel_delivery(
         delivery_id: int,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -105,7 +105,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.post("/api/tasks/{task_id}/cancel")
     async def cancel_task(
         task_id: str,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -162,7 +162,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.post("/api/jobs/{job_id}/cancel")
     def cancel_durable_job(
         job_id: int,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)
@@ -190,7 +190,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
     @router.post("/api/jobs/{job_id}/retry")
     def retry_durable_job(
         job_id: int,
-        mutation_info: AdminMutationContext = Depends(mutation_context),
+        mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY,
         authorization: str | None = Header(default=None),
     ) -> dict[str, object]:
         authorize(authorization)

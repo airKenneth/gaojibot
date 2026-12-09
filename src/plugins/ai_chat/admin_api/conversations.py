@@ -1,14 +1,14 @@
 """Versioned physical-conversation controls; login/CSRF remain the authority."""
 import time
 
-from fastapi import Depends, HTTPException
+from fastapi import HTTPException
 
 from ..admin_control import AdminVersionConflict
 from ..conversation_config import change as configure
 from ..application.conversation_control import change
 from ..platform_delivery.conversation_control import state
 from ..platform_types import EndpointKey
-from .context import authorize, mutation_context, mutation_payload
+from .context import MUTATION_CONTEXT_DEPENDENCY, authorize, mutation_payload
 from .contracts import AdminMutationContext, ConversationControlRequest, ConversationProactiveRequest
 
 
@@ -38,7 +38,7 @@ def create_router(context):
             connection.close()
 
     @router.post('/api/conversations/control')
-    def control(selection: ConversationControlRequest, mutation_info: AdminMutationContext = Depends(mutation_context)):
+    def control(selection: ConversationControlRequest, mutation_info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY):
         authorize()
         if services.database is None:
             raise HTTPException(503,'会话控制未配置')
@@ -82,7 +82,7 @@ def create_router(context):
         return mutation_payload(result,**result.value)
 
     @router.post('/api/conversations/proactive')
-    def proactive(selection: ConversationProactiveRequest, info: AdminMutationContext = Depends(mutation_context)):
+    def proactive(selection: ConversationProactiveRequest, info: AdminMutationContext = MUTATION_CONTEXT_DEPENDENCY):
         authorize()
         if services.database is None:
             raise HTTPException(503,'会话配置未配置')
