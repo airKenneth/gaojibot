@@ -37,6 +37,17 @@ class BrowserActionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.execute(boot='22222222-2222-4222-8222-222222222222'),{'error':'browser_boot_changed'})
         self.assertEqual((self.profile/'TEST_COOKIE').read_text(),'TEST_NEW')
 
+    async def test_guest_boot_id_is_read_without_its_trailing_newline(self):
+        read_text = Path.read_text
+
+        def guest_read(path, *args, **kwargs):
+            if str(path) == '/proc/sys/kernel/random/boot_id':
+                return BOOT + '\n'
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(Path, 'read_text', autospec=True, side_effect=guest_read):
+            self.assertEqual(await self.execute(boot=None), {'cleared': True})
+
     async def test_cancelled_started_action_stays_unknown_and_is_never_retried(self):
         started = asyncio.Event()
         async def pending(value):

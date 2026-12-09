@@ -53,7 +53,7 @@ async def execute(request, perform, *, journal=JOURNAL, boot=None, clock=time.ti
             raise ValueError()
     except ValueError:
         return {'error':'browser_request_invalid'}
-    boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip() if boot is None else boot
+    boot = (await asyncio.to_thread(Path('/proc/sys/kernel/random/boot_id').read_text)).strip() if boot is None else boot
     if request['boot']!=boot:
         return {'error':'browser_boot_changed'}
     journal.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -95,7 +95,8 @@ def processes(profile):
 
 
 async def stop_browser(profile):
-    if profile == PROFILE and os.geteuid() == 0 and Path('/run/systemd/system').is_dir() and shutil.which('systemctl'):
+    if (profile == PROFILE and os.geteuid() == 0
+            and await asyncio.to_thread(Path('/run/systemd/system').is_dir) and shutil.which('systemctl')):
         await asyncio.to_thread(subprocess.run, ['systemctl', 'stop', 'gaoji-browser.service'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=BROWSER_SERVICE_STOP_TIMEOUT_SECONDS, check=True)
     for pid in processes(profile):

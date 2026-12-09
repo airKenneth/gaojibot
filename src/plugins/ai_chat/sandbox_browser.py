@@ -36,7 +36,7 @@ async def _connect_browser():
     from playwright.async_api import async_playwright
     global _driver, _browser
     try:
-        Path('/run/gaoji-browser.used').touch()
+        await asyncio.to_thread(Path('/run/gaoji-browser.used').touch)
     except OSError:
         pass
     if _browser is not None and not _browser.is_connected():
@@ -52,7 +52,8 @@ async def _connect_browser():
         try:
             _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=INITIAL_BROWSER_CONNECT_TIMEOUT_MILLISECONDS)
         except Exception:  # noqa: BLE001  # a failed direct CDP connection triggers the configured browser bootstrap
-            if os.geteuid() == 0 and Path('/run/systemd/system').is_dir() and shutil.which('systemctl'):
+            if (os.geteuid() == 0 and await asyncio.to_thread(Path('/run/systemd/system').is_dir)
+                    and shutil.which('systemctl')):
                 result = await asyncio.to_thread(subprocess.run, ['systemctl', 'start', 'gaoji-browser.service'],
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=BROWSER_SERVICE_START_TIMEOUT_SECONDS)
                 if result.returncode:
@@ -60,12 +61,12 @@ async def _connect_browser():
                 _browser = await _driver.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=POST_START_BROWSER_CONNECT_TIMEOUT_MILLISECONDS)
             else:
                 profile = Path('/work/.gaoji/chromium')
-                profile.mkdir(parents=True, exist_ok=True)
+                await asyncio.to_thread(profile.mkdir, parents=True, exist_ok=True)
                 executable = shutil.which('chromium') or shutil.which('chromium-browser')
                 if executable is None:
                     raise RuntimeError('Chromium 未安装，请安装 chromium 软件包。') from None
                 log = (profile.parent / 'chromium.log').open('ab')
-                subprocess.Popen([executable, '--headless', '--no-sandbox', '--disable-dev-shm-usage',
+                await asyncio.to_thread(subprocess.Popen, [executable, '--headless', '--no-sandbox', '--disable-dev-shm-usage',
                     '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
                     '--user-data-dir=' + str(profile), 'about:blank'], stdin=subprocess.DEVNULL,
                     stdout=log, stderr=log, start_new_session=True)

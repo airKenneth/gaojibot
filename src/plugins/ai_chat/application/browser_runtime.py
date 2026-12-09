@@ -72,7 +72,8 @@ class BrowserRuntime:
             if not await self.manager._running(sid):
                 return {'state':'offline','sandbox_id':sid,'domains':[],'truncated':False}
             # Send the fixed host payload, not a guest-modifiable script path.
-            payload = base64.b64encode(Path(guest.__file__).read_bytes()).decode('ascii')
+            guest_source = await asyncio.to_thread(Path(guest.__file__).read_bytes)
+            payload = base64.b64encode(guest_source).decode('ascii')
             script = ("import base64,json;from pathlib import Path;scope={'__name__':'browser_state'};"
                 "exec(compile(base64.b64decode("+repr(payload)+"),'<browser-state>','exec'),scope);"
                 "print(json.dumps(dict(scope['domains'](),boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip())))")
