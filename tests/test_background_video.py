@@ -18,6 +18,7 @@ from src.plugins.ai_chat.quota import UsageStore
 from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey
 from tests.qq_official_turn_fixture import ExecutionFixture
 from tests.test_video_format import metadata_clip
+from src.plugins.ai_chat.adapters.qq_official.authority import OwnerAuthority
 from src.plugins.ai_chat.model_billing import ModelBilling
 from tests.shared_gateway_fixture import fake_gateway
 
@@ -38,13 +39,15 @@ class BackgroundVideoTests(unittest.IsolatedAsyncioTestCase):
                     usage=SimpleNamespace(prompt_tokens=12,completion_tokens=8))
         profile = ModelProfile('testvideo','openai','openai-chat','TEST_MODEL','https://example.invalid',
             api_key='TEST_KEY',max_input_tokens=4096,max_output_tokens=256,capabilities=ModelCapabilities(video=True))
-        runtime = SimpleNamespace(store=SimpleNamespace(transaction=f.tx,admitted=f.admission,clock=lambda:f.now),
+        runtime = SimpleNamespace(store=SimpleNamespace(transaction=f.tx,admitted=f.admission,
+            authority=OwnerAuthority(account=f.account),clock=lambda:f.now),
             jobs=f.jobs,_calls=self.calls)
-        self.manager = SimpleNamespace(ensure_default=AsyncMock(return_value={'sandbox_id':'TEST_VM'}),
+        self.manager = SimpleNamespace(backend=None, ensure_default=AsyncMock(return_value={'sandbox_id':'TEST_VM'}),
             read_file=AsyncMock(return_value=metadata_clip()))
         self.app = SimpleNamespace(settings=replace(settings,video_profile='testvideo',search_enabled=False),
             logger=logging.getLogger(__name__),db_call=self.calls,message_ledger=f.ledger,usage_store=self.usage,
-            model_preferences=SimpleNamespace(get_explicit=lambda _:None),sandbox_manager=self.manager,
+            model_preferences=SimpleNamespace(get_explicit=lambda _:None,
+                get_conversation_default=lambda _:None, get_scope_persona=lambda _:None),sandbox_manager=self.manager,
             model_catalog=ModelCatalog({'testvideo':profile},default_profile='testvideo'),
             llm_gateway=LLMGateway(providers={'openai-chat':Provider()}),
             model_billing=ModelBilling(f.database))

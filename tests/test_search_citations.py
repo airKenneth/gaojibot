@@ -83,6 +83,8 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
             settings=replace(settings, search_enabled=True, search_auto_enabled=True),
             message_ledger=None, conversations=None, logger=Mock(),
             skill_registry=SimpleNamespace(prompt_index=lambda: ""),
+            model_preferences=SimpleNamespace(get_scope_enabled_override=lambda _: None,
+                get_conversation_default=lambda _: None, get_scope_persona=lambda _: None),
             reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None),
         )
 

@@ -50,13 +50,15 @@ class WiringTests(unittest.IsolatedAsyncioTestCase):
         @contextmanager
         def tx(): yield object()
         self.app = SimpleNamespace(settings=SimpleNamespace(video_whisper_model_path='',video_whisper_threads=2,media_max_vision_bytes=20*1024*1024),
-            db_call=call,usage_store=None,vision_worker=None,media_library=None,
+            db_call=call,usage_store=None,vision_worker=None,media_library=None,sandbox_manager=None,
             message_ledger=SimpleNamespace(get_in_scope=lambda scope,canonical:self.source if canonical==3 else None))
         self.runtime = SimpleNamespace(_token=self.token,_stopping=False,_calls=call,
             deliveries=SimpleNamespace(transaction=tx),store=SimpleNamespace(clock=lambda:self.now),services=AccountServices())
         self.inbound = InboundMessage(self.endpoint,self.actor,None,'TEST_SOURCE','TEST','',self.source.body,False,None,100,None)
         self.platform = SimpleNamespace(account=self.account,inbound=self.inbound,features=PlatformFeatures(),
-            execution=SimpleNamespace(token=self.token,current=lambda cursor,now:self.row))
+            execution=SimpleNamespace(token=self.token,current=lambda cursor,now:self.row),
+            progress=None, progress_enabled=False, pending_media=[], recall_own_message=None,
+            media_session=None, application_services=None)
 
     async def session(self, **flags):
         raw=self.raw(kinds=())

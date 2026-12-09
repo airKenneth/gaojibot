@@ -34,7 +34,7 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         self.addCleanup(deliveries.close)
         outbox = DiscordOutbox(deliveries, admission=self.store.admitted)
         runtime = SimpleNamespace(store=self.store, outbox=outbox, sender=SimpleNamespace(wake=Mock()),
-                                  services=SimpleNamespace(file_service=None))
+                                  services=SimpleNamespace(file_service=None), conversation_tasks=None)
         self.service = SimpleNamespace(runtime=runtime, app=self.app, token=self.token,
             clock=self.store.clock, calls=self.calls, notes=NOTES, render=render_plan,
             wake_source=wake_source, record_usage=AsyncMock())

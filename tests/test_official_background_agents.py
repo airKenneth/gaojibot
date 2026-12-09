@@ -11,6 +11,7 @@ import httpx
 
 from src.bot_storage import DatabaseCalls
 from src.plugins.ai_chat.application.accounts import AccountRuntime, AccountServices
+from src.plugins.ai_chat.adapters.qq_official.authority import OwnerAuthority
 from src.plugins.ai_chat.adapters.qq_official.background_factory import background_agents as OfficialBackgroundAgents
 from src.plugins.ai_chat.application.background_delivery import present
 from src.plugins.ai_chat.adapters.qq_official.send_store import OfficialSendStore
@@ -76,18 +77,21 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(deliveries.close)
         profile = ModelProfile(name='TEST_MODEL', provider='test', protocol='openai-chat',
             model='TEST_MODEL', base_url='http://127.0.0.1', api_key_required=False)
-        store = SimpleNamespace(transaction=f.tx, admitted=f.admission, clock=lambda: f.now)
+        store = SimpleNamespace(transaction=f.tx, admitted=f.admission,
+            authority=OwnerAuthority(account=f.account), clock=lambda: f.now)
         runtime = SimpleNamespace(store=store, jobs=f.jobs, _calls=calls, sender=None, services=AccountServices(),
-            outbox=OfficialSendStore(deliveries, admission=f.admission, clock=lambda: f.now))
-        manager = SimpleNamespace(_conversation_locks={},ensure_default=AsyncMock(return_value={'sandbox_id': 's123abc'}),
+            conversation_tasks=None, outbox=OfficialSendStore(deliveries, admission=f.admission, clock=lambda: f.now))
+        manager = SimpleNamespace(backend=None, _conversation_locks={},ensure_default=AsyncMock(return_value={'sandbox_id': 's123abc'}),
             write_file=AsyncMock(), read_file=AsyncMock(return_value=b'TEST_REPORT'),
             start_owned=AsyncMock(), _guest_exec=AsyncMock(return_value=(0, b'', b'')))
         app = SimpleNamespace(logger=logging.getLogger(__name__), accounts={f.account.key: AccountRuntime(runtime, runtime.outbox, runtime.services)}, db_call=calls,
             model_catalog=ModelCatalog({'TEST_MODEL': profile}, default_profile='TEST_MODEL'),
             sandbox_manager=manager, settings=replace(settings, search_enabled=False),
-            conversations=conversations, message_ledger=f.ledger, usage_store=usage,model_billing=ModelBilling(f.database),
-            semantic_recall=None, skill_registry=SimpleNamespace(get=lambda _: None),
-            model_preferences=SimpleNamespace(get_explicit=lambda _: None))
+            conversations=conversations, turn_journal=f.journal, message_ledger=f.ledger,
+            usage_store=usage,model_billing=ModelBilling(f.database),
+            semantic_recall=None, self_files=None, skill_registry=SimpleNamespace(get=lambda _: None),
+            model_preferences=SimpleNamespace(get_explicit=lambda _: None,
+                get_conversation_default=lambda _: None, get_scope_persona=lambda _: None))
         if semantic:
             embedder = EmbeddingClient(base_url='https://embedding.example.invalid/v1',api_key='',model='TEST_EMBED',dimensions=1024,
                 transport=httpx.MockTransport(lambda _:httpx.Response(200,json={'data':[{'index':0,'embedding':[1]+[0]*1023}],

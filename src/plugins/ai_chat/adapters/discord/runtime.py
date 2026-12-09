@@ -49,6 +49,7 @@ class DiscordRuntime:
         self.loaded = self.rest = self.gateway = self.store = self.jobs = self.deliveries = None
         self._lease = self._token = self._task = self.sender = None
         self._turn_tasks = set()
+        self.conversation_tasks = None
         self._stopping, self.authenticated = False, False
         self.ready = asyncio.Event()
 

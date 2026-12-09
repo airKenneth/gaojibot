@@ -100,7 +100,8 @@ class ScopeAbortTests(fixture.ConsumerTests):
         execution, = self.f.query('SELECT execution_id FROM platform_turn_executions')
         self.f.account_lease = self.f.lease()
         self.consumer.token = self.f.account_lease.acquire()
-        await self.consumer(SimpleNamespace(inbox_id=self.f.inbox, resuming_execution_id=execution['execution_id']))
+        await self.consumer(SimpleNamespace(payload={'inbox_id': self.f.inbox,
+            'resuming_execution_id': execution['execution_id']}))
         self.assertEqual(self.agent.await_count, 3)
         self.assertEqual((self.aborts('retried'), self.aborts('notified')), (1, 1))
         self.assertEqual(len(self.f.query('SELECT * FROM deliveries')), 1)

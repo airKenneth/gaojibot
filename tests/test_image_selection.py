@@ -24,7 +24,8 @@ class ImageSelectionTests(unittest.IsolatedAsyncioTestCase):
         self.counter = 0
         self.session = MediaSession(SimpleNamespace(app=SimpleNamespace(message_ledger=self.ledger),
             runtime=SimpleNamespace(_calls=self.calls)),
-            SimpleNamespace(endpoint=self.endpoint, actor=self.actor, scope=self.endpoint.scope), None)
+            SimpleNamespace(endpoint=self.endpoint, actor=self.actor, scope=self.endpoint.scope,
+                batch_message_ids=()), None)
         self.session.current = AsyncMock(side_effect=lambda: {'canonical_message_id': self.current})
 
     def say(self, *, image=False, actor=None, endpoint=None):

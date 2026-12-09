@@ -88,7 +88,7 @@ class JobOutcomeTests(unittest.IsolatedAsyncioTestCase):
             engine=engine,
             clock=lambda: 150,
         )
-        result = await runner.execute(SimpleNamespace(job_id=7))
+        result = await runner.execute(SimpleNamespace(job_id=7, payload={}))
         self.assertEqual(result["state"], "failed")
         self.assertEqual(store.row["state"], "failed")
         self.assertEqual(store.row["error"], "后台报告任务失败：/root/不存在的文件 不存在，无法读取")

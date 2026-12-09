@@ -27,7 +27,8 @@ class IdentityFixture:
   self.store.accept({'op':0,'s':0,'t':'READY','d':{'session_id':self.session}},token=self.token,session_id=self.session)
   self.security=SecurityStore(self.database,b'TEST_SECURITY_PEPPER_12345678901234567',clock=lambda:self.now);self.addCleanup(self.security.close)
   self.admin=self.security.bootstrap_local_admin('test_admin',PASSWORD)
-  self.runtime=SimpleNamespace(_token=self.token,_stopping=False,store=self.store,loaded=SimpleNamespace(account=self.account,binding_pepper=self.pepper))
+  self.runtime=SimpleNamespace(_token=self.token,_stopping=False,_gateway=None,store=self.store,
+      loaded=SimpleNamespace(account=self.account,binding_pepper=self.pepper))
  @contextmanager
  def tx(self):
   with self.store.transaction() as c:yield c

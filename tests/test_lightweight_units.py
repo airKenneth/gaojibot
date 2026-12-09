@@ -172,9 +172,14 @@ class HostResidentAndWakeTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.service.runtime.outbox = OfficialSendStore(
             deliveries, admission=lambda *_: True, clock=lambda: self.now
         )
+        self.service.runtime.sender = None
         self.service.app.message_ledger = None
         self.service.app.conversations = None
-        self.service.app.settings = SimpleNamespace(system_prompt='', style_examples='')
+        self.service.app.settings = SimpleNamespace(system_prompt='', style_examples='', search_enabled=False,
+            model_profile_for_scope=lambda _scope: 'TEST_MODEL')
+        self.service.app.self_files = None
+        self.service.app.usage_store = None
+        self.service.app.model_billing = None
 
     async def test_resident_cap_12_and_idle_protection(self):
         scope = SimpleNamespace(

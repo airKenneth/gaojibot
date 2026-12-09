@@ -9,6 +9,7 @@ from src.bot_storage import DatabaseCalls
 from src.plugins.ai_chat.application.accounts import AccountRuntime, AccountServices
 from src.plugins.ai_chat.adapters.qq_official.background_factory import background_agents as OfficialBackgroundAgents
 from src.plugins.ai_chat.platform_delivery.executions import ExecutionBinding, ExecutionFenceLost
+from src.plugins.ai_chat.platform_types import PlatformFeatures
 from src.plugins.ai_chat.application.platform_chat import PlatformChatService
 from src.plugins.ai_chat.config import settings
 from src.plugins.ai_chat.model_catalog import ModelCatalog, ModelProfile
@@ -31,13 +32,16 @@ class BackgroundFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.profile = ModelProfile(name='TEST_MODEL', provider='test', protocol='openai-chat',
             model='TEST_MODEL', base_url='http://127.0.0.1', api_key_required=False)
         runtime = SimpleNamespace(jobs=f.jobs, _calls=calls, services=AccountServices(), outbox=None,
-            store=SimpleNamespace(transaction=f.tx, admitted=f.admission, clock=lambda: f.now))
+            store=SimpleNamespace(transaction=f.tx, admitted=f.admission, clock=lambda: f.now),
+            conversation_tasks=None)
         self.app = app = SimpleNamespace(logger=logging.getLogger(__name__), accounts={f.account.key: AccountRuntime(runtime, runtime.outbox, runtime.services)}, db_call=calls,
             model_catalog=ModelCatalog({'TEST_MODEL': self.profile}, default_profile='TEST_MODEL'),
             settings=replace(settings, search_enabled=False), message_ledger=f.ledger, conversations=None,
             skill_registry=SimpleNamespace(prompt_index=lambda: '', get=lambda _: None),
-            model_preferences=SimpleNamespace(get_explicit=lambda _: None),
-            reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_member_default=lambda _: None))
+            model_preferences=SimpleNamespace(get_explicit=lambda _: None,
+                get_conversation_default=lambda _: None, get_scope_persona=lambda _: None),
+            reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_member_default=lambda _: None),
+            sandbox_manager=None)
         fake_gateway(app)
         self.service = OfficialBackgroundAgents(runtime, f.token, app)
         runtime.services.agent_service = self.service
@@ -47,8 +51,10 @@ class BackgroundFollowupTests(unittest.IsolatedAsyncioTestCase):
             canonical_message_id=f.message.canonical_message_id, native_message_id='TEST_INPUT',
             endpoint_generation=1, route_epoch=1)
         self.inbound = self.service.restore(source)
-        self.platform = SimpleNamespace(account=f.account, application_services=runtime.services,
-            execution=ExecutionBinding(f.token, handle, f.admission))
+        self.platform = SimpleNamespace(account=f.account, endpoint=f.endpoint, features=PlatformFeatures(),
+            execution=ExecutionBinding(f.token, handle, f.admission), media_session=None,
+            application_services=runtime.services, progress=None, progress_enabled=False,
+            pending_media=[], recall_own_message=None)
         self.turn = TurnState(ToolContext(SimpleNamespace(context=app), inbound=self.inbound,
             platform=self.platform), model_profile=self.profile)
         self.prompts = []

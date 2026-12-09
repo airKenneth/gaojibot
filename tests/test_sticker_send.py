@@ -16,7 +16,8 @@ from src.plugins.ai_chat.tools.state import ToolContext, TurnState
 
 class StickerSendTests(unittest.IsolatedAsyncioTestCase):
     def turn(self, records):
-        library = SimpleNamespace(search_stickers=AsyncMock(return_value=records), mark_sent=Mock())
+        library = SimpleNamespace(search_stickers=AsyncMock(return_value=records), mark_sent=Mock(),
+                                  recent_sticker_sends=Mock(return_value={}))
         context = ToolContext(SimpleNamespace(context=SimpleNamespace(media_library=library)))
         return TurnState(context), library
 
@@ -44,7 +45,7 @@ class StickerSendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stickers_shown_by_find_stay_eligible_and_sends_are_counted(self):
         # find_stickers showed media#7; a query must still be allowed to pick it.
-        turn, library = self.turn([SimpleNamespace(handle="media#7", mime_type="image/png")])
+        turn, library = self.turn([SimpleNamespace(handle="media#7", media_id=7, mime_type="image/png")])
         turn.sticker_handles_seen.add("media#7")
         session = StickerSession(sticker=AsyncMock(return_value={"state": "registered"}))
         result = await _send_sticker(session, turn, {"query": "得意"})
@@ -69,8 +70,9 @@ class StickerSendTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sticker_filename("", "image/gif"), "sticker.gif")
 
     async def test_query_picks_best_unused_sticker_and_sends_once(self):
-        records = [SimpleNamespace(handle="media#6", mime_type="image/webp"),
-                   SimpleNamespace(handle="media#7", mime_type="image/gif"), SimpleNamespace(handle="media#8", mime_type="image/png")]
+        records = [SimpleNamespace(handle="media#6", media_id=6, mime_type="image/webp"),
+                   SimpleNamespace(handle="media#7", media_id=7, mime_type="image/gif"),
+                   SimpleNamespace(handle="media#8", media_id=8, mime_type="image/png")]
         turn, library = self.turn(records)
         session = StickerSession(sticker=AsyncMock(return_value={"state": "registered"}))
         result = await _send_sticker(session, turn, {"query": "买不起"})
@@ -90,7 +92,7 @@ class StickerSendTests(unittest.IsolatedAsyncioTestCase):
         session.sticker.assert_not_awaited()
 
     async def test_no_query_sends_the_least_sent_sticker(self):
-        turn, library = self.turn([SimpleNamespace(handle="media#3", mime_type="image/png")])
+        turn, library = self.turn([SimpleNamespace(handle="media#3", media_id=3, mime_type="image/png")])
         session = StickerSession(sticker=AsyncMock(return_value={"state": "registered"}))
         result = await _send_sticker(session, turn, {})
         self.assertEqual(result["state"], "registered")
@@ -98,8 +100,8 @@ class StickerSendTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.sticker.await_args.args[0], {"media_handle": "media#3"})
 
     async def test_unusable_file_yields_to_the_next_candidate(self):
-        records = [SimpleNamespace(handle="media#4", mime_type="image/png"),
-                   SimpleNamespace(handle="media#5", mime_type="image/jpeg")]
+        records = [SimpleNamespace(handle="media#4", media_id=4, mime_type="image/png"),
+                   SimpleNamespace(handle="media#5", media_id=5, mime_type="image/jpeg")]
         turn, _ = self.turn(records)
         session = StickerSession(sticker=AsyncMock(side_effect=[MediaDenied("sticker_content_unavailable"),
                                                                    {"state": "registered"}]))

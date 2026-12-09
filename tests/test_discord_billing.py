@@ -59,7 +59,8 @@ class DiscordBillingTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         self.provider = UsageProvider()
         self.app.llm_gateway = LLMGateway({'openai-chat': self.provider}, catalog=self.app.model_catalog)
         self.addAsyncCleanup(self.app.llm_gateway.close)
-        self.app.sandbox_manager = SimpleNamespace(ensure_default=AsyncMock(return_value={'sandbox_id': 'TEST_VM'}),
+        self.app.sandbox_manager = SimpleNamespace(backend=None,
+                                                   ensure_default=AsyncMock(return_value={'sandbox_id': 'TEST_VM'}),
                                                    read_file=AsyncMock(return_value=metadata_clip()))
         self.endpoint = EndpointKey(self.account, 'group', 'TEST_GUILD/TEST_CHANNEL')
         self.accept('MESSAGE_CREATE', message())
@@ -75,6 +76,7 @@ class DiscordBillingTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         self.addCleanup(deliveries.close)
         runtime = SimpleNamespace(store=self.store, jobs=self.jobs, _calls=self.app.db_call,
             outbox=DiscordOutbox(deliveries, admission=self.store.admitted), sender=None,
+            conversation_tasks=None,
             services=SimpleNamespace(file_service=None))
         self.service = background_agents(runtime, self.token, self.app)
         self.addAsyncCleanup(self.service.close)

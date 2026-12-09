@@ -64,6 +64,8 @@ class FakeManager:
         self._conversation_locks = {}
         self.after, self.fail = None, None
         self.unembedded, self.cancel_exec = False, False
+    async def maintain_conversations(self):
+        pass
     def event(self, name, owner, sid=None):
         self.calls.append((name, owner, sid))
         if self.fail == name:

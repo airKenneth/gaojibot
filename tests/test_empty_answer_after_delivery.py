@@ -51,7 +51,9 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             message_ledger=None,
             conversations=None,
             skill_registry=SimpleNamespace(prompt_index=lambda: "", get=lambda _: None),
-            model_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_default=lambda _: None),
+            model_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_default=lambda _: None,
+                get_scope_enabled_override=lambda _: None, get_conversation_default=lambda _: None,
+                get_scope_persona=lambda _: None),
             reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_member_default=lambda _: None),
             media_library=None,
         )
@@ -63,6 +65,7 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
         if media_session is not None:
             media_session.register_tools = partial(MediaSession.register_tools, media_session)
             media_session.sendable_stickers = MediaSession.sendable_stickers
+            media_session.take_sticker_marker = partial(MediaSession.take_sticker_marker, media_session)
         return PlatformChatService(
             self.app,
             scope_enabled=lambda _: True,
@@ -75,9 +78,15 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
     def _platform(self, *, progress=None) -> SimpleNamespace:
         return SimpleNamespace(
             account=self.inbound.endpoint.account,
+            endpoint=self.inbound.endpoint,
             features=PlatformFeatures(),
+            execution=None,
+            media_session=None,
+            application_services=None,
             progress=progress,
             progress_enabled=progress is not None,
+            pending_media=[],
+            recall_own_message=None,
         )
 
     async def test_no_delivery_empty_answer_raises_empty_response(self) -> None:
@@ -206,9 +215,10 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.app.media_library = SimpleNamespace(
             search_stickers=AsyncMock(
-                return_value=[SimpleNamespace(handle="media#1", mime_type="image/png")]
+                return_value=[SimpleNamespace(handle="media#1", media_id=1, mime_type="image/png")]
             ),
             mark_sent=Mock(),
+            recent_sticker_sends=Mock(return_value={}),
         )
 
         async def llm(prompt, toolset, *, model, **_kwargs) -> str:

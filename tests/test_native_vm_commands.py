@@ -64,12 +64,14 @@ class NativeVMCommandTests(unittest.IsolatedAsyncioTestCase):
                 failures.append(error)
                 raise
         provider = SimpleNamespace(command=guarded)
-        app = SimpleNamespace(settings=SimpleNamespace(sandbox_operations_owners=()), running_tasks=self.tasks,model_preferences=object(),reasoning_preferences=object(),usage_store=None)
-        runtime = SimpleNamespace(services=AccountServices(agent_service=SimpleNamespace(vm_lifecycle=SimpleNamespace(status=provider,browser=provider))),
+        app = SimpleNamespace(settings=SimpleNamespace(sandbox_operations_owners=()), running_tasks=self.tasks,
+            model_preferences=object(),reasoning_preferences=object(),usage_store=None,conversations=None)
+        runtime = SimpleNamespace(services=AccountServices(agent_service=SimpleNamespace(
+            model_settings=None, vm_lifecycle=SimpleNamespace(status=provider,browser=provider))),
             store=SimpleNamespace(admitted=self.f.admission,clock=lambda:self.f.now,
                 authority=SimpleNamespace(configured_owner=lambda actor: None,owner_for_actor=lambda *_:object() if owner else None)),deliveries=self.deliveries,
             outbox=self.outbox,journal=self.journal,_calls=self.calls,_lease_calls=self.lease_calls,sender=None,_token=self.f.token,
-            _gateway=SimpleNamespace(state='ready'),
+            _gateway=SimpleNamespace(state='ready'), observer=None,
             loaded=SimpleNamespace(account=self.f.account,credentials=object(),delivery=SimpleNamespace(turn_policy=lambda:None)))
         with patch('src.plugins.ai_chat.application.turn_consumer.PlatformChatService'),patch('src.plugins.ai_chat.application.turn_consumer.build_platform_chat_orchestrator',return_value=self.orchestrator):
             consumer = turns.build_turn_consumer(runtime,self.f.token,app)

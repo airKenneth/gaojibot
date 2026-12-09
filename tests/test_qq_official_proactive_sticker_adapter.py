@@ -27,7 +27,8 @@ class StickerAdapterTests(unittest.IsolatedAsyncioTestCase):
             SimpleNamespace(handle='media#1'), SimpleNamespace(handle='media#2')])
         runtime = SimpleNamespace(_token=token, _stopping=False, services=AccountServices(file_service=object()), _calls=calls)
         service = OfficialMediaService(runtime, token,
-            SimpleNamespace(media_library=library, settings=SimpleNamespace(media_max_vision_bytes=100)),
+            SimpleNamespace(media_library=library, vision_worker=None,
+                settings=SimpleNamespace(media_max_vision_bytes=100, sandbox_backend='container')),
             MediaConfig(stickers=True))
         def verified(service, handle, endpoint, actor):
             if handle == 'media#1':

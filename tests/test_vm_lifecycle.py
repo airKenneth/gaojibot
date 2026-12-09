@@ -40,7 +40,8 @@ class VMLifecycleTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         profile = ModelProfile('TEST_MODEL','test','openai-chat','TEST_MODEL','https://example.invalid',api_key_required=False)
         app = SimpleNamespace(database=self.database,settings=replace(settings,background_gateway_port=free_port()),
             sandbox_manager=self.manager,logger=logging.getLogger(__name__),
-            model_preferences=SimpleNamespace(get_explicit=lambda _:None),model_catalog=ModelCatalog({'TEST_MODEL':profile},default_profile='TEST_MODEL'),
+            model_preferences=SimpleNamespace(get_explicit=lambda _:None, get_conversation_default=lambda _:None,
+                get_scope_persona=lambda _:None),model_catalog=ModelCatalog({'TEST_MODEL':profile},default_profile='TEST_MODEL'),
             model_billing=None)
         app.db_call = calls
         app.job_gateway, app.gateway_router = build_gateway(app)

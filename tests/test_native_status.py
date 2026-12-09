@@ -29,11 +29,13 @@ class StatusFixture(unittest.IsolatedAsyncioTestCase):
 
     def build(self,text='/status',*,enabled=True):
         self.f.query('UPDATE platform_inbound_events SET turn_text=%s,turn_text_version=1 WHERE inbox_id=%s',(text,self.f.inbox))
-        app = SimpleNamespace(settings=SimpleNamespace(sandbox_operations_owners=()), running_tasks=self.tasks,model_preferences=object(),reasoning_preferences=object(),usage_store=None,
+        app = SimpleNamespace(settings=SimpleNamespace(sandbox_operations_owners=()), running_tasks=self.tasks,
+            model_preferences=object(),reasoning_preferences=object(),usage_store=None,conversations=None,
             model_billing=ModelBilling(self.f.database) if enabled else None)
         runtime = SimpleNamespace(services=AccountServices(),store=SimpleNamespace(admitted=self.f.admission,clock=lambda:self.f.now,
             authority=SimpleNamespace(configured_owner=lambda actor: None,owner_for_actor=lambda *_:None)),deliveries=self.deliveries,outbox=self.outbox,
-            journal=self.journal,_calls=self.calls,_lease_calls=self.lease_calls,sender=None,_token=self.f.token,_gateway=SimpleNamespace(state='ready'),
+            journal=self.journal,_calls=self.calls,_lease_calls=self.lease_calls,sender=None,
+            _token=self.f.token,_gateway=SimpleNamespace(state='ready'),observer=None,
             loaded=SimpleNamespace(account=self.f.account,credentials=object(),delivery=SimpleNamespace(turn_policy=lambda:None)))
         self.native_runtime = runtime
         with patch('src.plugins.ai_chat.application.turn_consumer.PlatformChatService'),patch('src.plugins.ai_chat.application.turn_consumer.build_platform_chat_orchestrator',return_value=self.orchestrator):

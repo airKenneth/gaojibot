@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from src.plugins.ai_chat.adapters.qq_official.background_factory import background_agents as OfficialBackgroundAgents
 from src.plugins.ai_chat.adapters.qq_official.identity_store import observe_ready
+from src.plugins.ai_chat.adapters.qq_official.authority import OwnerAuthority
 from src.plugins.ai_chat.adapters.qq_official.send_store import OfficialSendStore
 from src.plugins.ai_chat.delivery_types import SendReservation
 from src.plugins.ai_chat.config import settings
@@ -39,13 +40,18 @@ class ScheduleTests(unittest.TestCase):
         deliveries, usage = DeliveryStore(f.database), UsageStore(f.database)
         self.addCleanup(deliveries.close)
         self.addCleanup(usage.close)
-        runtime = SimpleNamespace(jobs=f.jobs, _calls=None,
-            store=SimpleNamespace(transaction=f.tx, admitted=f.admission, clock=lambda: f.now),
+        runtime = SimpleNamespace(jobs=f.jobs, _calls=None, conversation_tasks=None,
+            store=SimpleNamespace(transaction=f.tx, admitted=f.admission,
+                authority=OwnerAuthority(account=f.account), clock=lambda: f.now),
             outbox=OfficialSendStore(deliveries, admission=f.admission, clock=lambda: f.now))
         app = SimpleNamespace(logger=logging.getLogger(__name__), usage_store=usage, model_catalog=None,
-            model_preferences=SimpleNamespace(get_explicit=lambda _: None),
+            sandbox_manager=None,
+            model_preferences=SimpleNamespace(get_explicit=lambda _: None,
+                get_conversation_default=lambda _: None, get_scope_persona=lambda _: None),
+            model_billing=None, self_files=None,
             settings=SimpleNamespace(background_model='TEST_MODEL', background_effort='high',
-                                     background_upstream_profile='', background_gateway_port=0))
+                                     background_upstream_profile='', background_gateway_port=0,
+                                     background_context_window=32000, sandbox_backend='container'))
         fake_gateway(app)
         service = OfficialBackgroundAgents(runtime, f.token, app)
         store = Schedules(f.tx, clock=lambda: f.now)
@@ -111,9 +117,11 @@ class ScheduledTurnTests(unittest.IsolatedAsyncioTestCase):
         runtime = SimpleNamespace(
             jobs=f.jobs,
             _calls=db_calls,
+            conversation_tasks=None,
             sender=None,
             services=AccountServices(),
-            store=SimpleNamespace(transaction=f.tx, admitted=f.admission, clock=lambda: f.now),
+            store=SimpleNamespace(transaction=f.tx, admitted=f.admission,
+                authority=OwnerAuthority(account=f.account), clock=lambda: f.now),
             outbox=OfficialSendStore(deliveries, admission=f.admission, clock=lambda: f.now),
         )
         woken_calls = []
@@ -124,9 +132,11 @@ class ScheduledTurnTests(unittest.IsolatedAsyncioTestCase):
 
         app = SimpleNamespace(
             logger=logging.getLogger(__name__),
+            sandbox_manager=None,
             usage_store=usage,
             model_catalog=None,
-            model_preferences=SimpleNamespace(get_explicit=lambda _: None),
+            model_preferences=SimpleNamespace(get_explicit=lambda _: None,
+                get_conversation_default=lambda _: None, get_scope_persona=lambda _: None),
             settings=SimpleNamespace(
                 background_model='TEST_MODEL',
                 background_effort='high',
@@ -139,6 +149,8 @@ class ScheduledTurnTests(unittest.IsolatedAsyncioTestCase):
             '{"default":"TEST_MODEL","profiles":{"TEST_MODEL":{"provider":"openai",'
             '"model":"TEST_MODEL","api_key_required":false}}}', default_profile='TEST_MODEL', environ={})
         app.model_preferences = ModelPreferenceStore(None)
+        app.self_files = None
+        app.model_billing = None
         app.message_ledger, app.conversations = f.ledger, None
         app.skill_registry = SimpleNamespace(get=lambda _: None)
         fake_gateway(app)

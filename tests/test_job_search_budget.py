@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 from src.bot_storage import DatabaseCalls
 from src.plugins.ai_chat.adapters.qq_official.background_factory import background_agents as OfficialBackgroundAgents
+from src.plugins.ai_chat.adapters.qq_official.authority import OwnerAuthority
 from src.plugins.ai_chat.config import settings
 from src.plugins.ai_chat.model_catalog import ModelCatalog, ModelProfile
 from src.plugins.ai_chat.tools import sources
@@ -26,10 +27,14 @@ class JobSearchBudgetTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(calls.close)
         profile = ModelProfile('TEST_MODEL', 'test', 'openai-chat', 'TEST_MODEL', 'https://example.invalid', api_key_required=False)
         app = SimpleNamespace(settings=replace(settings, search_enabled=True), logger=logging.getLogger(__name__),
-            db_call=calls, sandbox_manager=AsyncMock(), message_ledger=f.ledger, model_catalog=ModelCatalog({'TEST_MODEL': profile}, default_profile='TEST_MODEL'),
-            model_preferences=SimpleNamespace(get_explicit=lambda _: None))
-        runtime = SimpleNamespace(store=SimpleNamespace(transaction=f.tx, admitted=f.admission, clock=lambda: f.now),
-                                  jobs=f.jobs, _calls=calls)
+            db_call=calls, sandbox_manager=SimpleNamespace(backend=None), model_billing=None,
+            message_ledger=f.ledger,
+            model_catalog=ModelCatalog({'TEST_MODEL': profile}, default_profile='TEST_MODEL'),
+            model_preferences=SimpleNamespace(get_explicit=lambda _: None,
+                get_conversation_default=lambda _: None, get_scope_persona=lambda _: None))
+        runtime = SimpleNamespace(store=SimpleNamespace(transaction=f.tx, admitted=f.admission,
+                                  authority=OwnerAuthority(account=f.account), clock=lambda: f.now),
+                                  jobs=f.jobs, _calls=calls, conversation_tasks=None)
         fake_gateway(app)
         self.service = OfficialBackgroundAgents(runtime, f.token, app)
         self.addAsyncCleanup(self.service.close)
