@@ -34,8 +34,7 @@ def _model_overview(
                 "configured": profile.configured,
                 "pricing": profile.pricing.to_mapping() if profile.pricing is not None else None,
                 "reasoning_effort": profile.reasoning_effort or None,
-                "supports_reasoning_effort": profile.provider
-                in {"openai", "cliproxy"},
+                "supports_reasoning_effort": bool(profile.efforts),
                 "circuit_breaker_enabled": profile.circuit_breaker_enabled,
                 "health": health.get(
                     profile.name,
@@ -305,10 +304,7 @@ def _group_model_overview(
                 if explicit is not None
                 else group_default
             )
-            supports_reasoning_effort = effective.provider in {
-                "openai",
-                "cliproxy",
-            }
+            supports_reasoning_effort = bool(effective.efforts)
             explicit_effort = reasoning_by_group.get(group_id, {}).get(user_id)
             inherited_effort = (
                 None

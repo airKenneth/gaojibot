@@ -76,7 +76,7 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
         inbound = InboundMessage(endpoint, actor, None, "TEST_MESSAGE", "TEST_USER", "",
                                  MessageBody(()), False, None, 1, None)
         platform = SimpleNamespace(account=account)
-        profile = SimpleNamespace(provider="test", name="TEST_PROFILE")
+        profile = SimpleNamespace(provider="test", name="TEST_PROFILE", efforts=())
         sink = _Sink()
         state = FinalStreamState()
         app = SimpleNamespace(
@@ -147,7 +147,7 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
         # call; at that instant the search-result list is still empty.
         sink = _Sink()
         turn = SimpleNamespace(search_results=[])
-        profile = SimpleNamespace(provider="test", name="TEST_PROFILE")
+        profile = SimpleNamespace(provider="test", name="TEST_PROFILE", efforts=())
         call = SimpleNamespace(index=0, id="call_TEST", type="function",
                                function=SimpleNamespace(name="web_search", arguments='{"queries":["test"]}'))
 

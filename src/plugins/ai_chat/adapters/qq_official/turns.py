@@ -11,7 +11,6 @@ from src.plugins.ai_chat.application.commands import CommandPolicy, CommandServi
 from src.plugins.ai_chat.application.turn_consumer import TurnConsumer, TurnSource, build_turn_orchestrator
 from src.plugins.ai_chat.ledger import MessageLedger
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
-from src.plugins.ai_chat.model_catalog import SUPPORTED_REASONING_EFFORTS
 from src.plugins.ai_chat.observability import telemetry
 from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey, InboundMessage
 from src.plugins.ai_chat.timeline import render_line
@@ -282,7 +281,7 @@ def build_turn_consumer(runtime, token, app):
             preference = (app.model_preferences.get_conversation_default(inbound.endpoint.scope)
                           or app.settings.model_profile_for_scope(inbound.endpoint.scope))
             profile = app.model_catalog.resolve_preference(preference)
-            efforts = tuple(SUPPORTED_REASONING_EFFORTS) if profile.configured and profile.provider in {"openai", "cliproxy"} else ()
+            efforts = profile.efforts if profile.configured else ()
             auto_effort = bool(app.settings.reasoning_router_profile and profile.reasoning_effort and efforts)
             return CommandPolicy(
                 models=profiles, efforts=efforts, default_model=profile.name,

@@ -28,6 +28,24 @@ class ModelCatalogTests(unittest.TestCase):
         )
         self.assertFalse(catalog.default.capabilities.forced_tool_choice)
 
+    def test_efforts_come_from_the_profile_or_the_provider(self) -> None:
+        catalog = ModelCatalog.from_json(json.dumps({
+            "listed": {"provider": "opencode", "protocol": "openai-responses", "model": "TEST_MODEL",
+                       "api_key": "TEST_KEY", "reasoning_effort": "high",
+                       "reasoning_efforts": ["minimal", "low", "high"]},
+            "proxied": {"provider": "cliproxy", "model": "TEST_MODEL", "api_key": "TEST_KEY"},
+            "fixed": {"provider": "opencode", "model": "TEST_MODEL", "api_key": "TEST_KEY",
+                      "reasoning_effort": "low"},
+        }), default_profile="listed", environ={})
+        self.assertEqual(catalog.resolve("listed").efforts, ("minimal", "low", "high"))
+        self.assertIn("none", catalog.resolve("proxied").efforts)
+        self.assertEqual(catalog.resolve("fixed").efforts, ())
+        for bad in ({"reasoning_efforts": ["TEST_UNKNOWN"]},
+                    {"reasoning_effort": "max", "reasoning_efforts": ["low"]}):
+            with self.subTest(bad=bad), self.assertRaises(ModelCatalogError):
+                ModelCatalog.from_json(json.dumps({"bad": {"model": "TEST_MODEL", "api_key": "TEST_KEY", **bad}}),
+                                       default_profile="bad", environ={})
+
     def test_circuit_breaker_is_opt_out_per_profile(self) -> None:
         catalog = ModelCatalog.from_json(
             json.dumps({

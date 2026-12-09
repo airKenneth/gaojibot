@@ -131,6 +131,9 @@ class ModelProfile:
     temperature: float | None = None
     thinking: str = "auto"
     reasoning_effort: str = ""
+    # Efforts the upstream accepts; empty means every supported one where the
+    # provider takes an effort at all (see efforts).
+    reasoning_efforts: tuple[str, ...] = ()
     max_input_tokens: int = 0
     max_output_tokens: int = 0
     aliases: tuple[str, ...] = ()
@@ -144,6 +147,15 @@ class ModelProfile:
             return True
         key = self.api_key.strip()
         return bool(key and not key.lower().startswith("replace-with"))
+
+    @property
+    def efforts(self) -> tuple[str, ...]:
+        """Efforts /effort offers and a turn may apply; empty means fixed."""
+        if self.reasoning_efforts:
+            return self.reasoning_efforts
+        if self.provider in {"openai", "cliproxy"}:
+            return tuple(sorted(SUPPORTED_REASONING_EFFORTS))
+        return ()
 
     @property
     def provider_identity(self) -> str:
@@ -408,6 +420,22 @@ class ModelCatalog:
         )
 
 
+def _parse_efforts(name: str, raw: Mapping[str, object]) -> tuple[str, tuple[str, ...]]:
+    supported = ", ".join(sorted(SUPPORTED_REASONING_EFFORTS))
+    effort = str(raw.get("reasoning_effort") or "").strip().lower()
+    if effort and effort not in SUPPORTED_REASONING_EFFORTS:
+        raise ModelCatalogError(f"model profile {name!r} reasoning_effort must be one of: {supported}")
+    listed = raw.get("reasoning_efforts") or ()
+    if not isinstance(listed, (list, tuple)):
+        raise ModelCatalogError(f"model profile {name!r} reasoning_efforts must be a list")
+    efforts = tuple(str(item).strip().lower() for item in listed)
+    if not set(efforts) <= SUPPORTED_REASONING_EFFORTS:
+        raise ModelCatalogError(f"model profile {name!r} reasoning_efforts must be a subset of: {supported}")
+    if effort and efforts and effort not in efforts:
+        raise ModelCatalogError(f"model profile {name!r} reasoning_effort is not in its reasoning_efforts")
+    return effort, efforts
+
+
 def _parse_profile(
     name: str,
     raw: Mapping[str, object],
@@ -480,12 +508,7 @@ def _parse_profile(
         raise ModelCatalogError(
             f"model profile {name!r} thinking must be auto, enabled, or disabled"
         )
-    reasoning_effort = str(raw.get("reasoning_effort") or "").strip().lower()
-    if reasoning_effort and reasoning_effort not in SUPPORTED_REASONING_EFFORTS:
-        raise ModelCatalogError(
-            f"model profile {name!r} reasoning_effort must be one of: "
-            + ", ".join(sorted(SUPPORTED_REASONING_EFFORTS))
-        )
+    reasoning_effort, reasoning_efforts = _parse_efforts(name, raw)
 
     try:
         pricing = ModelPricing.from_mapping(raw.get('pricing'))
@@ -505,6 +528,7 @@ def _parse_profile(
         temperature=temperature,
         thinking=thinking,
         reasoning_effort=reasoning_effort,
+        reasoning_efforts=reasoning_efforts,
         max_input_tokens=_nonnegative_int(
             raw.get("max_input_tokens", 0),
             f"{name}.max_input_tokens",
