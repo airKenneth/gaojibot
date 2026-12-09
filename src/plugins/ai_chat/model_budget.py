@@ -58,7 +58,8 @@ def _usage(value: object) -> tuple[int, int, int] | None:
         return None
     incoming = _field(value, "prompt_tokens", _field(value, "input_tokens"))
     outgoing = _field(value, "completion_tokens", _field(value, "output_tokens"))
-    if any(type(number) is not int or number < 0 for number in (incoming, outgoing)):
+    if (type(incoming) is not int or incoming < 0
+            or type(outgoing) is not int or outgoing < 0):
         return None
     details = _field(
         value, "prompt_tokens_details", _field(value, "input_tokens_details")
