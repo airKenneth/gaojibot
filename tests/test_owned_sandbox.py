@@ -10,6 +10,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock
 import zipfile
 
 from pathlib import Path
@@ -197,6 +198,55 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         finally:
             active_tool_call_id.reset(token)
 
+
+    async def test_execute_routes_shell_image_video_and_code_handlers(self):
+        arguments = {
+            'shell': {'command': 'TEST_SHELL'},
+            'send_image': {'path': 'image.png'},
+            'video': {'path': 'clip.mp4', 'start': 1, 'end': 2},
+            'run_code': {'code': 'return 1'},
+        }
+        handler_names = {
+            'shell': '_execute_shell', 'send_image': '_execute_send_image',
+            'video': '_execute_video', 'run_code': '_execute_run_code',
+        }
+        mocks = {name: AsyncMock(return_value=f'TEST_{name}') for name in handler_names}
+        for name, method_name in handler_names.items():
+            setattr(self.executor, method_name, mocks[name])
+
+        model_profile = object()
+        for name, payload in arguments.items():
+            result = await self.executor.execute(name, payload, model_profile=model_profile)
+            self.assertEqual(result, f'TEST_{name}')
+            if name in {'video', 'run_code'}:
+                mocks[name].assert_awaited_once_with(payload, model_profile=model_profile)
+            else:
+                mocks[name].assert_awaited_once_with(payload)
+
+    async def test_execute_lists_reads_and_sends_legacy_file_alias(self):
+        sid = await self.create()
+        listed = json.loads(await self.executor.execute('sandbox_list', {}))
+        self.assertIn(sid, listed['sandbox_ids'])
+
+        written = await self.executor.execute('sandbox_write_file', {
+            'sandbox_id': sid, 'path': 'result.txt', 'content': 'TEST_FILE',
+        })
+        self.assertEqual(json.loads(written)['bytes_written'], len('TEST_FILE'))
+        read = json.loads(await self.executor.execute('sandbox_read_file', {
+            'sandbox_id': sid, 'path': 'result.txt',
+        }))
+        self.assertEqual(read['content'], 'TEST_FILE')
+
+        token = active_tool_call_id.set('TEST_ALIAS_CALL')
+        try:
+            result = json.loads(await self.executor.execute('send_file', {
+                'path': 'result.txt', 'name': 'TEST_NAME.txt',
+            }))
+        finally:
+            active_tool_call_id.reset(token)
+        self.assertTrue(result['stored'])
+        self.assertEqual(self.delivery.calls[0][1].filename, 'TEST_NAME.txt')
+        self.assertIsNone(await self.executor.execute('TEST_UNKNOWN_TOOL', {}))
 
     async def test_code_reading_browser_login_state_is_refused(self):
         attempts = [('run_code', {'code': 'const c = await (await gaoji.browser()).cookies(); return c;'}),
