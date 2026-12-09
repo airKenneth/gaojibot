@@ -264,6 +264,21 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(contender.close)
             self.assertIsNotNone(await asyncio.to_thread(contender.acquire))
 
+    async def test_ready_without_identity_uses_authenticated_self_read(self):
+        async with FakePlatform() as fake:
+            fake.ready_user = None
+            fake.self_identity_response = {"id": "TEST_BOT_SELF_READ"}
+            runtime = self.runtime(loaded=loaded_config(fake.app_id, base=fake.base_url, public=True))
+            await runtime.start()
+            await wait_until(lambda: fake.self_identity_calls == 1, timeout=5)
+            rows = await self.wait_db(
+                "SELECT bot_native_id,bot_identity_source FROM platform_accounts WHERE account_key=%s",
+                (runtime.loaded.account.key,),
+                lambda result: result and result[0]["bot_identity_source"] == "self_api",
+            )
+            self.assertEqual(rows[0]["bot_native_id"], "TEST_BOT_SELF_READ")
+            await runtime.stop()
+
     async def test_transport_and_sender_recover_after_backend_loss_and_expired_session(self):
         from prometheus_client import CollectorRegistry
         from src.plugins.ai_chat.adapters.qq_official.observability import OfficialObservability

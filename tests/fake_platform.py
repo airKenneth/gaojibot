@@ -49,6 +49,9 @@ class FakePlatform:
         self.gateway_queries = 0
         self.identify_count = 0
         self.resume_count = 0
+        self.ready_user: dict | None = {"id": "TEST_BOT"}
+        self.self_identity_response = {"id": "TEST_BOT"}
+        self.self_identity_calls = 0
         self.heartbeats: list[int | None] = []
         self.received: list[dict] = []
         self.recalled: list[dict] = []
@@ -82,6 +85,7 @@ class FakePlatform:
         app.router.add_post("/app/getAppAccessToken", self._token)
         app.router.add_get("/gateway/bot", self._gateway)
         app.router.add_get("/gateway", self._gateway)
+        app.router.add_get("/users/@me", self._self_identity)
         async def bot_state(request):
             return web.json_response({'allow_proactive_msg': self.proactive_allowed.get(
                 ('group', request.match_info['target']), False)})
@@ -178,6 +182,12 @@ class FakePlatform:
     def _authorized(self, request) -> bool:
         return request.headers.get("Authorization") == f"QQBot {self.access_token}"
 
+    async def _self_identity(self, request):
+        self.self_identity_calls += 1
+        if not self._authorized(request):
+            return web.json_response({"code": FAKE_INVALID_PAYLOAD}, status=401)
+        return web.json_response(self.self_identity_response)
+
     async def _gateway(self, request):
         self.gateway_queries += 1
         if not self._authorized(request):
@@ -227,7 +237,7 @@ class FakePlatform:
                             self._seq += 1
                         ready_seq = 0 if self.identify_count == 1 else self._seq
                         await ws.send_json({"op": 0, "t": "READY", "s": ready_seq,
-                                            "d": {"session_id": self._session, "user": {"id": "TEST_BOT"}}})
+                                            "d": {"session_id": self._session, "user": self.ready_user}})
                         if self.identify_count == 1:
                             for event in self._events:
                                 await ws.send_json(event)
