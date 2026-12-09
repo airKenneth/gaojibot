@@ -90,9 +90,10 @@ class DetailReceiptTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
  enqueue=sender_support.SenderMetricsTests.enqueue
  query=sender_support.SenderMetricsTests.query
  async def test_actual_parts_receipts_and_unknown_are_separate_from_execution(self):
-  from src.plugins.ai_chat.adapters.qq_official.renderer import render_plan
+  from src.plugins.ai_chat.adapters.qq_official.renderer import RenderLimits, render_plan
   from src.plugins.ai_chat.message_ir import MessageBody,TextNode
-  rendered=render_plan(MessageBody((TextNode(0,'SECRET_PAYLOAD '*30),)),self.endpoint,max_chars=250)
+  rendered=render_plan(MessageBody((TextNode(0,'SECRET_PAYLOAD '*30),)),self.endpoint,
+                        limits=RenderLimits(max_chars=250))
   self.assertGreater(len(rendered.parts),1)
   plan=self.outbox.enqueue(self.token,rendered=rendered,requester=self.actor,logical_key='TEST_DETAIL_PARTS',source_scope_key=self.endpoint.scope.key,expires_at=self.now+200,source_native_message_id='TEST_SOURCE')
   self.assertEqual((await self.sender.send_delivery(plan.delivery_ids[0])).status,'committed')

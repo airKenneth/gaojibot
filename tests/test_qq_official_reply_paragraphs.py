@@ -6,7 +6,7 @@ import sys
 import unittest
 
 from src.plugins.ai_chat.adapters.qq_official.renderer import (
-    RenderError, content_payload, render_plan, restore_plan,
+    RenderError, RenderLimits, content_payload, render_plan, restore_plan,
 )
 from src.plugins.ai_chat.message_ir import MessageBody, MentionNode, TextNode
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
@@ -33,7 +33,7 @@ class ReplyParagraphTests(unittest.TestCase):
     def test_qq_markdown_spacing_math_and_long_section(self):
         plan = self.render("### 一\n**加粗** 空格  \n\\[x=1\\]", math_mode="dollar_delimiters")
         self.assertEqual(plan.parts[0].markdown_content, "### 一\n**加粗**\u00a0空格\n$$x=1$$")
-        self.assertEqual(self.contents(self.render("### 长\n段落一\n\n段落二\n\n段落三", max_chars=12)),
+        self.assertEqual(self.contents(self.render("### 长\n段落一\n\n段落二\n\n段落三", limits=RenderLimits(max_chars=12))),
                          ["### 长\n段落一", "段落二", "段落三"])
 
     def render(self, text, **options):
@@ -50,8 +50,8 @@ class ReplyParagraphTests(unittest.TestCase):
         self.assertEqual(plan.source_hash, hashlib.sha256(
             "".join(p.canonical_text for p in plan.parts).encode()).hexdigest())
         restored = restore_plan(plan.to_json(), endpoint=ENDPOINT,
-            allowed_mentions=frozenset({ACTOR}), max_chars=plan.max_chars,
-            max_parts=plan.max_parts, max_bytes=plan.max_bytes)
+            allowed_mentions=frozenset({ACTOR}), limits=RenderLimits(
+                plan.max_chars, plan.max_parts, plan.max_bytes))
         self.assertEqual(restored.to_json(), plan.to_json())
         return [part.text_content for part in plan.parts]
 
@@ -98,25 +98,25 @@ class ReplyParagraphTests(unittest.TestCase):
             ["段0", "段1", "段2", "段3\n\n段4\n\n段5\n\n段6"])
 
     def test_one_slot_keeps_all_paragraphs_separated(self):
-        self.assertEqual(self.contents(self.render("一[split]二\n\n三", max_parts=1)), ["一\n\n二\n\n三"])
+        self.assertEqual(self.contents(self.render("一[split]二\n\n三", limits=RenderLimits(max_parts=1))), ["一\n\n二\n\n三"])
 
     def test_overflow_tail_that_cannot_fit_never_produces_partial_plan(self):
-        plan = self.render("a\n\nb\n\nc\n\n" + "x" * 30, max_chars=12)
+        plan = self.render("a\n\nb\n\nc\n\n" + "x" * 30, limits=RenderLimits(max_chars=12))
         self.assertEqual((plan.status, plan.reason, plan.parts), ("needs_attachment", "part_limit", ()))
 
     def test_long_paragraph_still_fragments_by_hard_character_limit(self):
-        self.assertEqual(self.contents(self.render("a" * 25 + "\n\n尾段", max_chars=12)),
+        self.assertEqual(self.contents(self.render("a" * 25 + "\n\n尾段", limits=RenderLimits(max_chars=12))),
             ["a" * 12, "a" * 12, "a", "尾段"])
 
     def test_utf8_budget_and_graphemes_are_preserved(self):
-        plan = self.render("中文中文\n\n末段", max_bytes=9)
+        plan = self.render("中文中文\n\n末段", limits=RenderLimits(max_bytes=9))
         self.assertEqual(self.contents(plan), ["中文中", "文", "末段"])
         cluster = "👩🏽‍💻"
-        self.assertEqual(self.contents(self.render(cluster * 2 + "\n\n末", max_chars=len(cluster))),
+        self.assertEqual(self.contents(self.render(cluster * 2 + "\n\n末", limits=RenderLimits(max_chars=len(cluster)))),
             [cluster, cluster, "末"])
 
     def test_indivisible_atom_fails_as_a_whole(self):
-        plan = self.render("第一段\n\n`" + "x" * 30 + "`", max_chars=20)
+        plan = self.render("第一段\n\n`" + "x" * 30 + "`", limits=RenderLimits(max_chars=20))
         self.assertEqual((plan.status, plan.reason, plan.parts),
             ("needs_attachment", "indivisible_unit_limit", ()))
 

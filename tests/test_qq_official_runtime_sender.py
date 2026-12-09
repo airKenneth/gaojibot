@@ -18,7 +18,7 @@ from aiohttp import web
 
 from tests import test_qq_official_runtime as runtime_fixture
 from src.plugins.ai_chat.platform_delivery.lease import DedicatedAccountLease
-from src.plugins.ai_chat.adapters.qq_official.renderer import render_plan
+from src.plugins.ai_chat.adapters.qq_official.renderer import RenderLimits, render_plan
 from src.plugins.ai_chat.ledger import MessageLedger
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
 from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey
@@ -79,7 +79,8 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def enqueue(self, runtime, source, *, text="TEST final answer", max_chars=2000, turn_id=None):
         endpoint = EndpointKey(runtime.loaded.account, "private", "TEST_RUNTIME_OWNER")
         actor = ActorKey(runtime.loaded.account, "c2c_user", "", "TEST_RUNTIME_OWNER")
-        rendered = render_plan(MessageBody((TextNode(0, text),)), endpoint, max_chars=max_chars)
+        rendered = render_plan(MessageBody((TextNode(0, text),)), endpoint,
+                               limits=RenderLimits(max_chars=max_chars))
         plan = await runtime._calls(runtime.outbox.enqueue, runtime._token, rendered=rendered,
             requester=actor, logical_key="TEST_RUNTIME_PLAN", source_scope_key=endpoint.scope.key,
             source_native_message_id=source, expires_at=int(time.time()) + 120, turn_id=turn_id)

@@ -7,7 +7,7 @@ from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey
 from src.plugins.ai_chat.platform_delivery.lease import LeaseLost
 from src.plugins.ai_chat.delivery_types import OutboxInvariantError
 from src.plugins.ai_chat.adapters.qq_official.plans import enqueue_plan
-from src.plugins.ai_chat.adapters.qq_official.renderer import render_plan
+from src.plugins.ai_chat.adapters.qq_official.renderer import RenderLimits, render_plan
 
 
 class PlanTests(OutboxFixture):
@@ -68,7 +68,8 @@ class PlanTests(OutboxFixture):
         self.assertTrue(ref.created)
 
     def test_frozen_manifest_full_identity_and_parts_order(self):
-        rendered = render_plan(MessageBody((TextNode(0, "abcdefghij klmnopqrst uvwxyz"),)), self.endpoint, max_chars=15)
+        rendered = render_plan(MessageBody((TextNode(0, "abcdefghij klmnopqrst uvwxyz"),)), self.endpoint,
+                               limits=RenderLimits(max_chars=15))
         ref = self.enqueue(rendered=rendered)
         rows = self.query("SELECT * FROM deliveries ORDER BY part_index")
         self.assertEqual(len(rows), len(rendered.parts))

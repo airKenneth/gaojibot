@@ -9,7 +9,7 @@ from src.plugins.ai_chat.global_interest import read_candidates
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
 from ...execution_control import MigrationDenied
 from .proactive_ingress import wake_available
-from .renderer import render_plan
+from .renderer import RenderLimits, render_plan
 
 HOSTS = {'nasa-technology': 'www.nasa.gov', 'loc-timeless': 'blogs.loc.gov'}
 TOPICS = {'太空': ('太空', 'space'), '月球': ('月球', 'moon'), '火星': ('火星', 'mars'),
@@ -83,7 +83,8 @@ class InterestSharing:
             candidate = json.loads(row['interest_candidate_json'])
             expires = min(row['deadline_at'], candidate['expires_at'], (row['interest_day']+1)*86400-28800)
             ref = self.p.outbox.enqueue(self.p.token,
-                rendered=render_plan(MessageBody((TextNode(0, quotation(candidate)),)), ep, markdown=False, max_parts=1),
+                rendered=render_plan(MessageBody((TextNode(0, quotation(candidate)),)), ep,
+                                     markdown=False, limits=RenderLimits(max_parts=1)),
                 requester=actor, logical_key=f"group-interest:{ep.key}:{row['interest_day']}", source_scope_key=message['scope_key'],
                 source_native_message_id=inbox['native_message_id'], source_canonical_message_id=message['canonical_message_id'],
                 expires_at=expires, purpose='unsolicited', source_proof=source, transaction_cursor=c)
@@ -103,5 +104,6 @@ class InterestSharing:
                 or candidate not in [{key: item.get(key) for key in FIELDS} for item in self.candidates(now)]
                 or not now<plan['expires_at']<=min(row['deadline_at'], candidate['expires_at'])
                 or json.loads(plan['manifest_json'])['rendered']!=render_plan(
-                    MessageBody((TextNode(0, quotation(candidate)),)), ep, markdown=False, max_parts=1).to_json()):
+                    MessageBody((TextNode(0, quotation(candidate)),)), ep, markdown=False,
+                    limits=RenderLimits(max_parts=1)).to_json()):
             raise MigrationDenied('interest_source_expired_or_changed')

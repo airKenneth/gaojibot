@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from io import BytesIO
 import zipfile
 
-from src.plugins.ai_chat.adapters.qq_official.renderer import render_plan
+from src.plugins.ai_chat.adapters.qq_official.renderer import RenderLimits, render_plan
 from src.plugins.ai_chat.message_ir import ForwardNode, MessageBody, TextNode
 from ...media.types import MediaDenied
 
@@ -124,16 +124,15 @@ def forward_text(node, *, limits=_DEFAULT_FORWARD_LIMITS):
 
 def render_forward(node, endpoint, *, limits=_DEFAULT_FORWARD_LIMITS, file_available=False):
     text, truncated = forward_text(node, limits=limits)
-    plan = render_plan(MessageBody((TextNode(0, text),)), endpoint, max_parts=1,
-                       max_chars=20000, max_bytes=limits.message_bytes)
+    render_limits = RenderLimits(max_chars=20000, max_parts=1, max_bytes=limits.message_bytes)
+    plan = render_plan(MessageBody((TextNode(0, text),)), endpoint, limits=render_limits)
     if plan.status == 'ready':
         return ForwardExport(plan, truncated=truncated)
     if file_available is not True:
         marker = '\n[仅显示有限转发摘要；文件出口不可用]'
         size = max(0, limits.message_bytes // 2 - len(marker.encode()))
         text = text.encode()[:size].decode('utf-8', errors='ignore') + marker
-        plan = render_plan(MessageBody((TextNode(0, text),)), endpoint, max_parts=1,
-                           max_chars=20000, max_bytes=limits.message_bytes)
+        plan = render_plan(MessageBody((TextNode(0, text),)), endpoint, limits=render_limits)
         return ForwardExport(plan, truncated=True)
     target = BytesIO()
     with zipfile.ZipFile(target, 'w') as archive:
@@ -141,6 +140,5 @@ def render_forward(node, endpoint, *, limits=_DEFAULT_FORWARD_LIMITS, file_avail
         info.compress_type = zipfile.ZIP_STORED
         archive.writestr(info, text.encode('utf-8'))
     summary = '转发内容已整理为文件内容，等待受控文件出口确认投递。'
-    plan = render_plan(MessageBody((TextNode(0, summary),)), endpoint,
-                       max_parts=1, max_chars=20000, max_bytes=limits.message_bytes)
+    plan = render_plan(MessageBody((TextNode(0, summary),)), endpoint, limits=render_limits)
     return ForwardExport(plan, 'forward.zip', target.getvalue(), truncated)

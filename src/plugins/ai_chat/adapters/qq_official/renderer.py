@@ -36,6 +36,16 @@ class RenderError(ValueError):
     """Fixed reason only; never include message text or native identities."""
 
 
+@dataclass(frozen=True)
+class RenderLimits:
+    max_chars: int = 2000
+    max_parts: int = 4
+    max_bytes: int | None = None
+
+
+_DEFAULT_RENDER_LIMITS = RenderLimits()
+
+
 @dataclass(frozen=True, init=False)
 class RenderedPart:
     index: int
@@ -401,11 +411,11 @@ def _plan_dict(plan):
             "source_hash": plan.source_hash, "plan_hash": plan.plan_hash}
 
 
-def _make_plan(endpoint, parts, *, reason, warnings, markdown, max_chars, max_parts, max_bytes, math_mode, source_hash):
+def _make_plan(endpoint, parts, *, reason, warnings, markdown, limits: RenderLimits, math_mode, source_hash):
     plan = _new(RenderedPlan, endpoint=endpoint, status="needs_attachment" if reason else "ready",
                 primary_format="markdown" if markdown else "text", parts=tuple(parts), reason=reason,
-                warnings=tuple(sorted(warnings)), max_chars=max_chars, max_parts=max_parts, max_bytes=max_bytes,
-                math_mode=math_mode, source_hash=source_hash, plan_hash="", version=VERSION)
+                warnings=tuple(sorted(warnings)), max_chars=limits.max_chars, max_parts=limits.max_parts,
+                max_bytes=limits.max_bytes, math_mode=math_mode, source_hash=source_hash, plan_hash="", version=VERSION)
     values = _plan_dict(plan)
     values.pop("plan_hash")
     object.__setattr__(plan, "plan_hash", _digest(_json(values)))
@@ -435,8 +445,8 @@ def _paragraph_sources(source, spans, math_mode, warnings, max_chars):
             for offset, (stop, actor) in spans.items() if start <= offset and stop <= end}
 
 
-def render_plan(body: MessageBody, endpoint: EndpointKey, *, max_chars=2000, max_parts=4,
-                max_bytes=None, markdown=True, allowed_mentions=frozenset(), math_mode="preserve",
+def render_plan(body: MessageBody, endpoint: EndpointKey, *, limits: RenderLimits = _DEFAULT_RENDER_LIMITS,
+                markdown=True, allowed_mentions=frozenset(), math_mode="preserve",
                 paragraphs=False, paragraph_parts=None) -> RenderedPlan:
     """Freeze wire parts once; only new conversational replies opt into paragraphs.
 
@@ -446,15 +456,15 @@ def render_plan(body: MessageBody, endpoint: EndpointKey, *, max_chars=2000, max
     capacity, an explicit soft budget permits one fully packed replan. Hard
     overflow never yields a partial plan. Recovery restores frozen manifests.
     """
-    _limits(max_chars, max_parts, max_bytes)
+    _limits(limits.max_chars, limits.max_parts, limits.max_bytes)
     authorized = _authorized(endpoint, allowed_mentions)
     if (type(markdown) is not bool or type(paragraphs) is not bool
             or math_mode not in {"preserve", "dollar_delimiters"}):
         raise RenderError("invalid_render_options")
     if paragraph_parts is not None and (type(paragraph_parts) is not int
-            or not 1 <= paragraph_parts <= max_parts):
+            or not 1 <= paragraph_parts <= limits.max_parts):
         raise RenderError("invalid_render_options")
-    natural_parts = max_parts if paragraph_parts is None else paragraph_parts
+    natural_parts = limits.max_parts if paragraph_parts is None else paragraph_parts
     source, spans, warnings, reason = _flatten(body, authorized)
     if not source.strip() and not reason:
         raise RenderError("empty_body")
@@ -467,7 +477,7 @@ def render_plan(body: MessageBody, endpoint: EndpointKey, *, max_chars=2000, max
         current.clear()
 
     if not reason:
-        groups = _paragraph_sources(source, spans, math_mode, warnings, max_chars) if paragraphs else ((source, spans),)
+        groups = _paragraph_sources(source, spans, math_mode, warnings, limits.max_chars) if paragraphs else ((source, spans),)
         for text, mentions in groups:
             units = _unicode_units(text, _units(text, mentions, math_mode, warnings))
             if current:
@@ -479,19 +489,19 @@ def render_plan(body: MessageBody, endpoint: EndpointKey, *, max_chars=2000, max
             for unit in units:
                 candidate = [*current, unit]
                 md, plain, canonical = _content(candidate)
-                if len(canonical) <= max_chars and _fits(md, max_chars, max_bytes) and _fits(plain, max_chars, max_bytes):
+                if len(canonical) <= limits.max_chars and _fits(md, limits.max_chars, limits.max_bytes) and _fits(plain, limits.max_chars, limits.max_bytes):
                     current = candidate
                     continue
                 if not current:
                     reason = "indivisible_unit_limit"
                     break
                 flush()
-                if len(parts) >= max_parts:
+                if len(parts) >= limits.max_parts:
                     reason = "part_limit"
                     break
                 current = [unit]
                 md, plain, _ = _content(current)
-                if not _fits(md, max_chars, max_bytes) or not _fits(plain, max_chars, max_bytes):
+                if not _fits(md, limits.max_chars, limits.max_bytes) or not _fits(plain, limits.max_chars, limits.max_bytes):
                     reason = "indivisible_unit_limit"
                     break
             if reason:
@@ -505,11 +515,10 @@ def render_plan(body: MessageBody, endpoint: EndpointKey, *, max_chars=2000, max
     if paragraphs and paragraph_parts is not None and paragraph_parts > 1 and reason == "part_limit":
         # This is still pure planning, before any durable plan or send exists.
         # Pack the whole normalized answer to retain the old hard capacity.
-        return render_plan(body, endpoint, max_chars=max_chars, max_parts=max_parts,
-            max_bytes=max_bytes, markdown=markdown, allowed_mentions=allowed_mentions,
+        return render_plan(body, endpoint, limits=limits, markdown=markdown, allowed_mentions=allowed_mentions,
             math_mode=math_mode, paragraphs=True, paragraph_parts=1)
     return _make_plan(endpoint, () if reason else parts, reason=reason, warnings=warnings, markdown=markdown,
-                      max_chars=max_chars, max_parts=max_parts, max_bytes=max_bytes, math_mode=math_mode,
+                      limits=limits, math_mode=math_mode,
                       source_hash=_digest(canonical_source))
 
 
@@ -526,13 +535,13 @@ def _check_markup(content, actors):
 
 
 def restore_plan(serialized: str, *, endpoint: EndpointKey, allowed_mentions=frozenset(),
-                 max_chars=2000, max_parts=4, max_bytes=None) -> RenderedPlan:
+                 limits: RenderLimits = _DEFAULT_RENDER_LIMITS) -> RenderedPlan:
     """Revalidate stored hashes, bounds and current mention authority.
 
     The database is trusted for the original plan's text. Recomputed SHA256 is
     not a signature and cannot authorize newly supplied endpoint/actor values.
     """
-    _limits(max_chars, max_parts, max_bytes)
+    _limits(limits.max_chars, limits.max_parts, limits.max_bytes)
     authorized = _authorized(endpoint, allowed_mentions)
     _valid_text(serialized)
     if len(serialized.encode()) > MAX_MANIFEST_BYTES:
@@ -542,8 +551,8 @@ def restore_plan(serialized: str, *, endpoint: EndpointKey, allowed_mentions=fro
         if data["endpoint"] != endpoint.key or data["version"] != VERSION:
             raise RenderError("manifest_identity_mismatch")
         _limits(data["max_chars"], data["max_parts"], data["max_bytes"])
-        if (data["max_chars"] > max_chars or data["max_parts"] > max_parts
-                or (max_bytes is not None and (data["max_bytes"] is None or data["max_bytes"] > max_bytes))):
+        if (data["max_chars"] > limits.max_chars or data["max_parts"] > limits.max_parts
+                or (limits.max_bytes is not None and (data["max_bytes"] is None or data["max_bytes"] > limits.max_bytes))):
             raise RenderError("manifest_limits_changed")
         if (data["primary_format"] not in {"markdown", "text"}
                 or data["math_mode"] not in {"preserve", "dollar_delimiters"}
@@ -579,7 +588,7 @@ def restore_plan(serialized: str, *, endpoint: EndpointKey, allowed_mentions=fro
         } for value in data["warnings"]):
             raise RenderError("invalid_warnings")
         plan = _make_plan(endpoint, parts, reason="", warnings=data["warnings"], markdown=data["primary_format"] == "markdown",
-                          max_chars=data["max_chars"], max_parts=data["max_parts"], max_bytes=data["max_bytes"],
+                          limits=RenderLimits(data["max_chars"], data["max_parts"], data["max_bytes"]),
                           math_mode=data["math_mode"], source_hash=data["source_hash"])
         if _plan_dict(plan) != data:
             raise RenderError("plan_integrity_mismatch")

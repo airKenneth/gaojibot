@@ -12,7 +12,7 @@ from src.plugins.ai_chat.message_ir import (
 )
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
 from src.plugins.ai_chat.adapters.qq_official.renderer import (
-    RenderError, RenderedPlan, content_payload, render_plan, restore_plan,
+    RenderError, RenderLimits, RenderedPlan, content_payload, render_plan, restore_plan,
 )
 
 
@@ -31,8 +31,9 @@ def digest(value):
 
 
 class RendererTests(unittest.TestCase):
-    def plan(self, text, **kwargs):
-        return render_plan(body(text), GROUP, **kwargs)
+    def plan(self, text, *, max_chars=2000, max_parts=4, max_bytes=None, **kwargs):
+        limits = RenderLimits(max_chars, max_parts, max_bytes)
+        return render_plan(body(text), GROUP, limits=limits, **kwargs)
 
     def assert_ready(self, plan, source=None):
         self.assertEqual(plan.status, "ready")
@@ -82,7 +83,8 @@ class RendererTests(unittest.TestCase):
     def test_hashes_cover_payload_endpoint_and_order(self):
         plan = self.plan("a" * 45, max_chars=20)
         self.assertEqual(plan.parts[0].markdown_hash, digest(content_payload(plan, 0)))
-        other = render_plan(body("a" * 45), EndpointKey(ACCOUNT, "group", "OTHER"), max_chars=20)
+        other = render_plan(body("a" * 45), EndpointKey(ACCOUNT, "group", "OTHER"),
+                            limits=RenderLimits(max_chars=20))
         self.assertNotEqual(plan.plan_hash, other.plan_hash)
         self.assertNotEqual(plan.parts[0].part_hash, plan.parts[1].part_hash)
 
@@ -139,7 +141,7 @@ class RendererTests(unittest.TestCase):
 
     def test_authorized_mentions_are_atomic(self):
         message = MessageBody((TextNode(0, "a" * 20), MentionNode(1, MEMBER.native_user_id, "名字")))
-        plan = render_plan(message, GROUP, max_chars=40, allowed_mentions=ALLOWED)
+        plan = render_plan(message, GROUP, limits=RenderLimits(max_chars=40), allowed_mentions=ALLOWED)
         self.assert_ready(plan)
         self.assertEqual(len(plan.parts), 2)
         self.assertNotIn("<qqbot", plan.parts[0].markdown_content)
@@ -332,7 +334,7 @@ class RendererTests(unittest.TestCase):
     def test_restore_bounds_and_non_sendable_manifest(self):
         plan = self.plan("abc")
         with self.assertRaisesRegex(RenderError, "manifest_limits_changed"):
-            restore_plan(plan.to_json(), endpoint=GROUP, max_chars=10)
+            restore_plan(plan.to_json(), endpoint=GROUP, limits=RenderLimits(max_chars=10))
         with self.assertRaisesRegex(RenderError, "manifest_not_sendable"):
             restore_plan(self.plan("x" * 100, max_chars=10).to_json(), endpoint=GROUP)
 
@@ -373,7 +375,7 @@ class RendererTests(unittest.TestCase):
             source = "".join(randomizer.choice(alphabet) for _ in range(12))
             plan = self.plan(source, max_chars=25, max_parts=16)
             self.assert_ready(plan, source)
-            restored = restore_plan(plan.to_json(), endpoint=GROUP, max_parts=16)
+            restored = restore_plan(plan.to_json(), endpoint=GROUP, limits=RenderLimits(max_parts=16))
             self.assertEqual(plan, restored)
 
     def test_clean_subprocess_import_does_not_load_sdk_or_runtime(self):

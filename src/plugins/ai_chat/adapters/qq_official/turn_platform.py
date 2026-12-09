@@ -11,7 +11,7 @@ from ...message_ir import MessageBody
 from ...platform_types import EffectiveCapabilities, InboundMessage, PlatformFeatures
 from .mentions import parse_mention_body
 from .progress import ProgressEmitter
-from .renderer import render_plan
+from .renderer import RenderLimits, render_plan
 
 
 @dataclass(frozen=True)
@@ -94,8 +94,7 @@ class OfficialTurnPlatform(TurnPlatform):
     def _render(self, cursor, body: MessageBody):
         return render_plan(
             body, self.endpoint, markdown=self.policy.markdown,
-            max_chars=self.policy.max_chars, max_parts=self.policy.max_parts,
-            max_bytes=self.policy.max_bytes,
+            limits=RenderLimits(self.policy.max_chars, self.policy.max_parts, self.policy.max_bytes),
             allowed_mentions=self.outbox.mention_authority(cursor, self.endpoint),
             paragraphs=True, paragraph_parts=1 if self.execution.handle.execution_kind == 'command' else None,
             math_mode="dollar_delimiters",
@@ -103,8 +102,8 @@ class OfficialTurnPlatform(TurnPlatform):
 
     def _render_fragment(self, cursor, body):
         return render_plan(body, self.endpoint,
-            markdown=self.policy.markdown, max_chars=self.policy.max_chars,
-            max_parts=16, max_bytes=self.policy.max_bytes,
+            markdown=self.policy.markdown, limits=RenderLimits(
+                self.policy.max_chars, 16, self.policy.max_bytes),
             allowed_mentions=self.outbox.mention_authority(cursor, self.endpoint),
             paragraphs=True, math_mode="dollar_delimiters")
 

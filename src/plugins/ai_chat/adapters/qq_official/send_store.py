@@ -13,7 +13,7 @@ from ...platform_delivery.lease import assert_epoch
 from ...platform_delivery.outbox import DEFAULT_MAX_WAIT_SECONDS, OutboxStore, native_id, stored_body
 from ...execution_control import MigrationDenied
 from .plans import enqueue_plan
-from .renderer import content_payload, render_plan, restore_plan
+from .renderer import RenderLimits, content_payload, render_plan, restore_plan
 from ...delivery_types import OutboxInvariantError, digest, stable_json
 
 
@@ -149,7 +149,7 @@ class OfficialSendStore(OutboxStore):
             return {"msg_type": 7, "media": manifest["media"]}
         rendered = restore_plan(manifest["rendered"], endpoint=endpoint,
             allowed_mentions=self.mention_authority(cursor, endpoint) | frozenset({ActorKey.parse(row["requester_actor_key"])}),
-            max_chars=20000, max_parts=16)
+            limits=RenderLimits(max_chars=20000, max_parts=16))
         return content_payload(rendered, row["part_index"], plain_fallback=row["variant"] == "plain_fallback")
 
     def latest_inbound(self, endpoint):
