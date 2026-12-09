@@ -19,64 +19,10 @@ from .model_views import (
 )
 
 
-def create_router(context: AdminRouteContext) -> APIRouter:
-    router = context.new_router()
+def _add_group_model_routes(router: APIRouter, context: AdminRouteContext) -> None:
     services = context.services
     event_broker = context.event_broker
     mutate = context.mutate
-    versioned = context.versioned
-
-    @router.get("/api/local-model")
-    def local_model_status(authorization: str | None = Header(default=None)) -> dict[str, object]:
-        authorize(authorization)
-        runtime = services.local_model
-        if runtime is None:
-            return versioned("local-model", {"configured": False})
-        snapshot = runtime.snapshot()
-        health = services.llm_gateway.health_snapshot().get(runtime.profile.name, {}) if services.llm_gateway else {}
-        settings = services.settings
-        selected = (settings is not None
-                    and settings.model_simple_chat_profile == runtime.profile.name)
-        return versioned("local-model", {
-            **snapshot, "configured": True,
-            "simple_chat_selected": selected,
-            "serving_simple_chat": bool(selected and snapshot["ready"] and health.get("status") != "open"),
-            "circuit_state": health.get("status", "unknown"),
-            "circuit_breaker_enabled": runtime.profile.circuit_breaker_enabled,
-            "request_count": health.get("request_count", 0),
-            "average_latency_ms": health.get("average_latency_ms"),
-            "metrics_since": services.started_at,
-        })
-
-    @router.get("/api/usage")
-    def usage(
-        days: int = Query(default=14, ge=1, le=365),
-        authorization: str | None = Header(default=None),
-    ) -> dict[str, object]:
-        authorize(authorization)
-        if services.usage_store is None:
-            return {"items": [], "configured": False}
-        return {
-            "items": services.usage_store.daily_summary(days=days),
-            "configured": True,
-        }
-
-    @router.get("/api/group-models")
-    def group_models(
-        authorization: str | None = Header(default=None),
-    ) -> dict[str, object]:
-        authorize(authorization)
-        return versioned(
-            "groups",
-            _group_model_overview(
-                services.model_catalog,
-                services.model_preferences,
-                services.reasoning_preferences,
-                services.settings,
-                services.message_ledger,
-                services.user_profiles,
-            ),
-        )
 
     @router.put("/api/group-models/{group_id}/default")
     async def set_group_model(
@@ -140,9 +86,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             "groups",
             action="group.enabled.set",
             target=str(group_id),
-            before={
-                "enabled": preferences.get_group_enabled_override(group_id)
-            },
+            before={"enabled": preferences.get_group_enabled_override(group_id)},
             operation=lambda _version: (
                 preferences.set_group_enabled(group_id, selection.enabled)
                 or {"enabled": selection.enabled}
@@ -173,11 +117,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             "groups",
             action="group.vision-auto-describe.set",
             target=str(group_id),
-            before={
-                "enabled": (
-                    preferences.get_group_vision_auto_describe_override(group_id)
-                )
-            },
+            before={"enabled": preferences.get_group_vision_auto_describe_override(group_id)},
             operation=lambda _version: (
                 preferences.set_group_vision_auto_describe(group_id, selection.enabled)
                 or {"vision_auto_describe": selection.enabled}
@@ -219,9 +159,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             "groups",
             action="group.user-model.set",
             target=f"{group_id}:{user_id}",
-            before={
-                "profile": preferences.get_explicit(conversation_id)
-            },
+            before={"profile": preferences.get_explicit(conversation_id)},
             operation=update_user_model,
         )
         event_broker.publish("groups", "overview")
@@ -232,6 +170,69 @@ def create_router(context: AdminRouteContext) -> APIRouter:
             user_id=user_id,
             profile=profile.name if profile is not None else None,
         )
+
+
+
+def create_router(context: AdminRouteContext) -> APIRouter:
+    router = context.new_router()
+    services = context.services
+    event_broker = context.event_broker
+    mutate = context.mutate
+    versioned = context.versioned
+
+    @router.get("/api/local-model")
+    def local_model_status(authorization: str | None = Header(default=None)) -> dict[str, object]:
+        authorize(authorization)
+        runtime = services.local_model
+        if runtime is None:
+            return versioned("local-model", {"configured": False})
+        snapshot = runtime.snapshot()
+        health = services.llm_gateway.health_snapshot().get(runtime.profile.name, {}) if services.llm_gateway else {}
+        settings = services.settings
+        selected = (settings is not None
+                    and settings.model_simple_chat_profile == runtime.profile.name)
+        return versioned("local-model", {
+            **snapshot, "configured": True,
+            "simple_chat_selected": selected,
+            "serving_simple_chat": bool(selected and snapshot["ready"] and health.get("status") != "open"),
+            "circuit_state": health.get("status", "unknown"),
+            "circuit_breaker_enabled": runtime.profile.circuit_breaker_enabled,
+            "request_count": health.get("request_count", 0),
+            "average_latency_ms": health.get("average_latency_ms"),
+            "metrics_since": services.started_at,
+        })
+
+    @router.get("/api/usage")
+    def usage(
+        days: int = Query(default=14, ge=1, le=365),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, object]:
+        authorize(authorization)
+        if services.usage_store is None:
+            return {"items": [], "configured": False}
+        return {
+            "items": services.usage_store.daily_summary(days=days),
+            "configured": True,
+        }
+
+    @router.get("/api/group-models")
+    def group_models(
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, object]:
+        authorize(authorization)
+        return versioned(
+            "groups",
+            _group_model_overview(
+                services.model_catalog,
+                services.model_preferences,
+                services.reasoning_preferences,
+                services.settings,
+                services.message_ledger,
+                services.user_profiles,
+            ),
+        )
+
+    _add_group_model_routes(router, context)
 
     @router.put("/api/group-models/{group_id}/reasoning-effort")
     async def set_group_reasoning_effort(
