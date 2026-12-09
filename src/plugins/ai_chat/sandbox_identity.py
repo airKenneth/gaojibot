@@ -63,11 +63,12 @@ def run(payload, *, directory=Path('/run/gaoji'), boot_file=None):
     boot = boot_file.read_text().strip()
     if str(UUID(boot))!=boot:
         raise ValueError('invalid_boot_id')
+    connection_to_write = None
     if payload.get('op')=='install':
         if (set(payload)!={'op','token','boot_id','base_url'} or payload['boot_id']!=boot
                 or type(payload['token']) is not str or TOKEN.fullmatch(payload['token']) is None):
             raise ValueError('invalid_token_install')
-        base_url = _url(payload['base_url'])
+        connection_to_write = {'base_url': _url(payload['base_url'])}
         directory.mkdir(mode=0o700,parents=True,exist_ok=True)
     elif payload!={'op':'inspect'}:
         raise ValueError('invalid_token_operation')
@@ -76,9 +77,9 @@ def run(payload, *, directory=Path('/run/gaoji'), boot_file=None):
     except FileNotFoundError:
         return dict(boot_id=boot,token_hash=None,base_url=None)
     try:
-        if payload['op']=='install':
+        if connection_to_write is not None:
             os.fchmod(fd,0o700)
-            _write(fd,'connection.json',json.dumps({'base_url':base_url}).encode())
+            _write(fd,'connection.json',json.dumps(connection_to_write).encode())
             _write(fd,'token',payload['token'].encode())
         token = _read(fd,'token',128)
         connection = _read(fd,'connection.json',1024)

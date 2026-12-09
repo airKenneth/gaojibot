@@ -4474,16 +4474,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/sandbox_identity.py": [
-            {
-                "code": "reportPossiblyUnboundVariable",
-                "range": {
-                    "startColumn": 63,
-                    "endColumn": 71,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/sandbox_pdf.py": [
             {
                 "code": "reportArgumentType",
