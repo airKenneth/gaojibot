@@ -545,6 +545,7 @@ class GatewayConnection:
                 self.state = "connecting"
                 self._ready_at = None
                 policy = None
+                failure = GatewayDisconnected(1000)
                 try:
                     url = await self._gateway()
                     if self._stop.is_set():
@@ -552,7 +553,6 @@ class GatewayConnection:
                     await self._session(url, on_dispatch)
                     if self._stop.is_set():
                         break
-                    failure = GatewayDisconnected(1000)
                 except QQAPIError as exc:
                     self.last_rest_error = {"category": exc.category, "status": exc.status,
                                             "code": exc.code, "stage": exc.stage}
