@@ -28,7 +28,7 @@ async def resolve_addresses(host: str, port: int) -> tuple[str, ...]:
         pass
     async with asyncio.timeout(_DNS_RESOLUTION_TIMEOUT_SECONDS):
         rows = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    return tuple(sorted({row[4][0] for row in rows}))
+    return tuple(sorted({str(row[4][0]) for row in rows}))
 
 
 @dataclass(frozen=True)
