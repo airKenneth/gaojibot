@@ -38,6 +38,8 @@ ACCOUNTS = {p: AccountKey(p, APP_ID, 'test') for p in ('qq-official', 'discord')
 ENDPOINTS = {p: EndpointKey(a, 'private', NATIVE) for p, a in ACCOUNTS.items()}
 ACTORS = {p: ActorKey(a, 'c2c_user' if p == 'qq-official' else 'user', '', NATIVE)
           for p, a in ACCOUNTS.items()}
+# Recovery tests assert session resume, not a 40 ms heartbeat cadence.
+INTEGRATION_HEARTBEAT_INTERVAL_MS = 60_000
 
 
 def private(path, text):
@@ -258,7 +260,8 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
             await release.wait()
             return await reply(endpoint, kwargs)
         survivor = 'discord' if stopped == 'qq-official' else 'qq-official'
-        async with FakePlatform() as qq, FakeDiscord() as discord:  # noqa: SIM117 - app configuration needs started fake transports
+        async with FakePlatform() as qq, FakeDiscord() as discord:
+            discord.heartbeat_interval_ms = INTEGRATION_HEARTBEAT_INTERVAL_MS
             async with application(configuration(self.root, self.database, qq, discord), completion) as host:
                 self.assert_wiring(host)
                 await self.emit(qq, discord, 'TEST_STOP_RUNNING')
@@ -289,6 +292,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_sigkill_recovers_both_journals_and_gateway_resume(self):
         async with FakePlatform() as qq, FakeDiscord() as discord:
+            discord.heartbeat_interval_ms = INTEGRATION_HEARTBEAT_INTERVAL_MS
             config = configuration(self.root, self.database, qq, discord)
             path = private(self.root / 'child.json', json.dumps(config))
             with (self.root / 'child.log').open('w') as log:
