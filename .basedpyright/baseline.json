@@ -4454,22 +4454,6 @@
                     "endColumn": 89,
                     "lineCount": 2
                 }
-            },
-            {
-                "code": "reportPossiblyUnboundVariable",
-                "range": {
-                    "startColumn": 53,
-                    "endColumn": 62,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportPossiblyUnboundVariable",
-                "range": {
-                    "startColumn": 78,
-                    "endColumn": 88,
-                    "lineCount": 1
-                }
             }
         ],
         "./src/plugins/ai_chat/tools/media.py": [

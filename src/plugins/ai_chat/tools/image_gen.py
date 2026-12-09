@@ -170,14 +170,14 @@ async def execute(turn, arguments):
         rel_path = f"generated/img_{int(time.time())}_{secrets.token_hex(3)}.png"
 
     errors = []
-    raw_bytes = None
+    generated = None
     async with httpx.AsyncClient(timeout=REQUEST_SECONDS, trust_env=False, follow_redirects=False) as client:
         for profile, used_model in _routes(turn.context):
             if errors and progress_enabled(turn.context):
                 await turn.context.platform.progress.say("出图没成功，我再试一次。")
             try:
                 async with asyncio.timeout(REQUEST_SECONDS):
-                    raw_bytes, in_tokens, out_tokens = await _generate(client, profile.base_url, profile.api_key, used_model, prompt)
+                    generated = await _generate(client, profile.base_url, profile.api_key, used_model, prompt)
                 break
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
                 errors.append(f"{profile.provider}_image_error")
@@ -192,6 +192,9 @@ async def execute(turn, arguments):
                 break
         else:
             return json.dumps({"ok": False, "code": "generation_failed", "error": "; ".join(errors)}, ensure_ascii=False)
+    if generated is None:
+        return json.dumps({"ok": False, "code": "generation_unknown", "error": "; ".join([*errors, "出图结果未知，请勿自动重试。"])}, ensure_ascii=False)
+    raw_bytes, in_tokens, out_tokens = generated
     if not raw_bytes:
         return json.dumps({"ok": False, "code": "generation_unknown", "error": "; ".join([*errors, "出图结果未知，请勿自动重试。"])}, ensure_ascii=False)
 
