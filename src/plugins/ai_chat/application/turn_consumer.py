@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from dataclasses import replace
 import logging
 import time
@@ -155,10 +156,8 @@ class TurnConsumer:
                 return await self._lease_abort(life, 'scope_retry_failed')
             return result
         except asyncio.CancelledError:
-            try:
+            with suppress(LeaseLost, ExecutionFenceLost):
                 await life.close_interrupted('turn_cancelled_or_owner_lost')
-            except (LeaseLost, ExecutionFenceLost):
-                pass
             raise
         except (ScopeLeaseBusy, ToolLeaseLost, LeaseLost):
             return await self._lease_abort(life)

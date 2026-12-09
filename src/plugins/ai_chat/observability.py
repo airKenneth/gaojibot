@@ -5,7 +5,7 @@ import os
 import time
 from collections import defaultdict
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 from typing import Any
 
@@ -179,11 +179,9 @@ class BotTelemetry:
             provider.add_span_processor(
                 BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint))
             )
-        try:
+        # Another host integration may already own the global provider.
+        with suppress(RuntimeError):
             trace.set_tracer_provider(provider)
-        except RuntimeError:
-            # Another host integration may already own the global provider.
-            pass
         self._tracer = trace.get_tracer("gaoji")
         self._configured = True
 

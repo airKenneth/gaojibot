@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import inspect
+from contextlib import suppress
 
 
 def bounded_regular_file(root, relative_path, limit):
@@ -93,10 +94,8 @@ def stage_regular_file(root, relative_path, limit, staged):
             os.close(out_fd)
             out_fd = None
         if created:
-            try:
+            with suppress(FileNotFoundError):
                 os.unlink(staged)
-            except FileNotFoundError:
-                pass
         raise
     finally:
         if out_fd is not None:

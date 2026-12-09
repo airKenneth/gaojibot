@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+from contextlib import suppress
 import secrets
 import stat
 import sys
@@ -38,10 +39,8 @@ def _write(fd, name, content):
         os.replace(temporary,name,src_dir_fd=fd,dst_dir_fd=fd)
         os.fsync(fd)
     finally:
-        try:
+        with suppress(FileNotFoundError):
             os.unlink(temporary,dir_fd=fd)
-        except FileNotFoundError:
-            pass
 
 
 def _url(value):

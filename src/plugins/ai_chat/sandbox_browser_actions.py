@@ -1,5 +1,6 @@
 """Guest browser mutations: write-ahead receipts, no replay after uncertainty."""
 import asyncio
+from contextlib import suppress
 import fcntl
 import hashlib
 import json
@@ -106,10 +107,8 @@ async def stop_browser(profile):
             continue
         try:
             if uses_profile(pid,profile):
-                try:
+                with suppress(ProcessLookupError):
                     signal.pidfd_send_signal(descriptor,signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
         finally:
             os.close(descriptor)
     async with asyncio.timeout(BROWSER_PROCESS_EXIT_TIMEOUT_SECONDS):

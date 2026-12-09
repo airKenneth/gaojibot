@@ -6,6 +6,7 @@ import os
 import socket
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import suppress
 from typing import Any, Protocol
 
 from ..storage.jobs import DurableJob, DurableJobStore
@@ -286,10 +287,8 @@ class DurableJobWorker:
         finally:
             self._running.pop(job.job_id, None)
             heartbeat.cancel()
-            try:
+            with suppress(asyncio.CancelledError):
                 await heartbeat
-            except asyncio.CancelledError:
-                pass
 
     async def _invoke(
         self,

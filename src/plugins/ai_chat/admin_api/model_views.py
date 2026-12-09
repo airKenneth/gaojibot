@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import suppress
 import re
 from typing import Any
 
@@ -151,10 +152,8 @@ def _collect_group_ids(settings, message_ledger, user_profiles) -> set[int]:
             pass
 
     if user_profiles is not None:
-        try:
+        with suppress(AttributeError, OSError, RuntimeError, TypeError, ValueError):
             group_ids.update(user_profiles.group_ids())
-        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
-            pass
     return group_ids
 
 

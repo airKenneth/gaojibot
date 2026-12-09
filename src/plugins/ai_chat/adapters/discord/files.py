@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from dataclasses import dataclass, field
 import hashlib
 import mimetypes
@@ -129,10 +130,8 @@ class FileUploader:
                 if existing != content:
                     raise FileUploadError('discord_file_blob_changed') from None
         finally:
-            try:
+            with suppress(FileNotFoundError):
                 os.unlink(temp, dir_fd=directory)
-            except FileNotFoundError:
-                pass
             os.close(directory)
 
     async def upload(self, endpoint, content, filename, *, current=None):

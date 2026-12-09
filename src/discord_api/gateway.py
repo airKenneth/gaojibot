@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 import logging
 import random
@@ -79,10 +80,8 @@ class GatewayConnection:
             await self._socket.close(code=4000)
 
     async def _pause(self, delay: float) -> None:
-        try:
+        with suppress(TimeoutError):
             await asyncio.wait_for(self._stop.wait(), timeout=max(_MIN_DISCORD_RECONNECT_WAIT_SECONDS, delay))
-        except TimeoutError:
-            pass
 
     async def _save_session(self, session: GatewaySession | None) -> None:
         try:

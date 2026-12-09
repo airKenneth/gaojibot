@@ -7,6 +7,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
 from src.bot_storage import DatabaseError, PostgresDatabase
@@ -68,13 +69,11 @@ class ColdArchiveService:
                     self.warning(f"Cold archive is temporarily unavailable: {detail}")
                 self.last_error = detail
             self._wake.clear()
-            try:
+            with suppress(TimeoutError):
                 await asyncio.wait_for(
                     self._wake.wait(),
                     timeout=self.interval_seconds,
                 )
-            except TimeoutError:
-                pass
 
     def run_once(self, *, now: int | None = None) -> dict[str, int]:
         timestamp = int(time.time() if now is None else now)

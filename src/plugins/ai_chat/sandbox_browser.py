@@ -4,6 +4,7 @@
 import asyncio
 import logging
 import os
+from contextlib import suppress
 from pathlib import Path
 import shutil
 import subprocess
@@ -35,10 +36,8 @@ _driver = _browser = None
 async def _connect_browser():
     from playwright.async_api import async_playwright
     global _driver, _browser
-    try:
+    with suppress(OSError):
         await asyncio.to_thread(Path('/run/gaoji-browser.used').touch)
-    except OSError:
-        pass
     if _browser is not None and not _browser.is_connected():
         _browser = None
         if _driver is not None:

@@ -10,7 +10,7 @@ container broker (start, stop, status, exec, remove).
 from __future__ import annotations
 
 import asyncio
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 import hashlib
 import json
 import logging
@@ -466,12 +466,10 @@ class WorkspaceSandboxManager:
                 )
             finally:
                 if marker_ready:
-                    try:
+                    with suppress(SandboxError):
                         await self._guest_exec(
                             sandbox_id, "/usr/bin/rm", ["-f", marker], timeout=QUICK_GUEST_COMMAND_TIMEOUT_SECONDS,
                         )
-                    except SandboxError:
-                        pass
                 self._active_execs.pop(activity_id, None)
 
     async def run_container_command(

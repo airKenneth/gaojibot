@@ -11,6 +11,7 @@ import shutil
 import socket
 import subprocess
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -249,10 +250,8 @@ class MediaLibrary:
             self._wake.clear()
             jobs = await asyncio.to_thread(self.claim_jobs)
             if not jobs:
-                try:
+                with suppress(TimeoutError):
                     await asyncio.wait_for(self._wake.wait(), timeout=_MEDIA_JOB_WAKE_WAIT_TIMEOUT_SECONDS)
-                except TimeoutError:
-                    pass
                 continue
 
             async def run(job: MediaJob) -> None:
