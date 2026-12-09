@@ -35,151 +35,179 @@ def target(endpoint):
     return 'endpoint:'+hashlib.sha256(endpoint.key.encode()).hexdigest()
 
 
-def create_router(context):
-    router,services = context.new_router(),context.services
+@contextmanager
+def _browser_transaction(services):
+    if services.database is None:
+        raise HTTPException(503, '浏览器管理存储未配置')
+    connection = services.database.store_connection()
+    cursor = connection.cursor()
+    try:
+        yield cursor
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        cursor.close()
+        connection.close()
 
-    @contextmanager
-    def transaction():
-        if services.database is None:
-            raise HTTPException(503,'浏览器管理存储未配置')
-        connection = services.database.store_connection(); cursor = connection.cursor()
+
+def _browser_for(current):
+    lifecycle = (
+        current.services.agent_service.vm_lifecycle
+        if current is not None and current.services.agent_service is not None
+        else None
+    )
+    return None if lifecycle is None or lifecycle.closed else lifecycle.browser
+
+
+def _browser_runtime(services, endpoint):
+    current = services.accounts.get(endpoint.account.key) if endpoint is not None else None
+    return current, _browser_for(current)
+
+
+def _browser_authority(services, request, account, endpoint, current):
+    cookie = request.cookies.get(SESSION_COOKIE, '')
+
+    def checked(cursor, version=None):
         try:
-            yield cursor
-            connection.commit()
-        except BaseException:
-            connection.rollback()
-            raise
-        finally:
-            cursor.close(); connection.close()
-
-    def browser_for(current):
-        lifecycle = (
-            current.services.agent_service.vm_lifecycle
-            if current is not None and current.services.agent_service is not None
-            else None
-        )
-        return None if lifecycle is None or lifecycle.closed else lifecycle.browser
-
-    def runtime(endpoint):
-        current = services.accounts.get(endpoint.account.key) if endpoint is not None else None
-        return current,browser_for(current)
-
-    def authority(request, account, endpoint, current, *, version=None):
-        cookie = request.cookies.get(SESSION_COOKIE,'')
-        def checked(cursor):
-            try:
-                live = services.console_store.session(cookie)
-            except SecurityError:
-                raise PermissionError('browser_admin_session_revoked') from None
-            if (live['role']!='admin' or live['account_id']!=account['account_id'] or live['version']!=account['version']
-                    or services.accounts.get(endpoint.account.key) is not current):
-                raise PermissionError('browser_admin_changed')
-            if version is not None:
-                row = cursor.execute("SELECT version FROM admin_resource_versions WHERE resource_key='browser'").fetchone()
-                if (row['version'] if row else 0)!=version:
-                    raise PermissionError('browser_snapshot_changed')
-        return checked
-
-    def read(endpoint):
-        with transaction() as cursor:
-            if endpoint is not None:
-                existing(cursor,endpoint)
+            live = services.console_store.session(cookie)
+        except SecurityError:
+            raise PermissionError('browser_admin_session_revoked') from None
+        if (live['role'] != 'admin' or live['account_id'] != account['account_id'] or live['version'] != account['version']
+                or services.accounts.get(endpoint.account.key) is not current):
+            raise PermissionError('browser_admin_changed')
+        if version is not None:
             row = cursor.execute("SELECT version FROM admin_resource_versions WHERE resource_key='browser'").fetchone()
-            version = row['version'] if row else 0
-            recent = []
-            if endpoint is not None:
-                rows = cursor.execute('''SELECT a.resource_version,a.created_at,a.after_json,r.after_json AS outcome
-                    FROM admin_audit_log a LEFT JOIN LATERAL (
-                        SELECT after_json FROM admin_audit_log WHERE resource_key='browser'
-                            AND resource_version=a.resource_version AND action='browser.clear.result'
-                        ORDER BY audit_id DESC LIMIT 1) r ON TRUE
-                    WHERE a.resource_key='browser' AND a.action='browser.clear.requested' AND a.target=%s
-                    ORDER BY a.audit_id DESC LIMIT 5''',(target(endpoint),)).fetchall()
-                for row in rows:
-                    value = json.loads(row['after_json'])
-                    outcome = json.loads(row['outcome']) if row['outcome'] else value
-                    recent.append(dict(operation_id=value['operation_id'],created_at=row['created_at'],
-                        state=outcome['state'],error_code=outcome['error_code']))
-            return version,recent
+            if (row['version'] if row else 0) != version:
+                raise PermissionError('browser_snapshot_changed')
+
+    return checked
+
+
+def _read_browser(services, endpoint):
+    with _browser_transaction(services) as cursor:
+        if endpoint is not None:
+            existing(cursor, endpoint)
+        row = cursor.execute("SELECT version FROM admin_resource_versions WHERE resource_key='browser'").fetchone()
+        version = row['version'] if row else 0
+        recent = []
+        if endpoint is not None:
+            rows = cursor.execute('''SELECT a.resource_version,a.created_at,a.after_json,r.after_json AS outcome
+                FROM admin_audit_log a LEFT JOIN LATERAL (
+                    SELECT after_json FROM admin_audit_log WHERE resource_key='browser'
+                        AND resource_version=a.resource_version AND action='browser.clear.result'
+                    ORDER BY audit_id DESC LIMIT 1) r ON TRUE
+                WHERE a.resource_key='browser' AND a.action='browser.clear.requested' AND a.target=%s
+                ORDER BY a.audit_id DESC LIMIT 5''', (target(endpoint),)).fetchall()
+            for row in rows:
+                value = json.loads(row['after_json'])
+                outcome = json.loads(row['outcome']) if row['outcome'] else value
+                recent.append(dict(operation_id=value['operation_id'], created_at=row['created_at'],
+                    state=outcome['state'], error_code=outcome['error_code']))
+        return version, recent
+
+
+async def _browser_snapshot(context, services, request, endpoint_key):
+    account = require_admin()
+    if services.database is None:
+        return context.versioned('browser', dict(available=False, snapshot=None, recent=[]))
+    endpoint = parse_endpoint(endpoint_key) if endpoint_key else None
+    version, recent = await asyncio.to_thread(_read_browser, services, endpoint)
+    current, browser = _browser_runtime(services, endpoint)
+    result = None
+    if endpoint is not None and browser is not None:
+        try:
+            checked = _browser_authority(services, request, account, endpoint, current)
+
+            def check_snapshot(cursor):
+                checked(cursor, version=version)
+
+            result = await browser.snapshot(endpoint, authorize=check_snapshot)
+        except PermissionError:
+            raise HTTPException(409, '会话、登录或浏览器配置已改变，请刷新') from None
+        except BrowserUnavailable:
+            raise HTTPException(503, '无法读取浏览器状态；未开机或清理资料') from None
+    available = (browser is not None if endpoint is not None else
+                 any(_browser_for(item) is not None for item in services.accounts.values()))
+    return dict(available=available, snapshot=result, recent=recent,
+        api_version='v1', resource='browser', resource_version=version)
+
+
+async def _browser_clear(context, services, selection, request, info):
+    account = require_admin()
+    if info.expected_version is None:
+        raise HTTPException(428, '请刷新浏览器状态并提供 If-Match')
+    endpoint = parse_endpoint(selection.endpoint_key)
+    current, browser = _browser_runtime(services, endpoint)
+    if browser is None:
+        raise HTTPException(503, '会话 VM 运行时不可用，未发起清理')
+    checked = _browser_authority(services, request, account, endpoint, current)
+    identifier = uuid4().hex
+    pending = dict(operation_id=identifier, state='unknown', error_code='result_not_confirmed')
+
+    def begin():
+        with _browser_transaction(services) as cursor:
+            browser.sessions._route(cursor, endpoint)
+            checked(cursor)
+            return context.control_store.mutate_transaction(cursor, 'browser', expected_version=info.expected_version,
+                actor=info.actor, action='browser.clear.requested', target=target(endpoint),
+                operation=lambda: (dict(endpoint_key=endpoint.key, fence=selection.fence), pending))
+
+    try:
+        receipt = await asyncio.to_thread(begin)
+    except AdminVersionConflict as error:
+        raise HTTPException(409, dict(code='resource_version_conflict', resource=error.resource_key,
+            expected_version=error.expected, current_version=error.current)) from None
+    except PermissionError:
+        raise HTTPException(403, '会话或登录授权已失效，未发起清理') from None
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001  # report a fixed safe response without implying the clear was dispatched
+        raise HTTPException(503, '清理意图未能提交，未发起清理') from None
+    # Intent and version are durable before the first guest call. Restart or
+    # cancelled HTTP leaves unknown; no worker ever replays this request.
+    context.event_broker.publish('browser', 'audit')
+    try:
+        result = await mutate(browser, endpoint, authorize=checked, key='admin:' + identifier,
+            action='clear', expected_fence=selection.fence)
+        code = result.get('error', '')
+        state = 'cleared' if result.get('cleared') is True else ('unknown' if code in {
+            'browser_action_unknown', 'browser_request_conflict'} else 'not_applied')
+    except BrowserActionUnknown:
+        state, code = 'unknown', 'browser_action_unknown'
+    except PermissionError:
+        state, code = 'not_applied', 'browser_authorization_changed'
+    except BrowserUnavailable as error:
+        state = 'not_applied'
+        code = str(error) if str(error) in {'browser_busy', 'browser_snapshot_changed'} else 'browser_unavailable'
+    outcome = dict(operation_id=identifier, state=state, error_code=code)
+
+    def finish():
+        with _browser_transaction(services) as cursor:
+            cursor.execute('''INSERT INTO admin_audit_log(resource_key,resource_version,actor,action,target,status,
+                before_json,after_json,error,created_at) VALUES ('browser',%s,%s,'browser.clear.result',%s,%s,'{}',%s,'',%s)''',
+                (receipt.resource_version, info.actor, target(endpoint), 'succeeded' if state == 'cleared' else 'failed',
+                    json.dumps(outcome, separators=(',', ':')), int(time.time())))
+
+    try:
+        await asyncio.to_thread(finish)
+    except Exception:  # noqa: BLE001  # report uncertain audit settlement and prohibit an unsafe retry
+        raise HTTPException(503, '清理结果未能记入审计，可能已执行；请检查状态，不要自动重试') from None
+    context.event_broker.publish('browser', 'audit')
+    return mutation_payload(receipt, **outcome)
+
+
+def create_router(context):
+    router, services = context.new_router(), context.services
 
     @router.get('/api/conversations/browser')
-    async def snapshot(request: Request, endpoint_key: str = Query('',max_length=1000)):
-        account = require_admin()
-        if services.database is None:
-            return context.versioned('browser',dict(available=False,snapshot=None,recent=[]))
-        endpoint = parse_endpoint(endpoint_key) if endpoint_key else None
-        version,recent = await asyncio.to_thread(read,endpoint)
-        current,browser = runtime(endpoint)
-        result = None
-        if endpoint is not None and browser is not None:
-            try:
-                result = await browser.snapshot(endpoint,authorize=authority(request,account,endpoint,current,version=version))
-            except PermissionError:
-                raise HTTPException(409,'会话、登录或浏览器配置已改变，请刷新') from None
-            except BrowserUnavailable:
-                raise HTTPException(503,'无法读取浏览器状态；未开机或清理资料') from None
-        available = browser is not None if endpoint is not None else any(browser_for(item) is not None for item in services.accounts.values())
-        return dict(available=available,snapshot=result,recent=recent,
-            api_version='v1',resource='browser',resource_version=version)
+    async def snapshot(request: Request, endpoint_key: str = Query('', max_length=1000)):
+        return await _browser_snapshot(context, services, request, endpoint_key)
 
     @router.post('/api/conversations/browser/clear')
-    async def clear(selection: BrowserClearRequest, request: Request, info: AdminMutationContext = Depends(mutation_context)):
-        account = require_admin()
-        if info.expected_version is None:
-            raise HTTPException(428,'请刷新浏览器状态并提供 If-Match')
-        endpoint = parse_endpoint(selection.endpoint_key)
-        current,browser = runtime(endpoint)
-        if browser is None:
-            raise HTTPException(503,'会话 VM 运行时不可用，未发起清理')
-        checked = authority(request,account,endpoint,current)
-        identifier = uuid4().hex
-        pending = dict(operation_id=identifier,state='unknown',error_code='result_not_confirmed')
-        def begin():
-            with transaction() as cursor:
-                browser.sessions._route(cursor,endpoint)
-                checked(cursor)
-                return context.control_store.mutate_transaction(cursor,'browser',expected_version=info.expected_version,
-                    actor=info.actor,action='browser.clear.requested',target=target(endpoint),
-                    operation=lambda:(dict(endpoint_key=endpoint.key,fence=selection.fence),pending))
-        try:
-            receipt = await asyncio.to_thread(begin)
-        except AdminVersionConflict as error:
-            raise HTTPException(409,dict(code='resource_version_conflict',resource=error.resource_key,
-                expected_version=error.expected,current_version=error.current)) from None
-        except PermissionError:
-            raise HTTPException(403,'会话或登录授权已失效，未发起清理') from None
-        except HTTPException:
-            raise
-        except Exception:  # noqa: BLE001  # report a fixed safe response without implying the clear was dispatched
-            raise HTTPException(503,'清理意图未能提交，未发起清理') from None
-        # Intent and version are durable before the first guest call. Restart or
-        # cancelled HTTP leaves unknown; no worker ever replays this request.
-        context.event_broker.publish('browser','audit')
-        try:
-            result = await mutate(browser,endpoint,authorize=checked,key='admin:'+identifier,
-                action='clear',expected_fence=selection.fence)
-            code = result.get('error','')
-            state = 'cleared' if result.get('cleared') is True else ('unknown' if code in {
-                'browser_action_unknown','browser_request_conflict'} else 'not_applied')
-        except BrowserActionUnknown:
-            state,code = 'unknown','browser_action_unknown'
-        except PermissionError:
-            state,code = 'not_applied','browser_authorization_changed'
-        except BrowserUnavailable as error:
-            state = 'not_applied'
-            code = str(error) if str(error) in {'browser_busy','browser_snapshot_changed'} else 'browser_unavailable'
-        outcome = dict(operation_id=identifier,state=state,error_code=code)
-        def finish():
-            with transaction() as cursor:
-                cursor.execute('''INSERT INTO admin_audit_log(resource_key,resource_version,actor,action,target,status,
-                    before_json,after_json,error,created_at) VALUES ('browser',%s,%s,'browser.clear.result',%s,%s,'{}',%s,'',%s)''',
-                    (receipt.resource_version,info.actor,target(endpoint),'succeeded' if state=='cleared' else 'failed',
-                        json.dumps(outcome,separators=(',',':')),int(time.time())))
-        try:
-            await asyncio.to_thread(finish)
-        except Exception:  # noqa: BLE001  # report uncertain audit settlement and prohibit an unsafe retry
-            raise HTTPException(503,'清理结果未能记入审计，可能已执行；请检查状态，不要自动重试') from None
-        context.event_broker.publish('browser','audit')
-        return mutation_payload(receipt,**outcome)
+    async def clear(selection: BrowserClearRequest, request: Request,
+                    info: AdminMutationContext = Depends(mutation_context)):
+        return await _browser_clear(context, services, selection, request, info)
 
     return router
