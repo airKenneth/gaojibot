@@ -643,75 +643,7 @@ class OwnedSandboxExecutor:
                 return _json({'ok': False, 'code': 'browser_state_blocked',
                               'error': '浏览器 cookie、存储和资料目录不能读取或导出。下载媒体请直接请求页面里的媒体地址或用 page.request。'})
             await self._fence()
-            if name == 'shell':
-                return await self._execute_shell(arguments)
-            if name == 'send_image':
-                return await self._execute_send_image(arguments)
-            if name == 'video':
-                return await self._execute_video(arguments, model_profile=model_profile)
-            if name == 'run_code':
-                return await self._execute_run_code(arguments, model_profile=model_profile)
-            if name == 'sandbox_create':
-                sid = await self._create(arguments.get('runtime', 'python'))
-                return _json({'ok': True, 'sandbox_id': sid, 'purpose': 'task'})
-            if name == 'sandbox_list':
-                items = await self._call(self.sandbox_manager.list, self.owner)
-                visible = [item['sandbox_id'] for item in items]
-                self._resources.update({(self.owner, sid): True for sid in visible})
-                return _json({'ok': True, 'sandbox_ids': visible})
-            sandbox_id = arguments.get('sandbox_id')
-            if sandbox_id is None and name in {'sandbox_read_file', 'send_file_from_sandbox'}:
-                items = await self._call(self.sandbox_manager.list, self.owner)
-                if not items:
-                    raise GenerationError('conversation_workspace_missing')
-                sandbox_id = items[0]['sandbox_id']
-            sid = await self._owned(sandbox_id)
-            if name == 'sandbox_destroy':
-                await self._destroy(self.owner, sid)
-                return _json({'ok': True, 'state': 'destroyed'})
-            if name == 'sandbox_exec':
-                if arguments.get('background', False) is not False:
-                    raise GenerationError('detached_sandbox_job_disabled')
-                command = _text(arguments.get('command'), maximum=32768)
-                timeout = arguments.get('timeout_seconds', self.limits.max_seconds)
-                packages = arguments.get('packages', [])
-                if (type(timeout) is not int or not 1 <= timeout <= self.limits.max_seconds
-                        or not isinstance(packages, list) or len(packages) > 16
-                        or any(not isinstance(p, str) or not re.fullmatch(r'[a-zA-Z0-9_.+-]{1,128}', p) for p in packages)):
-                    raise GenerationError('invalid_execution_limits')
-                remaining = int(self._identity[3] - self.clock())
-                if remaining <= 0:
-                    raise LeaseLost('generation_deadline')
-                result = await self._call(self.sandbox_manager.exec, self.owner, sid, command,
-                    min(timeout, remaining), packages=packages)
-                return _json({'ok': result.returncode == 0, 'returncode': result.returncode,
-                    'stdout': result.stdout[:self.limits.max_output_chars],
-                    'stderr': result.stderr[:self.limits.max_output_chars]})
-            path = workspace_path(arguments.get('path'))
-            if name == 'sandbox_write_file':
-                content = _text(arguments.get('content'), maximum=self.limits.max_write_bytes, blank=True).encode()
-                size = await self._call(self.sandbox_manager.write_file, self.owner, sid, path, content)
-                if size != len(content):
-                    raise GenerationError('invalid_write_receipt')
-                return _json({'ok': True, 'bytes_written': size})
-            if name == 'sandbox_read_file':
-                content, directory = await self._call(self.sandbox_manager.export_artifact,
-                    self.owner, sid, path, file_only=True, max_bytes=self.limits.max_read_bytes)
-                if directory or not isinstance(content, bytes) or len(content) > self.limits.max_read_bytes:
-                    raise GenerationError('invalid_export_receipt')
-                return _json({'ok': True, 'content': content.decode('utf-8', errors='replace')})
-            call_id = active_tool_call_id.get()
-            if not isinstance(call_id, str) or not call_id:
-                raise GenerationError('host_tool_call_required')
-            logical = 'generated:' + hashlib.sha256(_json([self._identity[2], call_id]).encode()).hexdigest()
-            try:
-                async with asyncio.timeout(_OWNED_SANDBOX_FILE_EXPORT_TIMEOUT_SECONDS):
-                    exported = await self.export_file(sid, path, arguments.get('filename') or PurePosixPath(path).name)
-            except Exception as error:  # noqa: BLE001  # return a safe retryable tool result for arbitrary export failures
-                return _json({'ok': False, 'code': str(error) if isinstance(error, GenerationError) else 'file_export_failed',
-                    'error': '文件尚未发送，读取或校验失败，可以重试。', 'retryable': True, 'message_accepted': False})
-            return await self.send_file_content(exported.content, exported.filename,
-                provenance=exported, logical_request_key=logical)
+            return await self._execute_operation(name, arguments, model_profile)
         except GenerationError as error:
             return _json({'ok': False, 'code': str(error), 'message_accepted': False})
         except Exception as error:  # noqa: BLE001  # report safe diagnostic frames and return a fixed tool failure
@@ -719,6 +651,77 @@ class OwnedSandboxExecutor:
             logger.warning('sandbox operation=%s error=%s frames=%s', name, type(error).__name__,
                            [(frame.name, frame.lineno) for frame in frames])
             return _json({'ok': False, 'code': 'generation_operation_failed', 'message_accepted': False})
+
+    async def _execute_operation(self, name, arguments, model_profile):
+        if name == 'shell':
+            return await self._execute_shell(arguments)
+        if name == 'send_image':
+            return await self._execute_send_image(arguments)
+        if name == 'video':
+            return await self._execute_video(arguments, model_profile=model_profile)
+        if name == 'run_code':
+            return await self._execute_run_code(arguments, model_profile=model_profile)
+        if name == 'sandbox_create':
+            sid = await self._create(arguments.get('runtime', 'python'))
+            return _json({'ok': True, 'sandbox_id': sid, 'purpose': 'task'})
+        if name == 'sandbox_list':
+            items = await self._call(self.sandbox_manager.list, self.owner)
+            visible = [item['sandbox_id'] for item in items]
+            self._resources.update({(self.owner, sid): True for sid in visible})
+            return _json({'ok': True, 'sandbox_ids': visible})
+        sandbox_id = arguments.get('sandbox_id')
+        if sandbox_id is None and name in {'sandbox_read_file', 'send_file_from_sandbox'}:
+            items = await self._call(self.sandbox_manager.list, self.owner)
+            if not items:
+                raise GenerationError('conversation_workspace_missing')
+            sandbox_id = items[0]['sandbox_id']
+        sid = await self._owned(sandbox_id)
+        if name == 'sandbox_destroy':
+            await self._destroy(self.owner, sid)
+            return _json({'ok': True, 'state': 'destroyed'})
+        if name == 'sandbox_exec':
+            if arguments.get('background', False) is not False:
+                raise GenerationError('detached_sandbox_job_disabled')
+            command = _text(arguments.get('command'), maximum=32768)
+            timeout = arguments.get('timeout_seconds', self.limits.max_seconds)
+            packages = arguments.get('packages', [])
+            if (type(timeout) is not int or not 1 <= timeout <= self.limits.max_seconds
+                    or not isinstance(packages, list) or len(packages) > 16
+                    or any(not isinstance(p, str) or not re.fullmatch(r'[a-zA-Z0-9_.+-]{1,128}', p) for p in packages)):
+                raise GenerationError('invalid_execution_limits')
+            remaining = int(self._identity[3] - self.clock())
+            if remaining <= 0:
+                raise LeaseLost('generation_deadline')
+            result = await self._call(self.sandbox_manager.exec, self.owner, sid, command,
+                min(timeout, remaining), packages=packages)
+            return _json({'ok': result.returncode == 0, 'returncode': result.returncode,
+                'stdout': result.stdout[:self.limits.max_output_chars],
+                'stderr': result.stderr[:self.limits.max_output_chars]})
+        path = workspace_path(arguments.get('path'))
+        if name == 'sandbox_write_file':
+            content = _text(arguments.get('content'), maximum=self.limits.max_write_bytes, blank=True).encode()
+            size = await self._call(self.sandbox_manager.write_file, self.owner, sid, path, content)
+            if size != len(content):
+                raise GenerationError('invalid_write_receipt')
+            return _json({'ok': True, 'bytes_written': size})
+        if name == 'sandbox_read_file':
+            content, directory = await self._call(self.sandbox_manager.export_artifact,
+                self.owner, sid, path, file_only=True, max_bytes=self.limits.max_read_bytes)
+            if directory or not isinstance(content, bytes) or len(content) > self.limits.max_read_bytes:
+                raise GenerationError('invalid_export_receipt')
+            return _json({'ok': True, 'content': content.decode('utf-8', errors='replace')})
+        call_id = active_tool_call_id.get()
+        if not isinstance(call_id, str) or not call_id:
+            raise GenerationError('host_tool_call_required')
+        logical = 'generated:' + hashlib.sha256(_json([self._identity[2], call_id]).encode()).hexdigest()
+        try:
+            async with asyncio.timeout(_OWNED_SANDBOX_FILE_EXPORT_TIMEOUT_SECONDS):
+                exported = await self.export_file(sid, path, arguments.get('filename') or PurePosixPath(path).name)
+        except Exception as error:  # noqa: BLE001  # return a safe retryable tool result for arbitrary export failures
+            return _json({'ok': False, 'code': str(error) if isinstance(error, GenerationError) else 'file_export_failed',
+                'error': '文件尚未发送，读取或校验失败，可以重试。', 'retryable': True, 'message_accepted': False})
+        return await self.send_file_content(exported.content, exported.filename,
+            provenance=exported, logical_request_key=logical)
 
     async def export_file(self, sid, path, filename):
         async with self._export_lock:
