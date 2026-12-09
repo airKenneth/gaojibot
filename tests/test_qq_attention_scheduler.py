@@ -131,7 +131,7 @@ class AttentionSchedulerTests(base.OfficialTurnFixture, unittest.IsolatedAsyncio
             # Canonical IDs are global: 25 interleaved other-group messages
             # mean ID subtraction by 20 would lose half this batch.
             self.assertGreater(pending['attention_end']-pending['attention_cursor'],20)
-            now[0]+=4
+            now[0]=int(runtime.store.clock())+4  # the burst may take longer than 4s under load
             await manual()
             self.assertEqual(len(seen),1)
             lines=seen[0]['text'].splitlines()
