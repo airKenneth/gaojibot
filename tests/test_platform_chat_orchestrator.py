@@ -73,6 +73,49 @@ class PlatformChatOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.agent.await_args.args[:2], (message, self.platform))
 
+    async def test_reply_target_model_is_inherited_without_simple_chat_rerouting(self):
+        previous = SimpleNamespace(profile="TEST_OLD_PROFILE", provider="TEST_OLD_PROVIDER", model="TEST_OLD_MODEL")
+        inherited = SimpleNamespace(provider_identity="TEST_INHERITED_PROVIDER", model="TEST_INHERITED_MODEL",
+                                    name="TEST_INHERITED_PROFILE")
+        self.ports.reply_target_turn.return_value = previous
+        self.catalog.find_runtime.return_value = inherited
+        self.orchestrator.simple_chat_profile = "TEST_SIMPLE_PROFILE"
+
+        await self.orchestrator.run(self.message, self.platform, "问题")
+
+        self.assertIs(self.agent.await_args.kwargs["selected_profile_override"], inherited)
+        self.assertEqual(self.agent.await_args.kwargs["simple_chat_profile"], "")
+        self.catalog.find_runtime.assert_called_once_with(
+            profile=previous.profile, provider=previous.provider, model=previous.model,
+        )
+
+    async def test_group_default_prevents_inheriting_a_reply_target_model(self):
+        previous = SimpleNamespace(profile="TEST_OLD_PROFILE", provider="TEST_OLD_PROVIDER", model="TEST_OLD_MODEL")
+        selected = SimpleNamespace(provider_identity="TEST_GROUP_PROVIDER", model="TEST_GROUP_MODEL",
+                                   name="TEST_GROUP_PROFILE")
+        self.ports.group_default_profile.return_value = "TEST_GROUP_PROFILE"
+        self.ports.reply_target_turn.return_value = previous
+        self.catalog.resolve_preference.return_value = selected
+        self.orchestrator.simple_chat_profile = "TEST_SIMPLE_PROFILE"
+
+        await self.orchestrator.run(self.message, self.platform, "问题")
+
+        self.ports.reply_target_turn.assert_not_called()
+        self.assertIs(self.agent.await_args.kwargs["selected_profile_override"], selected)
+        self.assertEqual(self.agent.await_args.kwargs["simple_chat_profile"], "")
+
+    async def test_legacy_quota_rejection_does_not_register_or_call_the_agent(self):
+        self.orchestrator.usage_store = SimpleNamespace(
+            status=Mock(return_value=SimpleNamespace(allowed=False)),
+        )
+
+        result = await self.orchestrator.run(self.message, self.platform, "问题")
+
+        self.assertIsNone(result.turn_id)
+        self.assertIn("额度已经用完", result.reply)
+        self.agent.assert_not_awaited()
+        self.assertEqual(self.tasks.list_all(), [])
+
     async def test_wrong_account_rejected_before_any_storage_or_model_access(self):
         wrong = SimpleNamespace(account=AccountKey("qq-official", "TEST_OTHER_APP", "test"))
         with self.assertRaises(ValueError):
