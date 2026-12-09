@@ -234,7 +234,7 @@ class SecurityStore:
     def apply_account_change(self, actor: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         with self.transaction() as db:
             current = db.execute("SELECT * FROM admin_accounts WHERE account_id=%s", (actor["account_id"],)).fetchone()
-            if not current or not current["enabled"] or current["role"] != "admin" or current["version"] != actor["version"]:
+            if current is None or not current["enabled"] or current["role"] != "admin" or current["version"] != actor["version"]:
                 raise SecurityError("管理员权限已变化")
             if payload["action"] == "create":
                 return self._insert_account(db, payload["username"], payload["password_hash"], payload["role"], payload.get("qq_id"), actor["account_id"])
