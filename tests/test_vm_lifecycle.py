@@ -135,7 +135,7 @@ class VMLifecycleFailureReportingTests(unittest.IsolatedAsyncioTestCase):
         )
         instance = object.__new__(VMLifecycle)
         instance.manager = manager
-        instance.app = SimpleNamespace(logger=logging.getLogger(__name__))
+        instance.app = SimpleNamespace(logger=logging.getLogger('tests.test_vm_lifecycle'))
         instance.logger = instance.app.logger
         instance.closed = False
         instance.resident_sandboxes = set()

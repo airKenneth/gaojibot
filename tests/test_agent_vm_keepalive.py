@@ -18,6 +18,14 @@ class AgentVMKeepaliveTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
 
     async def test_active_agent_holds_owner_vm_even_after_two_hours_and_token_replacement(self):
         ledger = MessageLedger(self.database); self.addCleanup(ledger.close)
+        guest_exec = self.manager._guest_exec.side_effect
+
+        async def guest_exec_with_no_jobs(*args, **kwargs):
+            if args[1] == '/run/current-system/sw/bin/systemctl':
+                return 0, b'', b''
+            return await guest_exec(*args, **kwargs)
+
+        self.manager._guest_exec.side_effect = guest_exec_with_no_jobs
         message = ledger.record_message(self.endpoint.scope,native_message_id='TEST_AGENT',sender_native_user_id='TEST_MEMBER',
             sender_display='TEST',body=MessageBody((TextNode(0,'TEST long job'),)),occurred_at=self.now,
             actor=self.actor,source_endpoint=self.endpoint)

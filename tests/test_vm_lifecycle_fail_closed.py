@@ -10,7 +10,7 @@ class VMStopSafetyTests(unittest.IsolatedAsyncioTestCase):
     async def test_unknown_guest_job_state_prevents_automatic_stop(self):
         instance = object.__new__(VMLifecycle)
         instance.manager = SimpleNamespace(_guest_exec=AsyncMock())
-        instance.app = SimpleNamespace(logger=logging.getLogger(__name__))
+        instance.app = SimpleNamespace(logger=logging.getLogger('tests.test_vm_lifecycle_fail_closed'))
         instance.resident_sandboxes = set()
         instance.store = SimpleNamespace(revoke_vm=AsyncMock(return_value=True))
         instance.api = SimpleNamespace(revoke=Mock())
