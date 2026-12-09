@@ -84,6 +84,7 @@ def _png_rows(width, height, bits, interlace):
 def _png(data):
     offset, chunks, header, ended, after_idat = 8, 0, None, False, False
     color, palette = None, False
+    palette_limit = 768
     compressed = bytearray()
     while offset < len(data):
         if offset + 12 > len(data) or chunks >= 4096:
@@ -104,6 +105,8 @@ def _png(data):
                     or interlace not in {0, 1}):
                 raise ImageFormatError('png_variant_unavailable')
             rows = _png_rows(width, height, _PNG_CHANNELS[color] * depth, interlace)
+            if color == 3:
+                palette_limit = 3 * (1 << depth)
             expected = sum(rows)
             if expected > MAX_IMAGE_DECODED_BYTES:
                 raise ImageFormatError('image_decoded_limit')
@@ -126,7 +129,7 @@ def _png(data):
             # Unknown critical chunks are not safe to ignore. A palette is
             # bounded by the bit depth when it indexes the pixels.
             if kind == b'PLTE':
-                limit = 3 * (1 << header[2]) if color == 3 else 768
+                limit = palette_limit if color == 3 else 768
                 if palette or compressed or length % 3 or not 3 <= length <= min(limit, 768):
                     raise ImageFormatError('invalid_png_palette')
                 palette = True

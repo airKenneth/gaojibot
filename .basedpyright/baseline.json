@@ -3170,16 +3170,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/media/image_formats.py": [
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 34,
-                    "endColumn": 40,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/media/local_asr.py": [
             {
                 "code": "reportOptionalMemberAccess",
