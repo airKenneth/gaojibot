@@ -23,6 +23,7 @@ from ...delivery_types import SendOutcome
 from ...platform_delivery.conversation_control import permitted
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
+_DEFAULT_GENERATION_LIMITS = GenerationLimits(max_file_bytes=MAX_FILE_BYTES)
 # VMHTTP's upload interface expects an expiry; local blobs have no remote TTL.
 NO_REMOTE_EXPIRY = (1 << 63) - 1
 
@@ -36,7 +37,7 @@ class FileServiceConfig:
     private_directory: Path = field(repr=False)
     manager: SandboxManagerPort = field(repr=False)
     generation_enabled: bool = True
-    generation_limits: GenerationLimits = GenerationLimits(max_file_bytes=MAX_FILE_BYTES)
+    generation_limits: GenerationLimits = _DEFAULT_GENERATION_LIMITS
     max_file_bytes: int = MAX_FILE_BYTES
 
 

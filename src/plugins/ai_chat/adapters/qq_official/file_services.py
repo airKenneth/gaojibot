@@ -28,14 +28,17 @@ from .file_upload import FileUploadError, FileUploader, MAX_FILE_BYTES
 from ...delivery_types import SendOutcome
 
 
+_DEFAULT_GENERATION_LIMITS = GenerationLimits(
+    max_file_bytes=MAX_FILE_BYTES, max_total_artifact_bytes=512 * 1024 * 1024
+)
+
+
 @dataclass(frozen=True)
 class FileServiceConfig:
     private_directory: Path | None = field(default=None, repr=False)
     manager: SandboxManagerPort | None = field(default=None, repr=False)
     generation_enabled: bool = False
-    generation_limits: GenerationLimits = GenerationLimits(
-        max_file_bytes=MAX_FILE_BYTES, max_total_artifact_bytes=512 * 1024 * 1024
-    )
+    generation_limits: GenerationLimits = _DEFAULT_GENERATION_LIMITS
     max_file_bytes: int = MAX_FILE_BYTES
     quota_bytes: int = 2 * 1024 * 1024 * 1024
     max_artifacts: int = 1000

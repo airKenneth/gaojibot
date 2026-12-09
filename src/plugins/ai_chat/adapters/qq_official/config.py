@@ -17,6 +17,10 @@ from ...platform_delivery.turn_platform import PlatformBoundaryError
 from .turn_platform import TurnDeliveryPolicy
 
 
+_DEFAULT_LOADED_DELIVERY_POLICY = TurnDeliveryPolicy()
+_DEFAULT_OFFICIAL_DELIVERY_POLICY = TurnDeliveryPolicy()
+
+
 class OfficialConfigurationError(ValueError):
     """Fixed diagnostics without configuration values or credential paths."""
 
@@ -80,7 +84,7 @@ class LoadedOfficialConfig:
     binding_pepper: bytes = field(repr=False)
     payload_retention_hours: int = 24
     allow_test_server: bool = False
-    delivery: TurnDeliveryPolicy = TurnDeliveryPolicy()
+    delivery: TurnDeliveryPolicy = _DEFAULT_LOADED_DELIVERY_POLICY
 
     @property
     def owner_actors(self) -> tuple[ActorKey, ...]:
@@ -100,7 +104,7 @@ class OfficialConfig:
     private_allowed_openids: tuple[str, ...] = field(default=(), repr=False)
     binding_pepper_file: str = field(default="", repr=False)
     payload_retention_hours: int = 24
-    delivery: TurnDeliveryPolicy = TurnDeliveryPolicy()
+    delivery: TurnDeliveryPolicy = _DEFAULT_OFFICIAL_DELIVERY_POLICY
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> OfficialConfig:
