@@ -95,6 +95,38 @@ class OfficialSender(SenderPump):
         current['used'] += 1
         return 'passive', msg_id, current['seq']
 
+    async def _transmit(self, endpoint, prepared, reservation, mode, delivery_id):
+        started = self.clock()
+        payload = reservation.payload()
+        observe(self.observer, 'send', 'started', mode=mode)
+        try:
+            async with asyncio.timeout(self.request_timeout):
+                response = await self.rest.send_message(
+                    endpoint.kind, endpoint.native_conversation_id, payload, prepared=prepared
+                )
+        except QQAPIError as caught_error:
+            error = caught_error
+        except (TimeoutError, asyncio.CancelledError) as caught:
+            log.info('QQ send mode=%s seconds=%.2f result=unknown code=timeout',
+                     mode, self.clock() - started)
+            error = QQAPIError('transport_ambiguous', stage='send')
+            await drain(asyncio.create_task(self._calls(self.outbox.fail, self.token, delivery_id,  # noqa: TID251  # _transmit drains settlement before returning or re-raising
+                'possibly_not_sent', reservation=reservation, error=error)))
+            if isinstance(caught, asyncio.CancelledError):
+                raise
+            return payload, SendOutcome('ambiguous', 'possibly_not_sent', delivery_id)
+        else:
+            elapsed = self.clock() - started
+            observe(self.observer, 'send', 'accepted', mode=mode, seconds=elapsed)
+            log.info('QQ send mode=%s seconds=%.2f result=accepted code=0', mode, elapsed)
+            return payload, await drain(asyncio.create_task(self._record(reservation, response)))  # noqa: TID251  # _transmit drains receipt capture and finalization before returning
+        elapsed = self.clock() - started
+        observe(self.observer, 'send', 'unknown' if error.accepted is not False else 'confirmed_no',
+            mode=mode, seconds=elapsed)
+        log.info('QQ send mode=%s seconds=%.2f result=%s code=%s', mode, elapsed,
+            error.category, error.code)
+        return payload, error
+
     async def _send(self, delivery_id):
         auth_retry = plain_retry = conn_retry = False
         while True:
@@ -129,33 +161,12 @@ class OfficialSender(SenderPump):
                     self._passive[endpoint.key]['used'] -= 1
                 return await self._calls(self.outbox.fail, self.token, delivery_id,
                     denied, reservation=reservation)
-            started = self.clock()
-            payload = reservation.payload()
-            error = None
-            observe(self.observer, 'send', 'started', mode=mode)
-            try:
-                async with asyncio.timeout(self.request_timeout):
-                    response = await self.rest.send_message(endpoint.kind, endpoint.native_conversation_id, payload, prepared=prepared)
-            except QQAPIError as caught:
-                error = caught
-            except (TimeoutError, asyncio.CancelledError) as caught:
-                log.info('QQ send mode=%s seconds=%.2f result=unknown code=timeout', mode, self.clock() - started)
-                error = QQAPIError('transport_ambiguous', stage='send')
-                await drain(asyncio.create_task(self._calls(self.outbox.fail, self.token, delivery_id,  # noqa: TID251  # _send drains the exact settlement call before returning or re-raising
-                    'possibly_not_sent', reservation=reservation, error=error)))
-                if isinstance(caught, asyncio.CancelledError):
-                    raise
-                return SendOutcome('ambiguous', 'possibly_not_sent', delivery_id)
-            else:
-                elapsed = self.clock() - started
-                observe(self.observer, 'send', 'accepted', mode=mode, seconds=elapsed)
-                log.info('QQ send mode=%s seconds=%.2f result=accepted code=0', mode, elapsed)
-                return await drain(asyncio.create_task(self._record(reservation, response)))  # noqa: TID251  # _send drains receipt capture and finalization before returning
-            elapsed = self.clock() - started
-            observe(self.observer, 'send', 'unknown' if error.accepted is not False else 'confirmed_no',
-                mode=mode, seconds=elapsed)
-            log.info('QQ send mode=%s seconds=%.2f result=%s code=%s', mode, elapsed,
-                error.category, error.code)
+            payload, result = await self._transmit(
+                endpoint, prepared, reservation, mode, delivery_id
+            )
+            if isinstance(result, SendOutcome):
+                return result
+            error = result
             if error.accepted is not False:
                 return await self._calls(self.outbox.fail, self.token, delivery_id,
                     'possibly_not_sent', reservation=reservation, error=error)
