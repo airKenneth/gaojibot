@@ -12,6 +12,7 @@ from unittest.mock import patch
 from src.plugins.ai_chat.container_sandbox import ContainerSandboxManager
 from src.plugins.ai_chat.sandbox import SandboxError
 from src.sandbox_runtime import container_broker as broker
+from tests.async_helpers import wait_until
 
 OPS = "qqo:conversation:" + "1" * 64
 
@@ -82,12 +83,10 @@ sys.exit(subprocess.run(sys.argv[sys.argv.index('--')+1:]).returncode)
     async def test_cancel_reaps_only_the_owned_helper(self):
         child = script(self.dir, 'child', f'import os,time,pathlib\npathlib.Path({str(self.log)!r}).write_text(str(os.getpid()))\ntime.sleep(15)')
         task = asyncio.create_task(self.broker._run(child))
-        async with asyncio.timeout(3):
-            while not self.log.exists():
-                await asyncio.sleep(.005)
-            task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await task
+        await wait_until(self.log.exists, timeout=3, interval=.005)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
         with self.assertRaises(ProcessLookupError):
             os.kill(int(self.log.read_text()), 0)
 

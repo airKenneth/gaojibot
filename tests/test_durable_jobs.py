@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from tests.async_helpers import wait_until
 from tests.postgres_fixture import postgres_for_test
 
 import asyncio
@@ -198,10 +199,7 @@ class DurableJobWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("losing its lease" in line for line in logger.warnings))
 
     async def wait_for_status(self, store, job_id, status):
-        async def wait():
-            while store.get(job_id).status != status:
-                await asyncio.sleep(0.01)
-        await asyncio.wait_for(wait(), 2)
+        await wait_until(lambda: store.get(job_id).status == status, timeout=2)
 
     async def test_external_timeout_without_job_timer_and_unknown_model_do_not_requeue(self):
         store = DurableJobStore(postgres_for_test(self))

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from src.bot_storage import DatabaseCalls
 from src.plugins.ai_chat.adapters.qq_official import sender as sender_module
+from tests.async_helpers import wait_until
 from src.plugins.ai_chat.platform_delivery import sender as pump_module
 from src.plugins.ai_chat.adapters.qq_official.identity_store import observe_ready
 from src.plugins.ai_chat.platform_delivery.lease import LeaseLost, assert_epoch
@@ -110,9 +111,7 @@ class OfficialSenderTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         return endpoint, actor, row['delivery_id']
 
     async def eventually(self, predicate):
-        async with asyncio.timeout(5):
-            while not predicate():
-                await asyncio.sleep(0.01)
+        await wait_until(predicate, timeout=5)
 
     def attempts(self):
         return self.query("SELECT * FROM delivery_attempts ORDER BY attempt_id")

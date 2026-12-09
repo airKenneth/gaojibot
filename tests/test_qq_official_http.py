@@ -256,7 +256,7 @@ class TokenTests(unittest.IsolatedAsyncioTestCase):
         for value in (True, None, "nan", "inf", 0, -1):
             with self.subTest(value=value):
                 clock = Clock()
-                async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(
+                async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request,value=value: httpx.Response(
                     200, json={"access_token": "TEST_TOKEN", "expires_in": value},
                 ))) as client:
                     manager = TokenManager(FAKE, BASE, client=client, clock=clock, sleep=clock.sleep,
@@ -370,7 +370,8 @@ class RestTests(unittest.IsolatedAsyncioTestCase):
                 clock, arrived, release = Clock(), asyncio.Event(), asyncio.Event()
                 token_requests, api_requests = [], []
 
-                async def handle(request):
+                async def handle(request,token_requests=token_requests,api_requests=api_requests,
+                                 arrived=arrived,release=release):
                     if request.url.path == "/app/getAppAccessToken":
                         token_requests.append(request)
                         token = "TEST_OLD_TOKEN" if len(token_requests) == 1 else "TEST_NEW_TOKEN"

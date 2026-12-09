@@ -239,11 +239,16 @@ class GatewayUnitTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stable_session_resumes_immediately_then_backs_off(self):
         clock = FastClock()
+        ready = asyncio.Event()
+        class ReadyObserver:
+            def observe(self, name, value):
+                if name == 'gateway' and value == 'ready':
+                    ready.set()
+
         class StableSocket(ScriptSocket):
             async def receive(self):
                 if not self.frames:
-                    while gateway.state != "ready":
-                        await asyncio.sleep(0)
+                    await ready.wait()
                     clock.now += 60
                     raise GatewayDisconnected(1000)
                 return await super().receive()
@@ -254,6 +259,7 @@ class GatewayUnitTests(unittest.IsolatedAsyncioTestCase):
         gateway = GatewayConnection(StubRest(), checkpoint=GatewayCheckpoint("TEST_SESSION", 108),
                                     connector=connector_for(sockets), clock=clock, sleep=clock.sleep,
                                     max_reconnects=2, random=lambda: 0)
+        gateway.observer = ReadyObserver()
         async def callback(_):
             pass
         await gateway.run(callback)
@@ -379,7 +385,7 @@ class GatewayUnitTests(unittest.IsolatedAsyncioTestCase):
                 clock, rest = FastClock(), StubRest()
                 gateway = GatewayConnection(rest, checkpoint=GatewayCheckpoint("TEST_SESSION", 0),
                                             connector=connector_for([a, b]), clock=clock, sleep=clock.sleep)
-                async def saved(value):
+                async def saved(value,gateway=gateway):
                     if value is not None:
                         await gateway.stop()
                 gateway.on_checkpoint = saved
@@ -521,7 +527,7 @@ class GatewayUnitTests(unittest.IsolatedAsyncioTestCase):
                 clock = FastClock()
                 gateway = GatewayConnection(StubRest(), checkpoint=GatewayCheckpoint("TEST_SESSION", 0),
                                             connector=connector_for([socket]), clock=clock, sleep=clock.sleep)
-                async def callback(_):
+                async def callback(_,entered=entered,release=release):
                     entered.set()
                     await release.wait()
                     raise RuntimeError("TEST_PRIVATE_DATABASE_DETAIL")
@@ -825,7 +831,7 @@ class GatewayFakeServerTests(unittest.IsolatedAsyncioTestCase):
         self.fake._proactive_day_counts[("group", target, 0)] = 1000
         payload = {"msg_type": 0, "content": "TEST"}
         for now in (1000, 1061, 86399):
-            self.fake.clock = lambda: now
+            self.fake.clock = lambda now=now: now
             with self.assertRaises(QQAPIError) as caught:
                 await self.rest.send_message("group", target, payload)
             self.assertEqual(caught.exception.category, "rate_limited")

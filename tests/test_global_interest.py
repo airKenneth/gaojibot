@@ -102,7 +102,7 @@ class InterestTests(unittest.IsolatedAsyncioTestCase):
                        httpx.Response(200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(b"bad")),
                        response(b"x" * (interest.MAX_BYTES + 1))):
             with self.assertRaises((httpx.HTTPError, ValueError)):
-                await interest._fetch(interest.SOURCES[0], NOW, httpx.MockTransport(lambda req: result))
+                await interest._fetch(interest.SOURCES[0], NOW, httpx.MockTransport(lambda req,result=result: result))
 
     def test_parser_rejects_untrusted_links_and_bounds_items(self):
         source = interest.SOURCES[0]

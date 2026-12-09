@@ -175,7 +175,7 @@ class GenerateImageTests(unittest.IsolatedAsyncioTestCase):
         for body, code, excerpt, restricted in payloads:
             with self.subTest(body=body):
                 response = httpx.Response(400, text=body) if isinstance(body, str) else httpx.Response(400, json=body)
-                async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: response)) as client:
+                async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request,response=response: response)) as client:
                     with self.assertRaises(image_gen.ImageProviderError) as caught:
                         await image_gen._generate(client, "https://TEST_HOST", "TEST_KEY", "TEST_MODEL", prompt)
                 result = str(caught.exception)
@@ -207,7 +207,7 @@ class GenerateImageTests(unittest.IsolatedAsyncioTestCase):
         ]
         for errors, count, expected in cases:
             paths = []
-            async def respond(request):
+            async def respond(request,paths=paths,errors=errors):
                 paths.append(request.url.path)
                 error = errors[len(paths) - 1]
                 if error == "stalled":

@@ -19,6 +19,7 @@ from src.plugins.ai_chat.config import settings
 from src.plugins.ai_chat.platform_types import AccountKey, EndpointKey, ActorKey
 from src.plugins.ai_chat.adapters.qq_official.authority import OwnerAuthority
 from src.plugins.ai_chat.adapters.qq_official.runtime import OfficialRuntime, open_official_protocol
+from tests.async_helpers import wait_until
 from tests.fake_platform import FakePlatform
 from tests.postgres_fixture import isolated_postgres_for_test, postgres_for_test
 
@@ -123,13 +124,12 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                         except TimeoutError:
                             if epoch_errors:raise epoch_errors[0]
                             raise
-                        async with asyncio.timeout(10):
-                            while host.context.accounts[account.key].services.file_service is None:
-                                await asyncio.sleep(.02)
+                        await wait_until(lambda: host.context.accounts[account.key].services.file_service,
+                                         timeout=10, interval=.02)
                         context=host.context;entry=context.accounts[account.key];official=entry.adapter;token=official._token
-                        async with asyncio.timeout(10):
-                            while not (await entry.services.diagnostics.sample())['healthy']:
-                                await asyncio.sleep(.02)
+                        async def diagnostics_healthy():
+                            return (await entry.services.diagnostics.sample())['healthy']
+                        await wait_until(diagnostics_healthy, timeout=10, interval=.02)
                         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://test') as client:
                             response=await client.get('/health/qq-official')
                         self.assertEqual(response.status_code,200)
@@ -163,8 +163,7 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                         context.console_store.bootstrap_local_admin('consoleadmin','TEST safe password 12345')
                         await fake.emit('C2C_MESSAGE_CREATE',{'id':'TEST_STARTUP_CONTROL','author':{'user_openid':'TEST_OWNER'},
                             'content':'/whoami','timestamp':datetime.now(UTC).isoformat()})
-                        async with asyncio.timeout(10):
-                            while not fake.received:await asyncio.sleep(.02)
+                        await wait_until(lambda: fake.received, timeout=10, interval=.02)
                         self.assertEqual(len(fake.received),1)
                         with context.delivery_store.transaction() as cursor:
                             before=cursor.execute("SELECT count(*) FROM messages WHERE direction='inbound'").fetchone()[0]
@@ -172,14 +171,15 @@ class NativeApplicationTests(unittest.IsolatedAsyncioTestCase):
                                 ('TEST_RETIRED_APPROVAL','/confirm AP-ABCDEF123456 123456')):
                             await fake.emit('C2C_MESSAGE_CREATE',{'id':native,'author':{'user_openid':'TEST_OWNER'},
                                 'content':content,'timestamp':datetime.now(UTC).isoformat()})
-                        async with asyncio.timeout(10):
-                            while True:
-                                with context.delivery_store.transaction() as cursor:
-                                    controls=cursor.execute('''SELECT status,reason_code,payload_json,canonical_message_id,turn_text
-                                        FROM platform_inbound_events WHERE native_message_id IN (%s,%s) ORDER BY native_message_id''',
-                                        ('TEST_RETIRED_OTP','TEST_RETIRED_APPROVAL')).fetchall()
-                                if len(controls)==2:break
-                                await asyncio.sleep(.02)
+                        def read_controls():
+                            with context.delivery_store.transaction() as cursor:
+                                return cursor.execute('''SELECT status,reason_code,payload_json,canonical_message_id,turn_text
+                                    FROM platform_inbound_events WHERE native_message_id IN (%s,%s) ORDER BY native_message_id''',
+                                    ('TEST_RETIRED_OTP','TEST_RETIRED_APPROVAL')).fetchall()
+                        def settled_controls():
+                            rows=read_controls()
+                            return rows if len(rows)==2 else None
+                        controls=await wait_until(settled_controls, timeout=10, interval=.02)
                         expected={'status':'processed','reason_code':'admin_control_unavailable',
                             'payload_json':None,'canonical_message_id':None,'turn_text':None}
                         self.assertTrue(all(dict(row)==expected for row in controls))

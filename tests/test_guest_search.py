@@ -57,7 +57,7 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
                                               ('https://example.org/a', True, 'GET', False),
                                               ('https://www.bing.com/search', False, 'POST', False)]:
                 route = MagicMock(abort=AsyncMock(), continue_=AsyncMock())
-                route.request = MagicMock(url=url, method=method, is_navigation_request=lambda: nav)
+                route.request = MagicMock(url=url, method=method, is_navigation_request=lambda nav=nav: nav)
                 await handler(route)
                 (route.continue_ if allowed else route.abort).assert_awaited_once()
 

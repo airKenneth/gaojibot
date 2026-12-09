@@ -302,7 +302,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 for index in range(8):
                     if index:await emit(index)
                     await self.wait_db("SELECT count(*) AS count FROM qq_official_proactive_observations WHERE state='queued'",
-                        predicate=lambda rows:rows[0]['count']==index+1)
+                        predicate=lambda rows,index=index:rows[0]['count']==index+1)
                 await emit(8)
                 await self.wait_db("SELECT inbox_id FROM platform_inbound_events WHERE native_message_id='TEST_PASSIVE_8'")
                 await asyncio.sleep(.4)
@@ -489,10 +489,8 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 application=app, ledger=app.message_ledger, journal=app.turn_journal,
                 turn_consumer_factory=lambda *_: (_ for _ in ()).throw(RuntimeError("TEST factory")))
             await runtime.start()
-            async with asyncio.timeout(5):
-                while runtime.state != "paused":
-                    await asyncio.sleep(0.01)
-                await runtime._idle.wait()
+            await asyncio.wait_for(runtime._idle.wait(), 5)
+            self.assertEqual(runtime.state, 'paused')
             self.assertIsNone(runtime._gateway)
             self.assertIsNone(runtime.sender)
             self.assertFalse(runtime.status()["turn_execution_connected"])

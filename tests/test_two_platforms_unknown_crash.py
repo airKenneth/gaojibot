@@ -12,6 +12,7 @@ import unittest
 
 from tests import test_two_platforms_runtime as both
 from tests.fake_discord import FakeDiscord
+from tests.async_helpers import wait_until
 from tests.fake_platform import FakePlatform
 from tests.postgres_fixture import postgres_for_test
 
@@ -66,9 +67,7 @@ class UnknownCrashTests(unittest.IsolatedAsyncioTestCase):
             connection.close()
 
     async def wait(self, predicate, timeout=30):
-        async with asyncio.timeout(timeout):
-            while not predicate():
-                await asyncio.sleep(.03)
+        await wait_until(predicate, timeout=timeout, interval=.03)
 
     async def test_unknown_sends_on_both_platforms_are_not_replayed_after_sigkill(self):
         release = asyncio.Event()

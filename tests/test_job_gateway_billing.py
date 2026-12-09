@@ -12,6 +12,7 @@ from src.plugins.ai_chat.job_gateway import JobGateway
 from tests import test_model_billing as fixture
 from tests.test_job_gateway import free_port
 from tests.test_responses_usage import USAGE,event
+from tests.async_helpers import wait_until
 
 
 class JobGatewayBillingTests(unittest.IsolatedAsyncioTestCase):
@@ -36,11 +37,10 @@ class JobGatewayBillingTests(unittest.IsolatedAsyncioTestCase):
     async def settled(self,count=1):
         def read():
             with self.store.transaction() as cursor:return [dict(row) for row in cursor.execute('SELECT * FROM model_usage_calls').fetchall()]
-        async with asyncio.timeout(5):
-            while True:
-                rows = await self.calls(read)
-                if len(rows)==count and all(row['finished_at'] is not None for row in rows):return rows
-                await asyncio.sleep(.01)
+        async def settled_rows():
+            rows = await self.calls(read)
+            return rows if len(rows)==count and all(row['finished_at'] is not None for row in rows) else None
+        return await wait_until(settled_rows, timeout=5, interval=.01)
 
     async def test_only_host_response_counts_and_matching_upstream_model_prices_are_used(self):
         def handler(request):

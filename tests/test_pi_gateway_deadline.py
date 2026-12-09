@@ -110,13 +110,22 @@ class PiGatewayDeadlineTests(unittest.IsolatedAsyncioTestCase):
         started, release = asyncio.Event(), asyncio.Event()
         class DelayedServer:
             def __init__(self, _config):
-                self.started = self.should_exit = False
+                self.started = False
+                self._should_exit = False
+                self.stopped = asyncio.Event()
+            @property
+            def should_exit(self):
+                return self._should_exit
+            @should_exit.setter
+            def should_exit(self, value):
+                self._should_exit = value
+                if value:
+                    self.stopped.set()
             async def serve(self):
                 started.set()
                 await release.wait()
                 self.started = True
-                while not self.should_exit:
-                    await asyncio.sleep(0.01)
+                await self.stopped.wait()
         gateway = JobGateway(port=free_port(), upstream=lambda: None,
             model=lambda: ('TEST_MODEL', 'high'), logger=SimpleNamespace())
         fixture = pi_fixture.PiEngineTests()
@@ -144,13 +153,22 @@ class PiGatewayDeadlineTests(unittest.IsolatedAsyncioTestCase):
         started, release = asyncio.Event(), asyncio.Event()
         class DelayedServer:
             def __init__(self, _config):
-                self.started = self.should_exit = False
+                self.started = False
+                self._should_exit = False
+                self.stopped = asyncio.Event()
+            @property
+            def should_exit(self):
+                return self._should_exit
+            @should_exit.setter
+            def should_exit(self, value):
+                self._should_exit = value
+                if value:
+                    self.stopped.set()
             async def serve(self):
                 started.set()
                 await release.wait()
                 self.started = True
-                while not self.should_exit:
-                    await asyncio.sleep(0.01)
+                await self.stopped.wait()
         gateway = JobGateway(port=free_port(), upstream=lambda: None,
             model=lambda: ('TEST_MODEL', 'high'), logger=SimpleNamespace())
         with patch('src.plugins.ai_chat.job_gateway._Server', DelayedServer):

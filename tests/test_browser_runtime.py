@@ -85,7 +85,7 @@ class BrowserRuntimeTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         for changed in ('permission','route'):
             self.allowed = True
             started,ended = asyncio.Event(),asyncio.Event()
-            async def guest(*args,**kwargs):
+            async def guest(*args,started=started,ended=ended,**kwargs):
                 started.set()
                 try:
                     await asyncio.Future()

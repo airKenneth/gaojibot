@@ -282,7 +282,7 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
                 for i, group in enumerate((True, True, False), 1):
                     await self.emit(self.fake, native=f'TEST_JOB_SOURCE_{i}', content=f'TEST file {i}', group=group)
                     rows = await self.wait_db('SELECT state,error FROM background_jobs WHERE delivered_at IS NOT NULL',
-                        predicate=lambda rows: len(rows) == i, timeout=20)
+                        predicate=lambda rows,i=i: len(rows) == i, timeout=20)
                     self.assertTrue(all(r['state'] == 'completed' for r in rows), rows)
                 self.assertEqual(len({job for job, _, _ in actions}), 3)
                 self.assertEqual(len({ep for _, ep, _ in actions}), 2)

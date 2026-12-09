@@ -51,9 +51,15 @@ class DatabaseCallsTests(unittest.IsolatedAsyncioTestCase):
             return value
 
         batch = asyncio.gather(*(calls(query, n) for n in range(12)))
-        while not batch.done():
-            await asyncio.sleep(0.005)
+        loop = asyncio.get_running_loop()
+
+        def count_loop_ticks():
+            nonlocal ticks
             ticks += 1
+            if not batch.done():
+                loop.call_later(0.005, count_loop_ticks)
+
+        loop.call_later(0.005, count_loop_ticks)
         self.assertEqual(await batch, list(range(12)))
         self.assertEqual(peak, 2)
         self.assertGreater(ticks, 5)

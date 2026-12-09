@@ -24,7 +24,7 @@ class EmbeddingProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_batch_indices_must_be_complete_unique_exact_integers(self):
         for indices in ((0,0),(1,1),(-1,0),(0,2),(0,None),(0,True),(0,'1'),(0,1.0)):
             with self.subTest(indices=indices):
-                client = self.client(lambda _:httpx.Response(200,json={'data':[{'index':i,'embedding':[1,0,0]} for i in indices]}))
+                client = self.client(lambda _,indices=indices:httpx.Response(200,json={'data':[{'index':i,'embedding':[1,0,0]} for i in indices]}))
                 with self.assertRaises((ValueError,RuntimeError)):await client.embed(['first','second'])
         client = self.client(lambda _:httpx.Response(200,json={'data':[{'index':1,'embedding':[0,1,0]},{'index':0,'embedding':[1,0,0]}]}))
         self.assertEqual(await client.embed(['first','second']),[[1,0,0],[0,1,0]])
@@ -32,16 +32,16 @@ class EmbeddingProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_vectors_must_be_numeric_finite_nonzero_and_exact_count(self):
         for vector in ([0,0,0],[True,0,1],['1',0,1],[1,None,1],[1,2],[1,float('nan'),0],[1,float('inf'),0]):
             with self.subTest(vector=vector),self.assertRaises((ValueError,RuntimeError)):
-                await self.client(lambda _:httpx.Response(200,content=json.dumps({'data':[{'index':0,'embedding':vector}]}).encode())).embed(['TEST_TEXT'])
+                await self.client(lambda _,vector=vector:httpx.Response(200,content=json.dumps({'data':[{'index':0,'embedding':vector}]}).encode())).embed(['TEST_TEXT'])
         for data in ([{'index':0,'embedding':[1,0,0]},False],[],[{'embedding':[1,0,0]}]):
             with self.subTest(data=data),self.assertRaises((ValueError,RuntimeError)):
-                await self.client(lambda _:httpx.Response(200,json={'data':data})).embed(['TEST_TEXT'])
+                await self.client(lambda _,data=data:httpx.Response(200,json={'data':data})).embed(['TEST_TEXT'])
 
     async def test_redirect_errors_large_bodies_are_safe_and_never_retried(self):
         for response in (httpx.Response(302,headers={'Location':'https://other.example.invalid/TEST_KEY'}),
             httpx.Response(429,json={'error':{'message':'TEST_KEY'}}),httpx.Response(200,content=b'x'*(4*1024*1024+1))):
             seen = []
-            def handle(request):seen.append(request); return response
+            def handle(request,seen=seen,response=response):seen.append(request); return response
             with self.assertRaises(RuntimeError) as error:await self.client(handle).embed(['TEST_TEXT'])
             self.assertNotIn('TEST_KEY',str(error.exception)); self.assertNotIn('example.invalid',str(error.exception))
             self.assertEqual(len(seen),1)
@@ -70,7 +70,7 @@ class EmbeddingProtocolTests(unittest.IsolatedAsyncioTestCase):
             finishing.set(); await release.wait(); rows.append((call,usage))
         store = SimpleNamespace(begin=lambda *_:'TEST_CALL',finish=finish)
         async def calls(function,*args):return await function(*args) if asyncio.iscoroutinefunction(function) else function(*args)
-        async def handler(_):entered.set(); await asyncio.Event().wait()
+        async def handler(_,entered=entered):entered.set(); await asyncio.Event().wait()
         with billing_scope(BillingContext(store,'TEST_SOURCE',calls)):
             task = asyncio.create_task(self.client(handler).embed(['TEST_TEXT']))
         await asyncio.wait_for(entered.wait(),1); task.cancel()
@@ -82,18 +82,18 @@ class EmbeddingProtocolTests(unittest.IsolatedAsyncioTestCase):
         for body,expected in (({'data':[{'index':0,'embedding':[0,0,0]}],'usage':{'prompt_tokens':9}},9),
             ({'data':[{'index':0,'embedding':[1,0,0]}]},None)):
             rows = []
-            store = SimpleNamespace(begin=lambda *_:'TEST_CALL',finish=lambda call,usage:rows.append(usage))
+            store = SimpleNamespace(begin=lambda *_:'TEST_CALL',finish=lambda call,usage,rows=rows:rows.append(usage))
             async def calls(function,*args):return function(*args)
             with billing_scope(BillingContext(store,'TEST_SOURCE',calls)):
                 if expected is not None:
-                    with self.assertRaises(ValueError):await self.client(lambda _:httpx.Response(200,json=body)).embed(['TEST_TEXT'])
-                else:await self.client(lambda _:httpx.Response(200,json=body)).embed(['TEST_TEXT'])
+                    with self.assertRaises(ValueError):await self.client(lambda _,body=body:httpx.Response(200,json=body)).embed(['TEST_TEXT'])
+                else:await self.client(lambda _,body=body:httpx.Response(200,json=body)).embed(['TEST_TEXT'])
             self.assertEqual(len(rows),1); self.assertEqual(rows[0].input_tokens,expected)
 
     async def test_host_usage_is_finished_with_original_embedding_profile_and_source_guard(self):
         rows = []
         store = SimpleNamespace(begin=lambda source,profile:rows.append([source,profile,None]) or 'TEST_CALL',
-            finish=lambda call,usage:rows[-1].__setitem__(2,usage))
+            finish=lambda call,usage,rows=rows:rows[-1].__setitem__(2,usage))
         async def calls(function,*args):return function(*args)
         checks = 0
         async def current():

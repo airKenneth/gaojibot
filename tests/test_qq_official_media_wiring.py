@@ -143,7 +143,7 @@ class WiringTests(unittest.IsolatedAsyncioTestCase):
                     requests=[]
                     session.images.clear()
                     manager.write_file.reset_mock()
-                    async def fetch(request):
+                    async def fetch(request,status=status,content=content,mime=mime,requests=requests):
                         requests.append(request)
                         return httpx2.Response(status,content=content if status==200 else b'TEST_RESPONSE_SECRET',headers={'content-type':mime})
                     reader=PinnedContentReader(max_bytes=100*1024*1024,transport_factory=lambda url:

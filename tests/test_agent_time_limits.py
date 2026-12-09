@@ -34,20 +34,24 @@ class AgentTimeLimitTests(unittest.IsolatedAsyncioTestCase):
                 self.submit('TEST_INVALID',hours=hours)
 
     async def test_question_is_two_hours_but_clipped_to_remaining_job_time(self):
+        def make_engine(description, held, started, expected):
+            async def engine(row,session,**kwargs):
+                self.assertIn(description,await held['question']('TEST question'))
+                self.assertEqual(self.now-started,expected)
+                self.assertEqual(self.store.get(row['job_id'])['deadline_at'],row['deadline_at'])
+                return 'TEST report'
+            return engine
+
         for hours,expected,description in ((6,7200,'前台两小时未回答'),(1,3600,'任务已到截止时间')):
             row = self.submit('TEST_WAIT_'+str(hours),hours=hours)
             started = self.now
             held = {}
             async def nothing(*args):
                 pass
-            async def session(row,job,question):
+            async def session(row,job,question,held=held):
                 held['question'] = question
                 return SimpleNamespace(close=nothing)
-            async def engine(row,session,**kwargs):
-                self.assertIn(description,await held['question']('TEST question'))
-                self.assertEqual(self.now-started,expected)
-                self.assertEqual(self.store.get(row['job_id'])['deadline_at'],row['deadline_at'])
-                return 'TEST report'
+            engine = make_engine(description,held,started,expected)
             async def sleep(seconds):
                 self.assertLessEqual(seconds,2)
                 self.now += 900  # Simulate elapsed wall time without waiting or mocking the DB.

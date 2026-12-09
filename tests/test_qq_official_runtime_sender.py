@@ -23,6 +23,7 @@ from src.plugins.ai_chat.ledger import MessageLedger
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
 from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey
 from src.plugins.ai_chat.turn_journal import TurnJournal
+from tests.async_helpers import wait_until
 from tests.fake_platform import FakePlatform
 
 
@@ -53,9 +54,7 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
     wait_db = runtime_fixture.OfficialRuntimeTests.wait_db
 
     async def eventually(self, predicate):
-        async with asyncio.timeout(8):
-            while not predicate():
-                await asyncio.sleep(0.01)
+        await wait_until(predicate, timeout=8)
 
     async def open_runtime(self, fake, **kwargs):
         loaded = runtime_fixture.loaded_config(fake.app_id, base=fake.base_url)

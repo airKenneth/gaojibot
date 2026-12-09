@@ -9,6 +9,7 @@ from unittest.mock import patch
 from src.plugins.ai_chat.adapters.qq_official import turns
 from src.plugins.ai_chat.application.accounts import AccountServices
 from tests import qq_official_turn_fixture as base
+from tests.async_helpers import wait_until
 
 
 class NativeConfigTests(unittest.IsolatedAsyncioTestCase):
@@ -56,13 +57,9 @@ class NativeConfigTests(unittest.IsolatedAsyncioTestCase):
             turns.assert_epoch(reader, self.f.token)
             pid = reader.execute('SELECT pg_backend_pid()').fetchone()[0]
             task = asyncio.create_task(self.exercise('/config image_daily_limit 0', role='admin'))
-            deadline = asyncio.get_running_loop().time() + 1
-            blocked = []
-            while asyncio.get_running_loop().time() < deadline:
-                blocked = self.f.query('SELECT query FROM pg_stat_activity WHERE %s=ANY(pg_blocking_pids(pid))', (pid,))
-                if blocked:
-                    break
-                await asyncio.sleep(0.005)
+            blocked = await wait_until(
+                lambda: self.f.query('SELECT query FROM pg_stat_activity WHERE %s=ANY(pg_blocking_pids(pid))', (pid,)),
+                timeout=1, interval=.005)
         text, audits = await task
         self.assertTrue(blocked, 'config writer did not wait for the fence')
         self.assertIn('FOR UPDATE OF a', blocked[0]['query'])

@@ -26,6 +26,7 @@ from src.plugins.ai_chat.platform_types import AccountKey
 from src.plugins.ai_chat.storage.jobs import DurableJobStore
 from src.qq_official.credentials import Credentials
 from src.qq_official.gateway import GatewayCheckpoint
+from tests.async_helpers import wait_until
 from tests.fake_platform import FakePlatform
 from tests.postgres_fixture import postgres_for_test
 
@@ -144,7 +145,7 @@ class ProtocolCleanupTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(failed=failed):
                 closed = []
 
-                def close(name):
+                def close(name,failed=failed,closed=closed):
                     async def invoke():
                         closed.append(name)
                         if name in failed:
@@ -203,17 +204,13 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             connection.close()
 
     async def wait_db(self, query, values=(), predicate=bool, *, timeout=5):
-        async with asyncio.timeout(timeout):
-            while True:
-                rows = await asyncio.to_thread(self.query, query, values)
-                if predicate(rows):
-                    return rows
-                await asyncio.sleep(0.01)
+        async def read_if_ready():
+            rows = await asyncio.to_thread(self.query, query, values)
+            return rows if predicate(rows) else None
+        return await wait_until(read_if_ready, timeout=timeout)
 
     async def wait_state(self, runtime, expected):
-        async with asyncio.timeout(5):
-            while runtime.state != expected:
-                await asyncio.sleep(0.01)
+        await wait_until(lambda: runtime.state == expected, timeout=5)
 
     async def quiescent_pause(self, runtime):
         await self.wait_state(runtime, "paused")
@@ -262,9 +259,7 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((fake.token_calls, fake.gateway_queries, fake.identify_count), (1, 1, 1))
             self.assertEqual(fake.received, [])
             await runtime.stop()
-            async with asyncio.timeout(3):
-                while fake.connections:
-                    await asyncio.sleep(0.01)
+            await wait_until(lambda: not fake.connections, timeout=3)
             contender = DedicatedAccountLease(self.database.dsn, loaded_config(fake.app_id).account, schema=self.database.schema)
             self.addCleanup(contender.close)
             self.assertIsNotNone(await asyncio.to_thread(contender.acquire))
@@ -288,9 +283,10 @@ class OfficialRuntimeTests(unittest.IsolatedAsyncioTestCase):
                         fake.resume_invalid_count = 1
                     await asyncio.to_thread(self.query, "SELECT pg_terminate_backend(%s)", (previous.backend_pid,))
                 self.assertEqual(await asyncio.wait_for(fake.wait_ready(), 10), expected_op)
-                async with asyncio.timeout(5):
-                    while not (snapshot := await health.sample())['healthy']:
-                        await asyncio.sleep(0.01)
+                async def healthy_snapshot():
+                    snapshot = await health.sample()
+                    return snapshot if snapshot['healthy'] else None
+                snapshot = await wait_until(healthy_snapshot, timeout=5)
                 self.assertEqual(snapshot['gateway']['message_gap'], phase >= 2)
                 if phase:
                     self.assertGreater(runtime._token.epoch, previous.epoch)

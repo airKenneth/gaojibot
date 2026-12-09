@@ -26,6 +26,7 @@ from src.plugins.ai_chat.config import Settings
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
 from src.plugins.ai_chat.runtime import AppContext
 from tests.fake_discord import FakeDiscord, USER, message
+from tests.async_helpers import wait_until
 from tests.fake_platform import FakePlatform
 from tests.postgres_fixture import postgres_for_test, validate_test_database
 from tests.test_job_gateway import free_port
@@ -118,9 +119,9 @@ async def application(config, completion):
             'src.plugins.ai_chat.agent_loop._create_completion', new=billed_completion):
         try:
             await host.start(FastAPI())
-            async with asyncio.timeout(20):
-                while any(e.services.agent_service is None for e in host.context.accounts.values()):
-                    await asyncio.sleep(.02)
+            await wait_until(lambda: all(e.services.agent_service is not None
+                                          for e in host.context.accounts.values()),
+                             timeout=20, interval=.02)
             yield host
         finally:
             await host.close()
@@ -178,9 +179,7 @@ class BothPlatformsTests(unittest.IsolatedAsyncioTestCase):
             connection.close()
 
     async def wait(self, predicate, timeout=20):
-        async with asyncio.timeout(timeout):
-            while not predicate():
-                await asyncio.sleep(.03)
+        await wait_until(predicate, timeout=timeout, interval=.03)
 
     async def emit(self, qq, discord, native, platform=None):
         calls = []

@@ -255,7 +255,7 @@ class OfficialOutboxMigrationTests(unittest.TestCase):
         first = self.endpoint()
         for endpoint in (self.endpoint(app='TEST_OTHER_APP'), self.endpoint(environment='sandbox'), self.endpoint(kind='group')):
             plan = self.plan(endpoint)
-            self.rejects(lambda: self.delivery(first, plan=plan))
+            self.rejects(lambda plan=plan: self.delivery(first, plan=plan))
         left, right = self.delivery(first), self.delivery(self.endpoint(native='TEST_OTHER_USER'))
         self.rejects(lambda: self.attempt(first, right))
         self.rejects(lambda: insert(self.connection, 'delivery_attempts', dict(delivery_id=left, attempt=1, state='sending', started_at=100)))
@@ -289,7 +289,7 @@ class OfficialOutboxMigrationTests(unittest.TestCase):
         self.attempt(endpoint, first, window=window, seq=65535)
         self.rejects(lambda: self.attempt(endpoint, second, window=window, seq=65535))
         for seq in (0, -1, 65536):
-            self.rejects(lambda: self.attempt(endpoint, second, window=window, seq=seq))
+            self.rejects(lambda seq=seq: self.attempt(endpoint, second, window=window, seq=seq))
         self.connection.execute('UPDATE qq_official_reply_windows SET next_seq=65536 WHERE window_id=%s', (window,))
         self.rejects(lambda: self.connection.execute('UPDATE qq_official_reply_windows SET next_seq=65537 WHERE window_id=%s', (window,)))
         other = self.endpoint(native='TEST_OTHER_USER')
@@ -301,7 +301,7 @@ class OfficialOutboxMigrationTests(unittest.TestCase):
         for update in ({'body_json': '{"code":"123456"}'}, {'content_fingerprint': digest('123456')},
                        {'digest_scheme': 'sha256', 'digest_key_id': None}, {'body_archive_sha256': digest('123456')},
                        {'last_error': 'code 123456'}, {'auth_retries_used': 1}):
-            self.rejects(lambda: self.delivery(endpoint, plan=plan, **update))
+            self.rejects(lambda update=update: self.delivery(endpoint, plan=plan, **update))
         part = self.delivery(endpoint, plan=plan)
         self.rejects(lambda: self.attempt(endpoint, part))
         self.rejects(lambda: self.attempt(endpoint, part, ephemeral=True, wire_payload_json='{"content":"123456"}'))
@@ -370,13 +370,13 @@ class OfficialOutboxMigrationTests(unittest.TestCase):
         endpoint = self.endpoint()
         self.assertEqual(self.connection.execute('SELECT passive_blocked_until,proactive_blocked_until FROM qq_official_endpoints WHERE endpoint_key=%s', (endpoint.key,)).fetchone(), (0, 0))
         for column in ('passive_blocked_until', 'proactive_blocked_until'):
-            self.rejects(lambda: self.connection.execute(f'UPDATE qq_official_endpoints SET {column}=-1 WHERE endpoint_key=%s', (endpoint.key,)))
+            self.rejects(lambda column=column: self.connection.execute(f'UPDATE qq_official_endpoints SET {column}=-1 WHERE endpoint_key=%s', (endpoint.key,)))
 
     def test_retry_budgets_and_fallback_variant_are_durable_constraints(self):
         endpoint = self.endpoint()
         part = self.delivery(endpoint)
         for clause in ('auth_retries_used=2', 'transient_retries_used=-1', "variant='plain_fallback'", 'format_fallback_used=TRUE'):
-            self.rejects(lambda: self.connection.execute(f'UPDATE deliveries SET {clause} WHERE delivery_id=%s', (part,)))
+            self.rejects(lambda clause=clause: self.connection.execute(f'UPDATE deliveries SET {clause} WHERE delivery_id=%s', (part,)))
         self.connection.execute("UPDATE deliveries SET variant='plain_fallback',format_fallback_used=TRUE,auth_retries_used=1 WHERE delivery_id=%s", (part,))
 
     def test_window_retirement_preserves_attempt_and_receipt_and_refuses_unknown_reader(self):

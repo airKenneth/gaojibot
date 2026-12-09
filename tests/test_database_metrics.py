@@ -140,9 +140,9 @@ class DatabaseHealthTests(unittest.IsolatedAsyncioTestCase):
             raise asyncio.CancelledError
 
         with patch.object(DatabaseHealthMetrics, 'refresh', sample), patch(
-                'src.plugins.ai_chat.database_metrics.asyncio.sleep', sleep):
-            with self.assertRaises(asyncio.CancelledError):
-                await monitor_database_health(self.database, calls, registry)
+                'src.plugins.ai_chat.database_metrics.asyncio.sleep', sleep), \
+                self.assertRaises(asyncio.CancelledError):
+            await monitor_database_health(self.database, calls, registry)
         self.assertEqual(len(threads), 1)
         self.assertNotEqual(threads[0], loop_thread)
         self.assertEqual(generate_latest(registry), b'')

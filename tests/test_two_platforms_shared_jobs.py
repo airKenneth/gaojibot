@@ -13,6 +13,7 @@ from src.plugins.ai_chat.background_tools import workspace_owner
 from src.plugins.ai_chat.sandbox_identity import run
 from tests import test_two_platforms_runtime as both
 from tests.fake_discord import FakeDiscord
+from tests.async_helpers import wait_until
 from tests.fake_platform import FakePlatform
 from tests.postgres_fixture import postgres_for_test
 
@@ -58,9 +59,7 @@ class SharedJobAndVMTests(unittest.IsolatedAsyncioTestCase):
             connection.close()
 
     async def wait(self, predicate):
-        async with asyncio.timeout(20):
-            while not predicate():
-                await asyncio.sleep(.03)
+        await wait_until(predicate, timeout=20, interval=.03)
 
     async def seed(self, qq, discord):
         await asyncio.gather(

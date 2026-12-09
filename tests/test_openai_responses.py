@@ -223,7 +223,7 @@ class ResponsesProviderTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(error=error):
                 seen = []
 
-                def transport(request):
+                def transport(request,error=error,seen=seen):
                     seen.append(request)
                     if isinstance(error, Exception):
                         raise error

@@ -263,7 +263,7 @@ class ASRTests(Fixtures):
             calls = []
             async def current():
                 pass
-            async def process(args, check, timeout):
+            async def process(args, check, timeout, duration=duration, calls=calls):
                 calls.append(args)
                 return json.dumps({'format': {'duration': duration}}).encode()
             asr = LocalASR(LocalASRConfig(Path('/TEST/model')), process=process)

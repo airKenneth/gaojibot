@@ -1,10 +1,11 @@
-import asyncio,json,unittest
+import json,unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from prometheus_client import CollectorRegistry,generate_latest
 from src.bot_storage import DatabaseCalls
 from src.plugins.ai_chat.application.accounts import AccountRuntime, AccountServices
 from src.plugins.ai_chat.adapters.qq_official.observability import OfficialObservability
+from tests.async_helpers import wait_until
 from tests.qq_official_admin_identity_fixture import IdentityFixture
 
 class HealthTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
@@ -62,7 +63,7 @@ class HealthTests(IdentityFixture,unittest.IsolatedAsyncioTestCase):
  async def test_stale_holder_row_after_real_lock_backend_dies_is_unhealthy(self):
   self.assertTrue((await self.service.sample())['healthy'])
   with self.tx() as c:c.execute('SELECT pg_terminate_backend(%s)',(self.token.backend_pid,))
-  async with asyncio.timeout(2):
-   while (await self.service.sample())['healthy']:await asyncio.sleep(.01)
+  async def unhealthy():return not (await self.service.sample())['healthy']
+  await wait_until(unhealthy, timeout=2, interval=.01)
   self.assertEqual(self.service.snapshot()['reason'],'lease_unavailable')
   self.assertIsNotNone(self.rows('SELECT holder_id FROM platform_accounts')[0]['holder_id'])

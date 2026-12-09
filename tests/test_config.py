@@ -116,9 +116,8 @@ class SettingsGroupFilterTests(unittest.TestCase):
             os.environ,
             {"AI_GROUP_MODEL_PROFILES_JSON": "not-json"},
             clear=True,
-        ):
-            with self.assertRaisesRegex(ValueError, "must be valid JSON"):
-                Settings.from_env()
+        ), self.assertRaisesRegex(ValueError, "must be valid JSON"):
+            Settings.from_env()
 
     def test_admin_user_ids_parse_qq_accounts(self) -> None:
         with patch.dict(

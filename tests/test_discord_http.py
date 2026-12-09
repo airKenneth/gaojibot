@@ -5,6 +5,7 @@ import unittest
 
 import httpx
 
+from tests.async_helpers import wait_until
 from tests.fake_discord import BOT, FakeDiscord, message
 from src.discord_api import DiscordAPIError, RestClient, Upload
 
@@ -106,9 +107,7 @@ class DiscordRestTests(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(self.client.current_user())
         try:
             # Wait until the client has consumed the 429 before starting another route.
-            async with asyncio.timeout(2):
-                while self.client._global_until == 0:
-                    await asyncio.sleep(0.001)
+            await wait_until(lambda: self.client._global_until, timeout=2, interval=.001)
             await self.client.trigger_typing("TEST_CHANNEL")
             await task
         finally:

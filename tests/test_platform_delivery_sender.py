@@ -81,7 +81,7 @@ class SenderSeamTests(unittest.IsolatedAsyncioTestCase):
                 pending = {'status': 'pending', 'wait_reason': '', 'dispatchable': True, 'endpoint_key': 'TEST_ENDPOINT'}
                 fail_once = True
 
-                def capture(reservation, response):
+                def capture(reservation, response, failure=failure, events=events):
                     nonlocal fail_once
                     events.append('capture')
                     if failure == 'capture' and fail_once:
@@ -89,7 +89,7 @@ class SenderSeamTests(unittest.IsolatedAsyncioTestCase):
                         raise RuntimeError('TEST_CAPTURE_FAILURE')
                     return 'TEST_RECEIPT'
 
-                def finalize(token, receipt, **kwargs):
+                def finalize(token, receipt, failure=failure, events=events, pending=pending, **kwargs):
                     nonlocal fail_once
                     events.append('finalize')
                     if failure == 'finalize' and fail_once:
@@ -98,12 +98,12 @@ class SenderSeamTests(unittest.IsolatedAsyncioTestCase):
                     pending['status'] = 'committed'
                     return SendOutcome('committed', '', 1)
 
-                async def send(pump, delivery_id):
+                async def send(pump, delivery_id, events=events, pending=pending):
                     events.append('wire')
                     pending['status'] = 'sending'
                     return await pump._record(SimpleNamespace(delivery_id=delivery_id), {'id': 'TEST_NATIVE'})
 
-                outbox = SimpleNamespace(recover=lambda token: (), dispatch_row=lambda *args: pending,
+                outbox = SimpleNamespace(recover=lambda token: (), dispatch_row=lambda *args,pending=pending: pending,
                     capture_receipt=capture, finalize=finalize, settle_send_error=Mock())
                 pump = self.pump(slots=self.slots(), send=send, outbox=outbox, events=events)
                 with self.assertLogs('src.plugins.ai_chat.platform_delivery.sender', 'ERROR'), \

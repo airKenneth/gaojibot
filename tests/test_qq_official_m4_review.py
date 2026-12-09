@@ -1,5 +1,4 @@
 """Independent M4 regression checks at the real runtime/FakePlatform boundary."""
-import asyncio
 from datetime import datetime, UTC
 import json
 import re
@@ -9,6 +8,7 @@ from unittest.mock import patch
 from src.plugins.ai_chat.model_catalog import ModelCatalog
 from src.plugins.ai_chat.platform_types import EndpointKey
 from tests import test_qq_official_turn_endtoend as fixture
+from tests.async_helpers import wait_until
 from tests.test_qq_official_runtime_sender import verified_ready_platform
 
 
@@ -25,9 +25,9 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
     async def bound_group(self, fake, runtime, *, grant_owner=False):
         await self.emit(fake, native='TEST_REVIEW_CREATE', content='/绑定群')
         await self.wait_db('SELECT owner_link_code_hmac FROM platform_accounts WHERE owner_link_code_hmac IS NOT NULL')
-        async with asyncio.timeout(5):
-            while not any('群绑定码：' in item['payload'].get('content', '') for item in fake.received):
-                await asyncio.sleep(0.01)
+        await wait_until(lambda: next((item for item in fake.received
+                                       if '群绑定码：' in item['payload'].get('content', '')), None),
+                         timeout=5, interval=.01)
         sent = next(item for item in fake.received if '群绑定码：' in item['payload'].get('content', ''))
         code = re.search(r'群绑定码：([0-9]{6})', sent['payload']['content']).group(1)
         await self.group_message(fake, 'TEST_REVIEW_SUBMIT', '/绑定群 ' + code)

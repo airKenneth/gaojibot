@@ -12,6 +12,7 @@ import unittest
 from src.plugins.ai_chat.platform_delivery.store import AccountEndpointStore
 from tests import test_two_platforms_runtime as both
 from tests.fake_discord import FakeDiscord
+from tests.async_helpers import wait_until
 from tests.fake_platform import FakePlatform
 from tests.postgres_fixture import postgres_for_test
 
@@ -20,16 +21,14 @@ async def worker(config_path):
     config = json.loads(Path(config_path).read_text())
     root = Path(config['root'])
     try:
-        while not (root.parent / 'TEST_START').exists():
-            await asyncio.sleep(.02)
+        await wait_until(lambda: asyncio.to_thread((root.parent / 'TEST_START').exists), timeout=60, interval=.02)
         async with both.application(config, both.reply) as host:
             tokens = {platform: host.context.accounts[account.key].adapter._token
                       for platform, account in both.ACCOUNTS.items()}
             (root / 'TEST_RESULT').write_text(json.dumps({'result': 'ready', 'pid': os.getpid(),
                 'leases': {name: {'epoch': token.epoch, 'backend_pid': token.backend_pid}
                            for name, token in tokens.items()}}))
-            while not (root.parent / 'TEST_RELEASE').exists():
-                await asyncio.sleep(.02)
+            await wait_until(lambda: asyncio.to_thread((root.parent / 'TEST_RELEASE').exists), timeout=60, interval=.02)
     except Exception as error:
         (root / 'TEST_RESULT').write_text(json.dumps({'result': 'failed', 'pid': os.getpid(),
                                                        'error': str(error)}))
@@ -50,9 +49,7 @@ class ApplicationCompetitionTests(unittest.IsolatedAsyncioTestCase):
             connection.close()
 
     async def wait(self, predicate, timeout=40):
-        async with asyncio.timeout(timeout):
-            while not predicate():
-                await asyncio.sleep(.03)
+        await wait_until(predicate, timeout=timeout, interval=.03)
 
     async def test_two_application_processes_compete_for_the_same_pair(self):
         store = AccountEndpointStore(self.database)

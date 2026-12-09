@@ -128,7 +128,7 @@ class WebSearchProviderTests(unittest.IsolatedAsyncioTestCase):
         for exa, status, payload, exhausted in cases:
             with self.subTest(exa=exa, status=status, payload=payload):
                 web_search_module._bocha_exhausted = False
-                def handler(request):
+                def handler(request,exa=exa,status=status,payload=payload):
                     body = json.loads(request.content)
                     if request.url.host == "api.bochaai.com":
                         self.assertEqual(body["query"], "TEST_query")
@@ -161,7 +161,7 @@ class WebSearchProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_timeout_opens_one_fresh_exa_session_before_bocha(self):
         for recover in (True, False):
             calls = []
-            async def upstream(request):
+            async def upstream(request,recover=recover,calls=calls):
                 if request.url.host == 'api.bochaai.com':
                     calls.append('bocha')
                     return httpx.Response(200, json={'data': {'webPages': {'value': []}}})

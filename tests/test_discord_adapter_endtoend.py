@@ -18,6 +18,7 @@ from src.plugins.ai_chat.workers.durable_jobs import DurableJobWorker
 from src.plugins.ai_chat.media.content_reader import DownloadedContent
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
 from src.plugins.ai_chat.platform_delivery.executions import ExecutionError
+from tests.async_helpers import wait_until
 from tests.fake_discord import BOT, USER, FakeDiscord, message
 from tests.postgres_fixture import postgres_for_test
 from tests.test_qq_official_turn_endtoend import OfficialTurnFixture, model_response
@@ -51,9 +52,7 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(stop_worker)
 
     async def wait_for(self, predicate):
-        async with asyncio.timeout(10):
-            while not predicate():
-                await asyncio.sleep(0.02)
+        await wait_until(predicate, timeout=10, interval=0.02)
 
     def rows(self, sql, args=()):
         connection = self.database.store_connection()

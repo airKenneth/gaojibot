@@ -133,7 +133,7 @@ class VMReadTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         for reason in ('timeout','disconnect','rotation'):
             with self.subTest(reason=reason):
                 entered,cancelled = asyncio.Event(),asyncio.Event()
-                async def slow(*args,**kwargs):
+                async def slow(*args,entered=entered,cancelled=cancelled,**kwargs):
                     entered.set()
                     try:
                         await asyncio.Future()

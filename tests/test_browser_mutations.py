@@ -155,7 +155,7 @@ class BrowserMutationTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
 
     async def test_protocol_never_returns_cookie_values_or_accepts_another_boot_receipt(self):
         for alteration in ('secret','boot','id','cleared'):
-            async def wrong(*args,**kwargs):
+            async def wrong(*args,alteration=alteration,**kwargs):
                 code,content,error = await self.guest(*args,**kwargs)
                 if '-S' in args[2]:
                     return code,content,error
