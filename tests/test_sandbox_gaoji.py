@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.plugins.ai_chat import sandbox_gaoji as cli
@@ -133,6 +134,71 @@ class SandboxGaojiTests(unittest.TestCase):
         self.assertEqual(self.server.seen[-1][3]['arguments'], {'queries': ['TEST_A', 'TEST_B'], 'max_results': 3})
         self.assertEqual(self.run_cli('tools')[0], 0)
         self.assertEqual(self.server.seen[-1][:2], ('GET', '/job/tools'))
+
+    def test_call_and_wake_commands_forward_normalized_arguments(self):
+        result, _, error = self.run_cli('call', 'image-gen', '{"prompt":"TEST_PROMPT"}')
+        self.assertEqual(result, 0, error)
+        self.assertEqual(self.server.seen[-1][3], {
+            'name': 'image_gen',
+            'arguments': {'prompt': 'TEST_PROMPT'},
+        })
+
+        for raw_text, expected in (
+            ('{"text":"TEST_WAKE"}', 'TEST_WAKE'),
+            ('not-json TEST_WAKE', 'not-json TEST_WAKE'),
+        ):
+            result, _, error = self.run_cli('wake', raw_text)
+            self.assertEqual(result, 0, error)
+            self.assertEqual(self.server.seen[-1][3], {
+                'name': 'units_wake',
+                'arguments': {'text': expected},
+            })
+
+    def test_units_commands_dispatch_to_the_unit_manager(self):
+        calls = []
+
+        def record(name):
+            def invoke(*args, **kwargs):
+                calls.append((name, args, kwargs))
+                return 200, {'ok': True, 'command': name}
+            return invoke
+
+        units = SimpleNamespace(
+            apply_units=record('apply_units'),
+            start_command=record('start_command'),
+            list_units=record('list_units'),
+            stop_units=record('stop_units'),
+            ended_hook=record('ended_hook'),
+            notify_hook=record('notify_hook'),
+        )
+        module_dir = str(Path(cli.__file__).resolve().parent)
+        with patch.dict(cli.sys.modules, {'sandbox_gaoji_units': units}), \
+                patch.object(cli.sys, 'path', [module_dir, *cli.sys.path]):
+            for command in (
+                ('units', 'apply', '--boot'),
+                ('units', 'start', 'TEST_COMMAND', '--title', 'TEST_TITLE',
+                 '--workdir', '/work', '--limit', '12', '--unit', 'gaoji-cmd-test'),
+                ('units', 'list'),
+                ('units', 'stop', 'gaoji-cmd-test'),
+                ('units', 'stop', '--all'),
+                ('units', 'ended', 'gaoji-cmd-test'),
+                ('units', 'notify', 'gaoji-cmd-test'),
+            ):
+                result, _, error = self.run_cli(*command)
+                self.assertEqual(result, 0, error)
+
+        self.assertEqual(calls, [
+            ('apply_units', (self.client,), {'boot': True}),
+            ('start_command', (), {
+                'command': 'TEST_COMMAND', 'title': 'TEST_TITLE', 'workdir': '/work',
+                'limit': 12, 'unit': 'gaoji-cmd-test',
+            }),
+            ('list_units', (), {}),
+            ('stop_units', ('gaoji-cmd-test',), {}),
+            ('stop_units', ('--all',), {}),
+            ('ended_hook', ('gaoji-cmd-test',), {}),
+            ('notify_hook', (self.client, 'gaoji-cmd-test'), {}),
+        ])
 
     def test_chunked_tool_stream_is_decoded(self):
         self.server.chunked = True
