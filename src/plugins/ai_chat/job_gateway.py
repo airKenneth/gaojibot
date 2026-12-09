@@ -97,6 +97,42 @@ def _should_fallback_status(status: int, body: bytes) -> bool:
     return False
 
 
+def _response_payload_for_model(payload, model_id, native, effort):
+    attempt_payload = dict(payload, model=model_id)
+    if native:
+        # The Gemini model ID is the thinking preset; a separate effort
+        # would contradict it.
+        reasoning = {k: v for k, v in (attempt_payload.get('reasoning') or {}).items() if k != 'effort'}
+        if reasoning:
+            attempt_payload['reasoning'] = reasoning
+        else:
+            attempt_payload.pop('reasoning', None)
+    elif effort:
+        attempt_payload['reasoning'] = {**(attempt_payload.get('reasoning') or {}), 'effort': effort}
+    return attempt_payload
+
+
+def _record_stream_failure(channel, candidate, next_model):
+    if not channel.revoked:
+        channel.stream_failures += 1
+        if channel.stream_failures >= 2:
+            if next_model is not None:
+                next_index, next_candidate = next_model
+                channel.fallbacks.append((candidate, next_candidate, '连续流中断'))
+                channel.model_index = next_index
+            channel.stream_failures = 0
+
+
+def _record_stream_success(observer, channel, candidate, next_model, key):
+    if observer.error_reason and _is_transient_or_model_error(observer.error_reason) and not channel.revoked:
+        if next_model is not None:
+            next_index, next_candidate = next_model
+            reason = observer.error_reason.replace(key, '[REDACTED]') if key else observer.error_reason
+            channel.fallbacks.append((candidate, next_candidate, f'SSE error: {reason[:120]}'))
+            channel.model_index = next_index
+    channel.stream_failures = 0
+
+
 class RequestScope:
     """Host-authenticated identity and revocation for complete ASGI lifetimes."""
 
@@ -375,15 +411,20 @@ class JobGateway:
         chain, _ = self._model_chain()
         return JSONResponse({'object': 'list', 'data': [{'id': item, 'object': 'model'} for item in chain]})
 
-    async def _responses(self, request: Request):
+    async def _read_response_payload(self, request: Request):
         if not self._authorized(request):
-            return JSONResponse({'error': 'invalid job token'}, 401)
+            return None, JSONResponse({'error': 'invalid job token'}, 401)
         body = bytearray()
         async for chunk in request.stream():
             if len(body) + len(chunk) > MAX_BODY:
-                return JSONResponse({'error': 'request too large'}, 413)
+                return None, JSONResponse({'error': 'request too large'}, 413)
             body.extend(chunk)
-        payload = json.loads(body)
+        return json.loads(body), None
+
+    async def _responses(self, request: Request):
+        payload, rejection = await self._read_response_payload(request)
+        if rejection is not None:
+            return rejection
         chain, effort = self._model_chain()
         token = request.headers['authorization'][7:]
         try:
@@ -411,17 +452,7 @@ class JobGateway:
                 continue
             base_url, key = target.base_url, target.api_key
             model_id = routed.model if routed is not None else candidate
-            attempt_payload = dict(payload, model=model_id)
-            if native:
-                # The Gemini model ID is the thinking preset; a separate effort
-                # would contradict it.
-                reasoning = {k: v for k, v in (attempt_payload.get('reasoning') or {}).items() if k != 'effort'}
-                if reasoning:
-                    attempt_payload['reasoning'] = reasoning
-                else:
-                    attempt_payload.pop('reasoning', None)
-            elif effort:
-                attempt_payload['reasoning'] = {**(attempt_payload.get('reasoning') or {}), 'effort': effort}
+            attempt_payload = _response_payload_for_model(payload, model_id, native, effort)
             priced = routed if routed is not None else profile.with_model(candidate)
             receipt = context.request(priced) if context is not None else None
             # Publish ownership before awaiting start: a cancelled DB insert can
@@ -493,7 +524,9 @@ class JobGateway:
             request.state.model_upstream = upstream
             observer = request.state.model_usage = ResponsesUsage(upstream.headers.get('content-type', ''))
 
-            async def chunks(upstream, observer, channel, idx, chain, candidate, key):
+            next_model = (idx + 1, chain[idx + 1]) if idx + 1 < len(chain) else None
+
+            async def chunks(upstream, observer, channel, idx, chain, candidate, key, next_model=next_model):
                 # Decoded bytes: Content-Encoding is not passed on.
                 stream_failed = False
                 try:
@@ -505,20 +538,9 @@ class JobGateway:
                     raise
                 finally:
                     if stream_failed:
-                        if not channel.revoked:
-                            channel.stream_failures += 1
-                            if channel.stream_failures >= 2:
-                                if idx + 1 < len(chain):
-                                    channel.fallbacks.append((candidate, chain[idx + 1], '连续流中断'))
-                                    channel.model_index = idx + 1
-                                channel.stream_failures = 0
+                        _record_stream_failure(channel, candidate, next_model)
                     else:
-                        if observer.error_reason and _is_transient_or_model_error(observer.error_reason) and not channel.revoked:
-                            if idx + 1 < len(chain):
-                                reason = observer.error_reason.replace(key, '[REDACTED]') if key else observer.error_reason
-                                channel.fallbacks.append((candidate, chain[idx + 1], f'SSE error: {reason[:120]}'))
-                                channel.model_index = idx + 1
-                        channel.stream_failures = 0
+                        _record_stream_success(observer, channel, candidate, next_model, key)
                     await upstream.aclose()
 
             if upstream.headers.get('content-type', '').split(';')[0].strip().lower() == 'text/event-stream':
