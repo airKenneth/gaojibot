@@ -1,4 +1,5 @@
 """Real shared inbox transactions; no Discord network connections."""
+from contextlib import nullcontext
 from unittest.mock import patch
 import unittest
 
@@ -6,9 +7,10 @@ from src.discord_api.events import parse_dispatch
 from src.discord_api.gateway import GatewaySession
 from src.plugins.ai_chat.adapters.discord.authority import DiscordIdentity
 from src.plugins.ai_chat.adapters.discord.inbox import DiscordInbox
+from src.plugins.ai_chat.platform_delivery.store import IngressError
 from src.plugins.ai_chat.ledger import MessageLedger
 from src.plugins.ai_chat.platform_delivery.lease import DedicatedAccountLease
-from src.plugins.ai_chat.platform_types import AccountKey
+from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey
 from src.plugins.ai_chat.storage.jobs import DurableJobStore
 from tests.fake_discord import BOT, CHANNEL, GUILD, message
 from tests.postgres_fixture import postgres_for_test
@@ -55,6 +57,40 @@ class DiscordInboxTests(InboxFixture, unittest.TestCase):
         self.assertEqual(len(self.rows('SELECT * FROM durable_jobs')), 1)
         self.assertEqual([r['key_kind'] for r in self.rows('SELECT * FROM platform_inbound_dedup')], ['message'])
         self.assertEqual(self.rows('SELECT native_conversation_id FROM platform_endpoints')[0]['native_conversation_id'], 'TEST_GUILD/TEST_CHANNEL')
+
+    def test_missing_account_rows_fail_with_context(self):
+        class Cursor:
+            def execute(self, *_args):
+                return self
+
+            def fetchone(self):
+                return None
+
+        cursor = Cursor()
+        event = parse_dispatch({'op': 0, 's': 4, 't': 'READY', 'd': {
+            'user': BOT, 'session_id': 'TEST_SESSION', 'resume_gateway_url': 'wss://example.invalid/TEST_GATEWAY',
+            'guilds': [],
+        }})
+        with patch.object(self.store, 'transaction', side_effect=lambda: nullcontext(cursor)), \
+                patch.object(self.store, 'epoch_guard'):
+            with self.assertRaisesRegex(IngressError, 'discord_account_missing'):
+                self.store.checkpoint(self.token)
+            with self.assertRaisesRegex(IngressError, 'discord_account_missing'):
+                self.store.accept(event, token=self.token)
+
+    def test_source_role_rejects_non_message_event_payload(self):
+        class Result:
+            def fetchone(self):
+                return {'payload_json': {'op': 0, 's': 1, 't': 'GUILD_CREATE', 'd': GUILD}}
+
+        class Cursor:
+            def execute(self, *_args):
+                return Result()
+
+        endpoint = EndpointKey(self.account, 'group', 'TEST_GUILD/TEST_CHANNEL')
+        actor = ActorKey(self.account, 'user', '', 'TEST_USER')
+        with self.assertRaisesRegex(IngressError, 'discord_source_role_event_not_message'):
+            self.store.source_role(Cursor(), endpoint, actor, canonical=1, now=1)
 
     def test_recorded_private_peer_is_available_after_restart(self):
         from src.plugins.ai_chat.platform_types import ActorKey, EndpointKey

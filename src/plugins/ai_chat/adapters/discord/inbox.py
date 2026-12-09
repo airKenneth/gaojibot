@@ -3,7 +3,7 @@ import json
 import time
 from functools import partial
 
-from src.discord_api.events import Ready, parse_dispatch
+from src.discord_api.events import Message, Ready, parse_dispatch
 from src.discord_api.gateway import GatewaySession
 from ...application import peer_bots
 from ...application.conversation_control import ingest as ingest_control
@@ -45,6 +45,8 @@ class DiscordInbox(InboxStore):
             self.epoch_guard(cursor, token)
             row = cursor.execute("""SELECT session_id,durable_seq,gateway_resume_url
                 FROM platform_accounts WHERE account_key=%s""", (token.account_key,)).fetchone()
+            if row is None:
+                raise IngressError('discord_account_missing')
             return GatewaySession(row['session_id'], row['durable_seq'], row['gateway_resume_url']) if row['session_id'] else None
 
     def on_session(self, token, session):
@@ -66,6 +68,8 @@ class DiscordInbox(InboxStore):
             self.epoch_guard(cursor, token, for_update=True)
             row = cursor.execute("""SELECT session_id,durable_seq,gateway_resume_url
                 FROM platform_accounts WHERE account_key=%s""", (account.key,)).fetchone()
+            if row is None:
+                raise IngressError('discord_account_missing')
             if isinstance(event.data, Ready):
                 if event.data.user.id != self.identity.bot_user_id:
                     raise IngressError('discord_ready_identity_mismatch')
@@ -164,6 +168,8 @@ class DiscordInbox(InboxStore):
             return ''
         raw = row['payload_json']
         event = parse_dispatch(json.loads(raw) if isinstance(raw, str) else raw)
+        if not isinstance(event.data, Message):
+            raise IngressError('discord_source_role_event_not_message')
         if event.data.author.id != actor.native_user_id:
             return ''
         return self.identity.role(event.data)
