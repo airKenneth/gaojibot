@@ -1,7 +1,9 @@
 # Local test environment. Usage: source tools/dev/testenv.sh <dbname_test>
 # Needs a PostgreSQL 17 + pgvector container, e.g.
 #   docker run -d --name gaoji-test -e POSTGRES_USER=qq_bot -e POSTGRES_PASSWORD=$GAOJI_TEST_PASSWORD \
-#     -p 127.0.0.1:25440:5432 pgvector/pgvector:pg17
+#     -p 127.0.0.1:25440:5432 pgvector/pgvector:pg17 -c max_locks_per_transaction=1024
+# (parallel tests need the larger lock table; for an existing container use
+#  ALTER SYSTEM SET max_locks_per_transaction = 1024 and restart it)
 # then create the test database (name must end in _test or _acceptance) and migrate it:
 #   AI_POSTGRES_DSN=$TEST_POSTGRES_DSN python -m src.bot_storage.cli upgrade
 : "${GAOJI_TEST_PASSWORD:?set GAOJI_TEST_PASSWORD to the container password}"

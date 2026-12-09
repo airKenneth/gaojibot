@@ -14,5 +14,5 @@ basedpyright
 lint-imports --no-cache
 deptry .
 if [[ ${1:-} != "--static" ]]; then
-    python -m unittest discover -s tests -p 'test_*.py'
+    python tools/dev/run_tests.py
 fi

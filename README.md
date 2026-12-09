@@ -139,9 +139,7 @@ Per-chat workspaces run as NixOS containers (`systemd-nspawn`) and need `sandbox
 ```sh
 # Set GAOJI_TEST_PASSWORD for the local PostgreSQL test container first.
 source tools/dev/testenv.sh gaoji_test
-python -m unittest discover -s tests -p 'test_*.py'
-ruff check bot.py src tests tools migrations nix
-python tools/dev/check_unresolved_imports.py src
+env -u AI_POSTGRES_DSN -u AI_POSTGRES_SCHEMA tools/dev/check.sh
 cd admin-ui && npm ci && npm run build
 ```
 

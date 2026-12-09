@@ -61,6 +61,11 @@ jobs:
         run: |
           uv export --locked --no-dev --no-emit-project --no-header --output-file "$RUNNER_TEMP/requirements.txt"
           diff -u requirements.txt "$RUNNER_TEMP/requirements.txt"
+      - name: Give the test database room for parallel migrations
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U qq_bot -d qq_bot -c "ALTER SYSTEM SET max_locks_per_transaction = 1024"
+          docker restart ${{ job.services.postgres.id }}
+          until docker exec ${{ job.services.postgres.id }} pg_isready -U qq_bot -d qq_bot -q; do sleep 1; done
       - name: Create an isolated acceptance database and install vector
         run: |
           python - <<'PY'
