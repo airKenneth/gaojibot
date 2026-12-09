@@ -3208,16 +3208,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/pi_engine.py": [
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 76,
-                    "endColumn": 93,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/pinned_http.py": [
             {
                 "code": "reportGeneralTypeIssues",

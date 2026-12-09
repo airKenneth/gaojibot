@@ -8,6 +8,7 @@ import json
 import re
 import shlex
 from pathlib import PurePosixPath
+from types import SimpleNamespace
 
 from .billing_context import drain
 from .config import Settings
@@ -552,174 +553,112 @@ class PiEngine:
         trace.cached_tokens = int(usage.get('cached') or 0)
         trace.total_tokens = int(usage.get('total') or 0)
 
-    async def __call__(self, row, session, *, feedback, progress, trace, is_cancelled=None):
-        model, effort = self.model_settings.get()
-        trace.provider, trace.model = 'pi', model
-        if not await self._start_gateway(row['deadline_at']):
-            return f'{DEADLINE_NOTE}\nPi 未启动，未创建会话记录。'
-
-        job_id = int(row['job_id'])
-        token = None
-        channel = None
-        vm = None
-        stopping = False
-        stop_task = None
-        seen_tool = ''
-        delivered_steers = 0
-        final_state: dict = {}
-
-        class DeadlineReached(Exception):
-            pass
-
-        def ensure_running():
-            if stopping:
-                raise asyncio.CancelledError
-            if self.clock() >= row['deadline_at']:
-                raise DeadlineReached
-
-        async def stop_unit():
-            nonlocal stop_task
-            if vm is None:
-                return
-            if stop_task is None:
-                async def _do_stop():
-                    with contextlib.suppress(Exception):
-                        await asyncio.wait_for(self.guest_exec(vm, stop_script(job_id)), _BACKGROUND_AGENT_STOP_TIMEOUT_SECONDS)
-                stop_task = asyncio.create_task(_do_stop())  # noqa: TID251  # stop_unit retains and drains the stop request
-            await drain(stop_task)
-
-        async def sync_steers():
-            nonlocal delivered_steers
-            ensure_running()
-            fresh = await feedback()
-            ensure_running()
-            if not fresh:
-                return
-            delivered_steers += len(fresh)
-            await self.guest_exec(vm, steer_script(job_id, list(fresh), delivered_steers))
-            ensure_running()
-
-        async def drive():
-            nonlocal vm, token, channel, seen_tool, delivered_steers, final_state
-            ensure_running()
-            vm = await self.start_vm(row)
-            ensure_running()
-
-            existing = await self._inspect(vm, job_id)
-            ensure_running()
-
-            if row.get('started_at') and (existing.get('result') is not None or existing.get('exit') is not None):
-                # Completed while the host was restarting.
-                final_state = existing
-                return False
-
-            if existing.get('active') and existing.get('token'):
-                # Reconnect to an already-running container unit across host restart.
-                token, channel = self.gateway.open(source=row, current=session.current, token=existing['token'])
-                channel.session = session
-                delivered_steers = int(existing.get('steered') or 0)
-                if delivered_steers > 0:
-                    # Advance host feedback cursor past steers already delivered to inbox.
-                    already = await feedback()
-                    if len(already) > delivered_steers:
-                        extra = already[delivered_steers:]
-                        delivered_steers = len(already)
-                        await self.guest_exec(vm, steer_script(job_id, list(extra), delivered_steers))
-            else:
-                token, channel = self.gateway.open(source=row, current=session.current)
-                channel.session = session
-                now_ts = int(self.clock())
-                limit_sec = max(60, int(row['deadline_at'] - now_ts))
-                await self.guest_exec(
-                    vm,
-                    launch_script(
-                        job_id,
-                        token,
-                        effort,
-                        self.gateway.port,
-                        session.prompt,
-                        task=str(row.get('task') or ''),
-                        title=str(row.get('title') or ''),
-                        workdir=str(row.get('workdir') or '/work'),
-                        resume_job_id=row.get('resume_job_id'),
-                        fork_project=row.get('fork_project', ''),
-                        started_at=now_ts,
-                        limit_sec=limit_sec,
-                        pi_bin=self.pi_bin,
-                        context_window=self.context_window,
-                        extensions=self.extensions,
-                    ),
-                )
-
-            ensure_running()
-            while True:
-                await sync_steers()
-                wait = min(self.wait_slice, max(0, row['deadline_at'] - self.clock()))
-                state = await self._inspect(vm, job_id, wait)
-                ensure_running()
-                tool_name = state.get('last_tool') or ''
-                if tool_name and tool_name != seen_tool:
-                    seen_tool = tool_name
-                    await progress(tool_name)
-                if state.get('exit') is not None or (not state.get('active') and state.get('result') is not None):
-                    final_state = state
-                    return False
-                if not state.get('active') and state.get('exit') is None and state.get('result') is None:
-                    # Give ExecStopPost a moment to flush exit.json.
-                    recheck = await self._inspect(vm, job_id, min(_BACKGROUND_AGENT_EXIT_RECHECK_WAIT_SECONDS, self.wait_slice))
-                    if not recheck.get('active'):
-                        final_state = recheck
-                        return False
-
-        work = asyncio.create_task(drive())  # noqa: TID251  # __call__ awaits work or cancels/drains it on deadline or caller cancellation
-        try:
-            done, _ = await asyncio.wait({work}, timeout=max(_MIN_BACKGROUND_AGENT_DEADLINE_WAIT_SECONDS, row['deadline_at'] - self.clock()))
-            if work not in done:
-                stopping = True
-                work.cancel()
-                await stop_unit()
-                await drain(asyncio.gather(work, return_exceptions=True))
-                if vm is not None:
-                    with contextlib.suppress(Exception):
-                        final_state = await self._inspect(vm, job_id)
-                stopped_by_deadline = True
-            else:
-                try:
-                    stopped_by_deadline = await work
-                except DeadlineReached:
-                    stopping = True
-                    await stop_unit()
-                    if vm is not None:
-                        with contextlib.suppress(Exception):
-                            final_state = await self._inspect(vm, job_id)
-                    stopped_by_deadline = True
-        except asyncio.CancelledError:
-            stopping = True
-            work.cancel()
-            user_cancelled = True
-            if is_cancelled is not None:
+    async def _stop_unit(self, job_id, state):
+        if state.vm is None:
+            return
+        if state.stop_task is None:
+            async def _do_stop():
                 with contextlib.suppress(Exception):
-                    user_cancelled = bool(await drain(asyncio.create_task(is_cancelled())))  # noqa: TID251  # __call__ drains the cancellation check before propagating cancellation
-            if user_cancelled:
-                await stop_unit()
-            if token is not None:
-                self.gateway.revoke(token)
-            await drain(asyncio.gather(work, return_exceptions=True))
-            raise
-        finally:
-            if token is not None:
-                relay_error = self.gateway.failure(token)
-                self.gateway.revoke(token)
-            else:
-                relay_error = ''
+                    await asyncio.wait_for(self.guest_exec(state.vm, stop_script(job_id)),
+                                           _BACKGROUND_AGENT_STOP_TIMEOUT_SECONDS)
+            state.stop_task = asyncio.create_task(_do_stop())  # noqa: TID251  # stop_unit retains and drains the stop request
+        await drain(state.stop_task)
 
-        if channel is not None and channel.last_model:
-            trace.model = channel.last_model
+    async def _sync_pi_steers(self, job_id, state, feedback, ensure_running):
+        ensure_running()
+        fresh = await feedback()
+        ensure_running()
+        if not fresh:
+            return
+        state.delivered_steers += len(fresh)
+        await self.guest_exec(state.vm, steer_script(job_id, list(fresh), state.delivered_steers))
+        ensure_running()
+
+    async def _drive_pi_unit(self, row, session, feedback, progress, effort, job_id, state,
+                             ensure_running):
+        ensure_running()
+        state.vm = await self.start_vm(row)
+        ensure_running()
+
+        existing = await self._inspect(state.vm, job_id)
+        ensure_running()
+
+        if row.get('started_at') and (existing.get('result') is not None or existing.get('exit') is not None):
+            # Completed while the host was restarting.
+            state.final_state = existing
+            return False
+
+        if existing.get('active') and existing.get('token'):
+            # Reconnect to an already-running container unit across host restart.
+            state.token, state.channel = self.gateway.open(
+                source=row, current=session.current, token=existing['token'])
+            state.channel.session = session
+            state.delivered_steers = int(existing.get('steered') or 0)
+            if state.delivered_steers > 0:
+                # Advance host feedback cursor past steers already delivered to inbox.
+                already = await feedback()
+                if len(already) > state.delivered_steers:
+                    extra = already[state.delivered_steers:]
+                    state.delivered_steers = len(already)
+                    await self.guest_exec(state.vm, steer_script(job_id, list(extra), state.delivered_steers))
+        else:
+            state.token, state.channel = self.gateway.open(source=row, current=session.current)
+            state.channel.session = session
+            now_ts = int(self.clock())
+            limit_sec = max(60, int(row['deadline_at'] - now_ts))
+            await self.guest_exec(
+                state.vm,
+                launch_script(
+                    job_id,
+                    state.token,
+                    effort,
+                    self.gateway.port,
+                    session.prompt,
+                    task=str(row.get('task') or ''),
+                    title=str(row.get('title') or ''),
+                    workdir=str(row.get('workdir') or '/work'),
+                    resume_job_id=row.get('resume_job_id'),
+                    fork_project=row.get('fork_project', ''),
+                    started_at=now_ts,
+                    limit_sec=limit_sec,
+                    pi_bin=self.pi_bin,
+                    context_window=self.context_window,
+                    extensions=self.extensions,
+                ),
+            )
+
+        ensure_running()
+        while True:
+            await self._sync_pi_steers(job_id, state, feedback, ensure_running)
+            wait = min(self.wait_slice, max(0, row['deadline_at'] - self.clock()))
+            current = await self._inspect(state.vm, job_id, wait)
+            ensure_running()
+            tool_name = current.get('last_tool') or ''
+            if tool_name and tool_name != state.seen_tool:
+                state.seen_tool = tool_name
+                await progress(tool_name)
+            if current.get('exit') is not None or (
+                not current.get('active') and current.get('result') is not None
+            ):
+                state.final_state = current
+                return False
+            if not current.get('active') and current.get('exit') is None and current.get('result') is None:
+                # Give ExecStopPost a moment to flush exit.json.
+                recheck = await self._inspect(
+                    state.vm, job_id, min(_BACKGROUND_AGENT_EXIT_RECHECK_WAIT_SECONDS, self.wait_slice))
+                if not recheck.get('active'):
+                    state.final_state = recheck
+                    return False
+
+    def _pi_report(self, state, trace, stopped_by_deadline, relay_error):
+        if state.channel is not None and state.channel.last_model:
+            trace.model = state.channel.last_model
         fallback_note = ''
-        if channel is not None and channel.fallbacks:
-            steps = '；'.join(f'{src} → {dst}，原因：{why}' for src, dst, why in channel.fallbacks)
+        if state.channel is not None and state.channel.fallbacks:
+            steps = '；'.join(f'{src} → {dst}，原因：{why}' for src, dst, why in state.channel.fallbacks)
             fallback_note = f'\n\n（后台模型降级：{steps}）'
 
+        final_state = state.final_state
         result = final_state.get('result') if isinstance(final_state, dict) else None
         exit_info = final_state.get('exit') if isinstance(final_state, dict) else None
         err_tail = (final_state.get('err_tail') or '') if isinstance(final_state, dict) else ''
@@ -751,3 +690,73 @@ class PiEngine:
                 raise RuntimeError('后台进程没能启动：容器单元未生成运行结果。')
             raise RuntimeError(relay_error or err_tail or 'Pi 已结束但没有返回报告。')
         return last_text + fallback_note
+
+    async def __call__(self, row, session, *, feedback, progress, trace, is_cancelled=None):
+        model, effort = self.model_settings.get()
+        trace.provider, trace.model = 'pi', model
+        if not await self._start_gateway(row['deadline_at']):
+            return f'{DEADLINE_NOTE}\nPi 未启动，未创建会话记录。'
+
+        job_id = int(row['job_id'])
+        state = SimpleNamespace(
+            vm=None, token=None, channel=None, stop_task=None,
+            seen_tool='', delivered_steers=0, final_state={},
+        )
+        stopping = False
+
+        class DeadlineReached(Exception):
+            pass
+
+        def ensure_running():
+            if stopping:
+                raise asyncio.CancelledError
+            if self.clock() >= row['deadline_at']:
+                raise DeadlineReached
+
+        work = asyncio.create_task(  # noqa: TID251  # __call__ awaits work or cancels/drains it on deadline or caller cancellation
+            self._drive_pi_unit(row, session, feedback, progress, effort, job_id, state, ensure_running),
+        )
+        try:
+            done, _ = await asyncio.wait(
+                {work}, timeout=max(_MIN_BACKGROUND_AGENT_DEADLINE_WAIT_SECONDS, row['deadline_at'] - self.clock()),
+            )
+            if work not in done:
+                stopping = True
+                work.cancel()
+                await self._stop_unit(job_id, state)
+                await drain(asyncio.gather(work, return_exceptions=True))
+                if state.vm is not None:
+                    with contextlib.suppress(Exception):
+                        state.final_state = await self._inspect(state.vm, job_id)
+                stopped_by_deadline = True
+            else:
+                try:
+                    stopped_by_deadline = await work
+                except DeadlineReached:
+                    stopping = True
+                    await self._stop_unit(job_id, state)
+                    if state.vm is not None:
+                        with contextlib.suppress(Exception):
+                            state.final_state = await self._inspect(state.vm, job_id)
+                    stopped_by_deadline = True
+        except asyncio.CancelledError:
+            stopping = True
+            work.cancel()
+            user_cancelled = True
+            if is_cancelled is not None:
+                with contextlib.suppress(Exception):
+                    user_cancelled = bool(await drain(asyncio.create_task(is_cancelled())))  # noqa: TID251  # __call__ drains the cancellation check before propagating cancellation
+            if user_cancelled:
+                await self._stop_unit(job_id, state)
+            if state.token is not None:
+                self.gateway.revoke(state.token)
+            await drain(asyncio.gather(work, return_exceptions=True))
+            raise
+        finally:
+            if state.token is not None:
+                relay_error = self.gateway.failure(state.token)
+                self.gateway.revoke(state.token)
+            else:
+                relay_error = ''
+
+        return self._pi_report(state, trace, stopped_by_deadline, relay_error)
