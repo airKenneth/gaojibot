@@ -58,6 +58,19 @@ class DiscordInboxTests(InboxFixture, unittest.TestCase):
         self.assertEqual([r['key_kind'] for r in self.rows('SELECT * FROM platform_inbound_dedup')], ['message'])
         self.assertEqual(self.rows('SELECT native_conversation_id FROM platform_endpoints')[0]['native_conversation_id'], 'TEST_GUILD/TEST_CHANNEL')
 
+    def test_account_insert_without_returned_row_fails_with_context(self):
+        class Cursor:
+            def execute(self, *_args):
+                return self
+
+            def fetchone(self):
+                return None
+
+        cursor = Cursor()
+        with patch.object(self.store, 'transaction', side_effect=lambda: nullcontext(cursor)), \
+                self.assertRaisesRegex(IngressError, 'platform_account_missing'):
+            self.store.ensure_account(self.account)
+
     def test_missing_account_rows_fail_with_context(self):
         class Cursor:
             def execute(self, *_args):

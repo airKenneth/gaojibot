@@ -50,6 +50,8 @@ class AccountEndpointStore:
                 (account.key, account.platform, now, now))
             row = cursor.execute("SELECT platform FROM platform_accounts WHERE account_key=%s",
                                  (account.key,)).fetchone()
+            if row is None:
+                raise IngressError("platform_account_missing")
             if row['platform'] != account.platform:
                 raise IngressError("Account platform identity conflict")
 

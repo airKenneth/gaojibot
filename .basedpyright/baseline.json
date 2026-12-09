@@ -4040,14 +4040,6 @@
             {
                 "code": "reportOptionalSubscript",
                 "range": {
-                    "startColumn": 15,
-                    "endColumn": 18,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
                     "startColumn": 21,
                     "endColumn": 116,
                     "lineCount": 1
