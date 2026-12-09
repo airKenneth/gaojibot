@@ -90,6 +90,17 @@ class AdminBrowserTests(OutboxFixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(row.status_code for row in results),[200,409])
         self.perform.assert_awaited_once()
 
+    async def test_unavailable_browser_refuses_clear_before_creating_an_intent(self):
+        await self.login()
+        self.lifecycle.closed = True
+
+        result = await self.clear()
+
+        self.assertEqual(result.status_code, 503)
+        self.assertIn('未发起清理', result.text)
+        self.perform.assert_not_awaited()
+        self.assertFalse(self.query('SELECT * FROM admin_audit_log'))
+
     async def test_audit_failure_rolls_back_version_and_never_calls_guest(self):
         await self.login()
         original = AdminControlStore.mutate_transaction
