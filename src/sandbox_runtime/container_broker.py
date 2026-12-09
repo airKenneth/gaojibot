@@ -92,7 +92,7 @@ class Broker:
         self.systemctl, self.systemd_run, self.state = systemctl, systemd_run, Path(state)
 
     async def _run(
-        self, *argv, stdin=b"", timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS, limit=MAX_OUTPUT
+        self, *argv, stdin=b"", timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS, limit=MAX_OUTPUT  # noqa: ASYNC109  # subprocess deadline is coupled to process cleanup
     ):
         process = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,

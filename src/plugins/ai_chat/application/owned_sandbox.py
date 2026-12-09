@@ -340,7 +340,7 @@ class OwnedSandboxExecutor:
             return sid
 
     async def _run_in_container(
-        self, sid: str, command: str, *, workdir: str = '/work', timeout: int = _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS, input_bytes: bytes | None = None,
+        self, sid: str, command: str, *, workdir: str = '/work', timeout: int = _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS, input_bytes: bytes | None = None,  # noqa: ASYNC109  # passes the command deadline to the sandbox port
     ):
         return await self._call(
             self.sandbox_manager.run_container_command,

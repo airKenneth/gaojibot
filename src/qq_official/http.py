@@ -99,7 +99,7 @@ def _code(value: object) -> int | None:
 async def request_json_response(
     client: httpx.AsyncClient, method: str, url: str, *,
     headers: dict[str, str] | None = None, json: dict[str, Any] | None = None,
-    stage: str = "request", timeout: float = QQ_REST_REQUEST_TIMEOUT_SECONDS,
+    stage: str = "request", timeout: float = QQ_REST_REQUEST_TIMEOUT_SECONDS,  # noqa: ASYNC109  # HTTP transport deadline is also enforced as a total deadline
     secrets: tuple[str, ...] = (),
     before_dispatch: Callable[[], None] | None = None,
     empty_moderation_delete: bool = False,
@@ -193,7 +193,7 @@ async def request_json_response(
 async def request_json(
     client: httpx.AsyncClient, method: str, url: str, *,
     headers: dict[str, str] | None = None, json: dict[str, Any] | None = None,
-    stage: str = "request", timeout: float = QQ_REST_REQUEST_TIMEOUT_SECONDS,
+    stage: str = "request", timeout: float = QQ_REST_REQUEST_TIMEOUT_SECONDS,  # noqa: ASYNC109  # forwards the HTTP request deadline unchanged
     secrets: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Compatibility wrapper: existing callers still receive the same dict."""

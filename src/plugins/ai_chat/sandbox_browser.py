@@ -91,7 +91,7 @@ async def search(engine, query):
     return await public_search(engine, query, _connect_browser)
 
 
-async def wait_for_login(check, *, timeout=LOGIN_CHECK_TIMEOUT_SECONDS, interval=LOGIN_CHECK_POLL_INTERVAL_SECONDS):
+async def wait_for_login(check, *, timeout=LOGIN_CHECK_TIMEOUT_SECONDS, interval=LOGIN_CHECK_POLL_INTERVAL_SECONDS):  # noqa: ASYNC109  # enforces login-check deadline and returns its timeout result
     """A site-specific boolean check; neither QR disappearance nor cookies suffice."""
     if (type(timeout) not in (int,float) or not POSITIVE_DURATION_THRESHOLD_SECONDS<timeout<=LOGIN_CHECK_TIMEOUT_SECONDS
             or type(interval) not in (int,float) or not POSITIVE_DURATION_THRESHOLD_SECONDS<interval<=MAX_LOGIN_CHECK_POLL_INTERVAL_SECONDS):

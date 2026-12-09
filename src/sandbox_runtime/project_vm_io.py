@@ -27,7 +27,7 @@ async def _journal(method, *args, **kwargs):
 
 
 @asynccontextmanager
-async def host_lock(path, *, timeout=HOST_VM_LOCK_TIMEOUT_SECONDS):
+async def host_lock(path, *, timeout=HOST_VM_LOCK_TIMEOUT_SECONDS):  # noqa: ASYNC109  # file-lock acquisition is timed and cancellation-drained
     # The parent is private to the runtime. Reject special files before opening.
     try:
         info = path.lstat()

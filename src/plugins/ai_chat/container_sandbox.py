@@ -234,7 +234,7 @@ class WorkspaceSandboxManager:
                 yield
 
     @asynccontextmanager
-    async def io_lock(self, sandbox_id: str, *, timeout: int = IO_LOCK_TIMEOUT_SECONDS):
+    async def io_lock(self, sandbox_id: str, *, timeout: int = IO_LOCK_TIMEOUT_SECONDS):  # noqa: ASYNC109  # bounds cancellation-safe host-lock acquisition
         from src.sandbox_runtime.project_vm_io import host_lock
 
         self._directory(sandbox_id)
@@ -348,16 +348,16 @@ class WorkspaceSandboxManager:
         raise NotImplementedError
 
     async def _guest_exec_raw(
-        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,
+        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,  # noqa: ASYNC109  # carries the guest command deadline through the broker protocol
         input_bytes: bytes | None = None,
     ) -> tuple[int, bytes, bytes]:
         raise NotImplementedError
 
-    async def _wait_guest(self, sandbox_id: str, *, timeout: int = DEFAULT_GUEST_READY_TIMEOUT_SECONDS) -> None:
+    async def _wait_guest(self, sandbox_id: str, *, timeout: int = DEFAULT_GUEST_READY_TIMEOUT_SECONDS) -> None:  # noqa: ASYNC109  # readiness deadline bounds polling and each probe
         raise NotImplementedError
 
     async def _guest_exec(
-        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,
+        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,  # noqa: ASYNC109  # forwards the guest command deadline unchanged
         input_bytes: bytes | None = None,
     ) -> tuple[int, bytes, bytes]:
         if sandbox_id in self._conversation_guests:
@@ -972,7 +972,7 @@ class ContainerSandboxManager(WorkspaceSandboxManager):
         super().__init__(root=root, **options)
         self.broker = broker
 
-    async def _broker(self, request, stdin=b"", *, timeout=DEFAULT_BROKER_TIMEOUT_SECONDS):
+    async def _broker(self, request, stdin=b"", *, timeout=DEFAULT_BROKER_TIMEOUT_SECONDS):  # noqa: ASYNC109  # bounds the broker request and carries its deadline
         from src.sandbox_runtime.source_fence import assert_sandbox_source
 
         await assert_sandbox_source()
@@ -1020,7 +1020,7 @@ class ContainerSandboxManager(WorkspaceSandboxManager):
         await self._broker({"op": "remove", "sid": sandbox_id})
 
     async def _guest_exec_raw(
-        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,
+        self, sandbox_id: str, path: str, args: list[str], *, timeout: int = DEFAULT_GUEST_COMMAND_TIMEOUT_SECONDS,  # noqa: ASYNC109  # carries the guest command deadline through the broker protocol
         input_bytes: bytes | None = None,
     ) -> tuple[int, bytes, bytes]:
         header, out, err = await self._broker(
@@ -1029,7 +1029,7 @@ class ContainerSandboxManager(WorkspaceSandboxManager):
         )
         return int(header.get("code", -1)), out, err
 
-    async def _wait_guest(self, sandbox_id: str, *, timeout: int = DEFAULT_GUEST_READY_TIMEOUT_SECONDS) -> None:
+    async def _wait_guest(self, sandbox_id: str, *, timeout: int = DEFAULT_GUEST_READY_TIMEOUT_SECONDS) -> None:  # noqa: ASYNC109  # readiness deadline bounds polling and each probe
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:

@@ -16,7 +16,7 @@ _GUARDED_WAIT_TIMEOUT_SECONDS = 45
 _GUARDED_WAIT_CHECK_INTERVAL_SECONDS = 0.2
 
 
-async def guarded_wait(awaitable, current, *, timeout=_GUARDED_WAIT_TIMEOUT_SECONDS,
+async def guarded_wait(awaitable, current, *, timeout=_GUARDED_WAIT_TIMEOUT_SECONDS,  # noqa: ASYNC109  # owns the bounded wait and cancellation drain
                        interval=_GUARDED_WAIT_CHECK_INTERVAL_SECONDS):
     task = asyncio.create_task(awaitable)  # noqa: TID251  # guarded_wait returns its result or cancels/drains it in finally
     try:

@@ -55,7 +55,7 @@ def audio_format(data):
     raise MediaDenied('audio_format_unavailable')
 
 
-async def _process(argv, current, timeout):
+async def _process(argv, current, timeout):  # noqa: ASYNC109  # bounds subprocess streaming and cancellation cleanup
     await current()
     process = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE,
                                                   stderr=asyncio.subprocess.DEVNULL)

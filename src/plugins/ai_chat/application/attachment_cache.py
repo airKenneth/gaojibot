@@ -101,7 +101,7 @@ class AttachmentCache:
             temporary.unlink(missing_ok=True)
 
     async def wait_for_message(
-        self, endpoint, canonical_id, *, timeout=ATTACHMENT_PREPARATION_WAIT_TIMEOUT_SECONDS
+        self, endpoint, canonical_id, *, timeout=ATTACHMENT_PREPARATION_WAIT_TIMEOUT_SECONDS  # noqa: ASYNC109  # bounds preparation wait and maps expiry to pending
     ):
         """Finite preparation wait; failed/cancelled jobs never fall back to CDN."""
         try:

@@ -92,7 +92,7 @@ async def search_web(
 
 
 async def _search_query(client: httpx.AsyncClient, query: str, limit: int,
-                        timeout: int, api_key: str, browser) -> list[SearchResult] | None:
+                        timeout: int, api_key: str, browser) -> list[SearchResult] | None:  # noqa: ASYNC109  # provider request budget is bounded per attempt
     previous = "none"
     async with _QUERY_SLOTS:
         for provider in ("exa", "browser", "bocha"):
