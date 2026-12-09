@@ -51,7 +51,9 @@ class PreparedToken:
 
     def is_valid(self) -> bool:
         proof = _prepared_tokens.get(self)
-        owner = proof.owner() if proof is not None else None
+        if proof is None:
+            return False
+        owner = proof.owner()
         return bool(owner is not None and owner._generation == proof.generation
                     and owner._token == proof.value and proof.value != owner._invalidated_token
                     and owner._clock() < min(proof.expires_at, owner._expires_at))
@@ -119,9 +121,10 @@ class TokenManager:
     async def get(self) -> str:
         async with self._lock:
             now = self._clock()
-            valid = self._token is not None and self._token != self._invalidated_token and now < self._expires_at
-            if valid and now < max(self._refresh_at, self._retry_at):
-                return self._token
+            token = self._token
+            if (token is not None and token != self._invalidated_token and now < self._expires_at
+                    and now < max(self._refresh_at, self._retry_at)):
+                return token
             if now < self._retry_at and self._last_error:
                 raise self._last_error
             for attempt in range(self._max_attempts):
