@@ -133,7 +133,7 @@ def _png(data):
             elif not 97 <= kind[0] <= 122:
                 raise ImageFormatError('png_variant_unavailable')
         offset = end
-    if not header or not ended or not compressed:
+    if header is None or not ended or not compressed:
         raise ImageFormatError('invalid_png_structure')
     rows, expected, _ = header
     try:

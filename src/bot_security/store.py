@@ -239,7 +239,7 @@ class SecurityStore:
             if payload["action"] == "create":
                 return self._insert_account(db, payload["username"], payload["password_hash"], payload["role"], payload.get("qq_id"), actor["account_id"])
             target = db.execute("SELECT * FROM admin_accounts WHERE account_id=%s", (payload["account_id"],)).fetchone()
-            if not target or target["version"] != payload["expected_version"]:
+            if target is None or target["version"] != payload["expected_version"]:
                 raise SecurityError("账户已经变化，请重新确认", 409)
             new = {**dict(target), **payload["changes"]}
             if new.get('identity_mode', 'legacy_qq') == 'legacy_qq':

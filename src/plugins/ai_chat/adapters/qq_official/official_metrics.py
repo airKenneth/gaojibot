@@ -59,7 +59,7 @@ class OfficialMetrics:
         elif boundary == 'send':
             mode = finite(mode,KINDS,'unknown')
             self.sends.labels(mode,result).inc()
-            if type(seconds) in (int,float) and 0 <= seconds <= 86400:
+            if (type(seconds) is int or type(seconds) is float) and 0 <= seconds <= 86400:
                 self.duration.labels(mode,result).observe(seconds)
         else:
             self.events.labels(boundary,result).inc()

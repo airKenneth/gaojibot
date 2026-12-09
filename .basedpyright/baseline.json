@@ -416,14 +416,6 @@
                 }
             },
             {
-                "code": "reportOptionalOperand",
-                "range": {
-                    "startColumn": 27,
-                    "endColumn": 43,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportArgumentType",
                 "range": {
                     "startColumn": 8,
@@ -1358,32 +1350,6 @@
                 "range": {
                     "startColumn": 220,
                     "endColumn": 224,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/plugins/ai_chat/adapters/qq_official/official_metrics.py": [
-            {
-                "code": "reportOperatorIssue",
-                "range": {
-                    "startColumn": 48,
-                    "endColumn": 69,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalOperand",
-                "range": {
-                    "startColumn": 53,
-                    "endColumn": 60,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 58,
-                    "endColumn": 65,
                     "lineCount": 1
                 }
             }

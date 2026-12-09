@@ -94,13 +94,14 @@ def decode_message(dispatch: Dispatch, identity: DiscordIdentity, now: int) -> D
             logger.info("Ignoring unknown or unsupported Discord guild channel")
             return None
         kind = "group"
+        native_conversation_id = message.guild_id + '/' + message.channel_id
     else:
         if channel and (channel.type != 1 or channel.guild_id is not None):
             logger.info("Ignoring unsupported Discord private channel")
             return None
         kind = "private"
-    endpoint = EndpointKey(identity.account, kind,
-                           message.guild_id + '/' + message.channel_id if kind == 'group' else message.channel_id)
+        native_conversation_id = message.channel_id
+    endpoint = EndpointKey(identity.account, kind, native_conversation_id)
     actor = ActorKey(identity.account, "user", "", message.author.id)
     if kind == "private":
         if not identity.host_owner(actor):
