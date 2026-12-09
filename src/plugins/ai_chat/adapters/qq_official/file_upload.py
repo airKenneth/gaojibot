@@ -161,7 +161,10 @@ class FileUploader:
                             raise FileUploadError("上传未确认，远端结果未知，请先核实，不要直接重复上传。") from None
                         logger.warning("QQ upload bytes=%d elapsed=%.2f result=rejected code=%s",
                                        size, time.monotonic() - started, error.code)
-                        detail = _UPLOAD_REASONS.get(error.code, f"腾讯未接受文件上传（{error.category}）。")
+                        detail = f"腾讯未接受文件上传（{error.category}）。"
+                        error_code = error.code
+                        if error_code is not None:
+                            detail = _UPLOAD_REASONS.get(error_code, detail)
                         raise FileUploadError(f"{detail}（错误码：{error.code or error.status}）") from None
                     except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
                         logger.warning("QQ upload bytes=%d elapsed=%.2f result=failed error=%s",

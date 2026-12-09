@@ -564,24 +564,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/adapters/qq_official/file_upload.py": [
-            {
-                "code": "reportCallIssue",
-                "range": {
-                    "startColumn": 33,
-                    "endColumn": 97,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 53,
-                    "endColumn": 63,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/adapters/qq_official/host_config.py": [
             {
                 "code": "reportArgumentType",

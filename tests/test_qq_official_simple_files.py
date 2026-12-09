@@ -146,6 +146,14 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(FileUploadError, "200 MB"):
             await uploader.upload(ENDPOINT, b"x" * (MAX_FILE_BYTES + 1), "huge.bin")
 
+    async def test_platform_error_without_code_uses_category_detail(self):
+        rest = SimpleNamespace(request=AsyncMock(side_effect=QQAPIError(
+            "platform_rejected", accepted=False, status=400,
+        )))
+        uploader = FileUploader(rest, client=SimpleNamespace())
+        with self.assertRaisesRegex(FileUploadError, "腾讯未接受文件上传（platform_rejected）"):
+            await uploader.upload(ENDPOINT, b"TEST", "report.txt")
+
     async def test_one_based_ten_plus_parts_and_large_image_multipart_and_no_daily_cap(self):
         # 12 parts with 1-based string indices ("1".."12") must sort numerically and slice from offset 0
         block_size = 512 * 1024
