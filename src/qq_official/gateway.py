@@ -534,6 +534,119 @@ class GatewayConnection:
             finally:
                 self._socket = None
 
+    async def _run_attempt(
+        self,
+        on_dispatch: Callable[[dict], Awaitable[None]],
+    ) -> tuple[ClosePolicy | None, GatewayDisconnected]:
+        self.state = "connecting"
+        self._ready_at = None
+        policy = None
+        failure = GatewayDisconnected(1000)
+        try:
+            url = await self._gateway()
+            if self._stop.is_set():
+                return policy, failure
+            await self._session(url, on_dispatch)
+        except QQAPIError as exc:
+            self.last_rest_error = {"category": exc.category, "status": exc.status,
+                                    "code": exc.code, "stage": exc.stage}
+            self.last_close_code = None
+            retry_delay = 0.0
+            if (exc.category == "rate_limited"
+                    and isinstance(exc.retry_after, (int, float))
+                    and not isinstance(exc.retry_after, bool)
+                    and math.isfinite(exc.retry_after)):
+                retry_delay = max(0.0, exc.retry_after)
+            # RestClient invalidated only the token used by this HTTP request.
+            # Do not invalidate a newer token or discard a valid gateway session.
+            policy = ClosePolicy(
+                "http_auth_retry" if exc.category == "authentication" else "resume",
+                f"rest_{exc.category}", minimum_delay=retry_delay)
+        except GatewaySequenceGap:
+            # A missing local frame is not a server 4007 rejection.
+            # Preserve the durable point so Resume can replay the gap.
+            self.last_close_code = None
+            policy = ClosePolicy("resume", "noncontiguous_dispatch", True)
+        except GatewayBackpressureError:
+            self.reason = "dispatch_queue_overflow"
+            raise
+        except GatewayCallbackError:
+            self.reason = "durable_callback_failed"
+            raise
+        except GatewayDisconnected as exc:
+            failure = exc
+        except GatewayError:
+            self.reason = "gateway_protocol_error"
+            raise
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001  # report safe network summary and reconnect
+            # Network/HTTP details may contain credential-bearing URLs.
+            frames = " > ".join(
+                f"{frame.name}:{frame.lineno}"
+                for frame in traceback.extract_tb(exc.__traceback__)[-6:])
+            logger.warning("QQ gateway failed: %s at %s", type(exc).__name__, frames)
+            failure = GatewayDisconnected(1006)
+        return policy, failure
+
+    async def _reconnect(
+        self,
+        policy: ClosePolicy | None,
+        failure: GatewayDisconnected,
+        attempts: int,
+        auth_failures: int,
+    ) -> tuple[int, int, bool]:
+        if self._stop.is_set():
+            return attempts, auth_failures, True
+        if policy is None:
+            self.last_close_code = failure.code
+            policy = classify_close_code(failure.code)
+        self.reason = policy.reason
+        logger.warning("QQ gateway reconnect: reason=%s close_code=%s attempt=%s",
+                       policy.reason, self.last_close_code, attempts)
+        if policy.gap:
+            self.message_gap_at = self.clock()
+        if policy.action == "stop":
+            return attempts, auth_failures, True
+        if policy.action in {"refresh", "http_auth_retry"}:
+            auth_failures += 1
+            if auth_failures >= self.max_auth_failures:
+                self.reason = "authentication_retry_exhausted"
+                return attempts, auth_failures, True
+            if policy.action == "refresh":
+                result = self.rest_client.token_manager.invalidate(self._authenticated_token)
+                if inspect.isawaitable(result):
+                    await result
+        if policy.action in ("identify", "refresh"):
+            await self._clear_checkpoint()
+        # Brief READY-then-close loops must still exhaust the budget.
+        stable = (
+            self._ready_at is not None
+            and self.clock() - self._ready_at >= _QQ_GATEWAY_STABLE_SESSION_RESET_SECONDS
+        )
+        if stable:
+            attempts = auth_failures = 0
+        if self.max_reconnects is not None and attempts >= self.max_reconnects:
+            self.reason = "reconnect_budget_exhausted"
+            return attempts, auth_failures, True
+        # Events sent while disconnected are lost, so the first Resume
+        # after a stable session does not wait.
+        base = (
+            _QQ_GATEWAY_STABLE_RESUME_DELAY_SECONDS
+            if stable and policy.action == "resume"
+            else min(
+                _QQ_GATEWAY_MAX_RECONNECT_DELAY_SECONDS,
+                2.0 ** min(attempts, _QQ_GATEWAY_RECONNECT_MAX_BACKOFF_EXPONENT),
+            )
+        )
+        delay = max(policy.minimum_delay, base * (
+            _QQ_GATEWAY_RECONNECT_JITTER_BASE_RATIO
+            + _QQ_GATEWAY_RECONNECT_JITTER_RANGE_RATIO * self.random()
+        ))
+        attempts += 1
+        await self._pause(delay)
+        return attempts, auth_failures, False
+
     async def run(self, on_dispatch: Callable[[dict], Awaitable[None]]) -> None:
         if self._running:
             raise GatewayError("gateway already running")
@@ -542,104 +655,12 @@ class GatewayConnection:
         attempts = auth_failures = 0
         try:
             while not self._stop.is_set():
-                self.state = "connecting"
-                self._ready_at = None
-                policy = None
-                failure = GatewayDisconnected(1000)
-                try:
-                    url = await self._gateway()
-                    if self._stop.is_set():
-                        break
-                    await self._session(url, on_dispatch)
-                    if self._stop.is_set():
-                        break
-                except QQAPIError as exc:
-                    self.last_rest_error = {"category": exc.category, "status": exc.status,
-                                            "code": exc.code, "stage": exc.stage}
-                    self.last_close_code = None
-                    retry_delay = 0.0
-                    if (exc.category == "rate_limited"
-                            and isinstance(exc.retry_after, (int, float))
-                            and not isinstance(exc.retry_after, bool)
-                            and math.isfinite(exc.retry_after)):
-                        retry_delay = max(0.0, exc.retry_after)
-                    # RestClient invalidated only the token used by this HTTP
-                    # request. Do not invalidate a newer concurrent token or
-                    # discard a valid gateway session because discovery failed.
-                    policy = ClosePolicy(
-                        "http_auth_retry" if exc.category == "authentication" else "resume",
-                        f"rest_{exc.category}", minimum_delay=retry_delay)
-                except GatewaySequenceGap:
-                    # A missing local frame is not a server 4007 rejection.
-                    # Preserve the durable point so Resume can replay the gap.
-                    self.last_close_code = None
-                    policy = ClosePolicy("resume", "noncontiguous_dispatch", True)
-                except GatewayBackpressureError:
-                    self.reason = "dispatch_queue_overflow"
-                    raise
-                except GatewayCallbackError:
-                    self.reason = "durable_callback_failed"
-                    raise
-                except GatewayDisconnected as exc:
-                    failure = exc
-                except GatewayError:
-                    self.reason = "gateway_protocol_error"
-                    raise
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:  # noqa: BLE001  # report a safe network summary and reconnect the gateway session
-                    # Network/HTTP details may contain credential-bearing URLs.
-                    frames = " > ".join(
-                        f"{frame.name}:{frame.lineno}"
-                        for frame in traceback.extract_tb(exc.__traceback__)[-6:])
-                    logger.warning("QQ gateway failed: %s at %s", type(exc).__name__, frames)
-                    failure = GatewayDisconnected(1006)
-                if self._stop.is_set():
-                    break
-                if policy is None:
-                    self.last_close_code = failure.code
-                    policy = classify_close_code(failure.code)
-                self.reason = policy.reason
-                logger.warning("QQ gateway reconnect: reason=%s close_code=%s attempt=%s",
-                            policy.reason, self.last_close_code, attempts)
-                if policy.gap:
-                    self.message_gap_at = self.clock()
-                if policy.action == "stop":
-                    break
-                if policy.action in {"refresh", "http_auth_retry"}:
-                    auth_failures += 1
-                    if auth_failures >= self.max_auth_failures:
-                        self.reason = "authentication_retry_exhausted"
-                        break
-                    if policy.action == "refresh":
-                        result = self.rest_client.token_manager.invalidate(self._authenticated_token)
-                        if inspect.isawaitable(result):
-                            await result
-                if policy.action in ("identify", "refresh"):
-                    await self._clear_checkpoint()
-                # Brief READY-then-close loops must still exhaust the budget.
-                stable = self._ready_at is not None and self.clock() - self._ready_at >= _QQ_GATEWAY_STABLE_SESSION_RESET_SECONDS
-                if stable:
-                    attempts = auth_failures = 0
-                if self.max_reconnects is not None and attempts >= self.max_reconnects:
-                    self.reason = "reconnect_budget_exhausted"
-                    break
-                # Events sent while disconnected are lost, so the first Resume
-                # after a stable session does not wait.
-                base = (
-                    _QQ_GATEWAY_STABLE_RESUME_DELAY_SECONDS
-                    if stable and policy.action == "resume"
-                    else min(
-                        _QQ_GATEWAY_MAX_RECONNECT_DELAY_SECONDS,
-                        2.0 ** min(attempts, _QQ_GATEWAY_RECONNECT_MAX_BACKOFF_EXPONENT),
-                    )
+                policy, failure = await self._run_attempt(on_dispatch)
+                attempts, auth_failures, finished = await self._reconnect(
+                    policy, failure, attempts, auth_failures
                 )
-                delay = max(policy.minimum_delay, base * (
-                    _QQ_GATEWAY_RECONNECT_JITTER_BASE_RATIO
-                    + _QQ_GATEWAY_RECONNECT_JITTER_RANGE_RATIO * self.random()
-                ))
-                attempts += 1
-                await self._pause(delay)
+                if finished:
+                    break
         finally:
             self.state = "closed"
             if self._stop.is_set():
