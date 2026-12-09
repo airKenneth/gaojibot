@@ -2946,16 +2946,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/global_interest.py": [
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 54,
-                    "endColumn": 62,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/identity.py": [
             {
                 "code": "reportArgumentType",

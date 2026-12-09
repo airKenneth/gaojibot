@@ -107,11 +107,12 @@ def _parse_feed(data: bytes, source: tuple, now: int) -> list[dict]:
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)", text, re.IGNORECASE):
         raise ValueError("rss_dtd_forbidden")
     root = ET.fromstring(text)
-    if root.tag != "rss" or root.find("channel") is None:
+    channel = root.find("channel")
+    if root.tag != "rss" or channel is None:
         raise ValueError("invalid_rss")
     name, _url, host, base_tags = source
     found = []
-    for index, item in enumerate(root.find("channel").iterfind("item")):
+    for index, item in enumerate(channel.iterfind("item")):
         if index >= MAX_INSPECTED or len(found) >= MAX_ITEMS_PER_SOURCE:
             break
         title = " ".join((item.findtext("title") or "").split())[:240]
