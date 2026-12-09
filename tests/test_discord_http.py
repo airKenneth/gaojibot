@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from unittest.mock import patch
 
 import httpx
 
@@ -34,6 +35,11 @@ class DiscordRestTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.fake.download_auth)
         self.assertEqual(self.fake.requests[-2]["path"], "/channels/TEST_CHANNEL/typing")
         self.assertEqual(self.fake.requests[-1]["method"], "DELETE")
+
+    async def test_guild_list_rejects_non_array_json(self):
+        with patch.object(self.client, "_request", return_value=None), \
+                self.assertRaisesRegex(ValueError, "Discord /users/@me/guilds returned an invalid JSON array"):
+            await self.client.guilds()
 
     async def test_guild_list_pagination(self):
         page = [{"id": f"TEST_GUILD_{i}", "name": "TEST_GUILD_NAME"} for i in range(200)]

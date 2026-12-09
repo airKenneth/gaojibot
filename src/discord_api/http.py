@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass, field, replace
 import json
 import time
+from typing import Any
 
 import httpx
 
@@ -16,6 +17,18 @@ from .events import Guild, GuildSummary, Message, User, parse_channel, parse_gui
 DISCORD_HTTP_TRANSPORT_TIMEOUT_SECONDS = 30
 # Bound complete HTTP exchanges, including response-body transfer.
 DISCORD_HTTP_EXCHANGE_DEADLINE_SECONDS = 30
+
+
+def _json_array(value: Any, route: str) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+        raise ValueError(f"Discord {route} returned an invalid JSON array")
+    return value
+
+
+def _json_object(value: Any, route: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"Discord {route} returned an invalid JSON object")
+    return value
 
 
 @dataclass(frozen=True)
@@ -104,7 +117,9 @@ class RestClient:
 
     async def current_user(self) -> User:
         """Call before starting the gateway: a rejected token must stop startup."""
-        return parse_user(await self._request("GET", "/users/@me", "/users/@me"))
+        route = "/users/@me"
+        result = await self._request("GET", route, route)
+        return parse_user(_json_object(result, route))
 
     async def guilds(self) -> tuple[GuildSummary, ...]:
         result = []
@@ -113,7 +128,9 @@ class RestClient:
             params = {"limit": 200}
             if after is not None:
                 params["after"] = after
-            page = await self._request("GET", "/users/@me/guilds", "/users/@me/guilds", params=params)
+            page = _json_array(await self._request(
+                "GET", "/users/@me/guilds", "/users/@me/guilds", params=params
+            ), "/users/@me/guilds")
             result.extend(GuildSummary(item["id"], item["name"]) for item in page)
             if len(page) < 200:
                 return tuple(result)
@@ -121,18 +138,26 @@ class RestClient:
 
     async def guild(self, guild_id: str) -> Guild:
         """A startup snapshot, including roles and channels (also after Resume)."""
-        guild = parse_guild(await self._request("GET", f"/guilds/{guild_id}", "/guilds/{guild_id}", guild_id))
-        channels = await self._request("GET", f"/guilds/{guild_id}/channels", "/guilds/{guild_id}/channels", guild_id)
+        route = "/guilds/{guild_id}"
+        guild_data = await self._request("GET", f"/guilds/{guild_id}", route, guild_id)
+        guild = parse_guild(_json_object(guild_data, route))
+        route = "/guilds/{guild_id}/channels"
+        channels = _json_array(await self._request(
+            "GET", f"/guilds/{guild_id}/channels", route, guild_id
+        ), route)
         return replace(guild, channels=tuple(parse_channel(item) for item in channels))
 
     async def channel_messages(self, channel_id: str, *, after: str) -> list[dict]:
         """At most 100 raw messages after `after`, in Discord's order; read-back sorts them."""
-        return await self._request("GET", f"/channels/{channel_id}/messages", "/channels/{channel_id}/messages",
-                                   channel_id, params={"after": after, "limit": 100})
+        route = "/channels/{channel_id}/messages"
+        result = await self._request("GET", f"/channels/{channel_id}/messages", route,
+                                     channel_id, params={"after": after, "limit": 100})
+        return _json_array(result, route)
 
     async def guild_member(self, guild_id: str, user_id: str) -> dict:
-        return await self._request("GET", f"/guilds/{guild_id}/members/{user_id}",
-                                   "/guilds/{guild_id}/members/{user_id}", guild_id)
+        route = "/guilds/{guild_id}/members/{user_id}"
+        result = await self._request("GET", f"/guilds/{guild_id}/members/{user_id}", route, guild_id)
+        return _json_object(result, route)
 
     async def create_message(self, channel_id: str, content: str, *, nonce: str,
                              allowed_mentions: dict, reply_to: str | None = None,
@@ -152,9 +177,10 @@ class RestClient:
                  **({"description": upload.description} if upload.description is not None else {})}
                 for i, upload in enumerate(attachments)
             ]
-        result = await self._request("POST", f"/channels/{channel_id}/messages", "/channels/{channel_id}/messages",
+        route = "/channels/{channel_id}/messages"
+        result = await self._request("POST", f"/channels/{channel_id}/messages", route,
                                      channel_id, payload=payload, uploads=attachments)
-        return parse_message(result)
+        return parse_message(_json_object(result, route))
 
     async def delete_message(self, channel_id: str, message_id: str) -> None:
         await self._request("DELETE", f"/channels/{channel_id}/messages/{message_id}",
