@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import json
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from src.discord_api.http import RestClient
 from src.plugins.ai_chat.adapters.discord.files import FileUploader
@@ -14,7 +14,7 @@ from src.plugins.ai_chat.adapters.discord.sender import DiscordSender
 from src.plugins.ai_chat.adapters.discord.vm import VMHTTP, system_input, vm_sessions
 from src.plugins.ai_chat.background_tools import ContainerToolSession
 from src.plugins.ai_chat.config import settings
-from src.plugins.ai_chat.application.vm_api import VMWriteAdmission
+from src.plugins.ai_chat.application.vm_api import VMDenied, VMWriteAdmission
 from src.plugins.ai_chat.delivery import DeliveryStore
 from src.plugins.ai_chat.delivery_types import OutboxInvariantError
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
@@ -63,6 +63,18 @@ class DiscordVMOutboxTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         result = json.loads(await session.execute_tool('units_wake', {'text': 'TEST_WAKE'}))
         self.assertTrue(result['accepted'])
         units.wake.assert_awaited_once_with(scope, 'TEST_WAKE', unit='')
+
+    async def test_missing_bot_identity_fails_with_context(self):
+        _, delivery = self.http._enqueue_say(
+            self.source, generation=0, request_id='TEST_NO_IDENTITY', text='TEST_TEXT'
+        )
+        with patch('src.plugins.ai_chat.platform_delivery.outbox.snapshot', return_value=None), \
+                self.assertRaisesRegex(OutboxInvariantError, 'bot_identity_unavailable'):
+            self.outbox.prepare(self.token, delivery)
+        with self.sessions.transaction() as cursor, \
+                patch('src.plugins.ai_chat.adapters.discord.vm.snapshot', return_value=None), \
+                self.assertRaisesRegex(VMDenied, 'bot_identity_unavailable'):
+            self.http._check(cursor, self.source, 0)
 
     async def test_vm_say_uses_proof_and_revocation_is_checked_at_send(self):
         actor = self.rows('SELECT bot_native_id FROM platform_accounts')[0]

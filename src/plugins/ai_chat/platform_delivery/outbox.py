@@ -292,6 +292,8 @@ class OutboxStore:
                 return wire
             wire_digest = digest(wire)
             author = snapshot(cursor, endpoint.account)
+            if author is None:
+                raise OutboxInvariantError("bot_identity_unavailable")
             fields = dict(account_key=token.account_key, endpoint_key=endpoint.key, fencing_epoch=token.epoch,
                 endpoint_generation=row["endpoint_generation"], route_epoch=row["route_epoch"],
                 capability_revision=route["capability_revision"], bot_actor_key=author.bot_actor.key,

@@ -720,16 +720,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/adapters/discord/vm.py": [
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 58,
-                    "endColumn": 67,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/adapters/qq_official/codec.py": [
             {
                 "code": "reportArgumentType",
@@ -3969,30 +3959,6 @@
             }
         ],
         "./src/plugins/ai_chat/platform_delivery/outbox.py": [
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 87,
-                    "endColumn": 96,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 43,
-                    "endColumn": 49,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 80,
-                    "endColumn": 88,
-                    "lineCount": 1
-                }
-            },
             {
                 "code": "reportOptionalMemberAccess",
                 "range": {

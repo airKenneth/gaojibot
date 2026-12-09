@@ -42,7 +42,10 @@ class VMHTTP(SharedVMHTTP):
         self.sessions.check(cursor, current)
         if self.lifecycle.api.actions._capture(cursor, current) != generation:
             raise VMDenied('conversation_stopped_or_replaced')
-        return snapshot(cursor, current.endpoint.account).bot_actor
+        author = snapshot(cursor, current.endpoint.account)
+        if author is None:
+            raise VMDenied('bot_identity_unavailable')
+        return author.bot_actor
 
     def _remember(self, cursor, ref, meta):
         plan = cursor.execute('SELECT manifest_json FROM delivery_plans WHERE plan_id=%s', (ref.plan_id,)).fetchone()
