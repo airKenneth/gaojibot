@@ -131,18 +131,7 @@ _GROUP_MEMBER_REASONING_PATTERN = re.compile(
 )
 
 
-def _group_model_overview(
-    catalog: Any,
-    preferences: ModelPreferenceStore | None,
-    reasoning_preferences: ModelPreferenceStore | None,
-    settings: Settings | None,
-    message_ledger: Any,
-    user_profiles: Any = None,
-) -> dict[str, object]:
-    if catalog is None:
-        return {"default": {}, "items": [], "configured": False}
-
-    default_profile = catalog.default
+def _collect_group_ids(settings, message_ledger, user_profiles) -> set[int]:
     group_ids: set[int] = set()
     if settings is not None:
         group_ids.update(settings.enabled_groups)
@@ -166,7 +155,10 @@ def _group_model_overview(
             group_ids.update(user_profiles.group_ids())
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
             pass
+    return group_ids
 
+
+def _collect_group_model_overrides(catalog, preferences, group_ids):
     overrides_by_group: dict[int, dict[int, dict[str, object]]] = {}
     preference_items = preferences.items() if preferences is not None else []
     for conversation_id, stored_preference in preference_items:
@@ -193,7 +185,10 @@ def _group_model_overview(
             "model": resolved.model,
             "recognized": recognized,
         }
+    return overrides_by_group
 
+
+def _collect_group_reasoning_preferences(reasoning_preferences, group_ids):
     reasoning_by_group: dict[int, dict[int, str]] = {}
     member_effort_by_group: dict[int, str] = {}
     reasoning_items = (
@@ -221,6 +216,28 @@ def _group_model_overview(
             group_id = int(default_match.group(1))
             group_ids.add(group_id)
             member_effort_by_group[group_id] = normalized_effort
+    return reasoning_by_group, member_effort_by_group
+
+
+def _group_model_overview(
+    catalog: Any,
+    preferences: ModelPreferenceStore | None,
+    reasoning_preferences: ModelPreferenceStore | None,
+    settings: Settings | None,
+    message_ledger: Any,
+    user_profiles: Any = None,
+) -> dict[str, object]:
+    if catalog is None:
+        return {"default": {}, "items": [], "configured": False}
+
+    default_profile = catalog.default
+    group_ids = _collect_group_ids(settings, message_ledger, user_profiles)
+    overrides_by_group = _collect_group_model_overrides(
+        catalog, preferences, group_ids
+    )
+    reasoning_by_group, member_effort_by_group = (
+        _collect_group_reasoning_preferences(reasoning_preferences, group_ids)
+    )
 
     rows: list[dict[str, object]] = []
     admin_user_ids = set(
