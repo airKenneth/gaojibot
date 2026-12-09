@@ -1,0 +1,99 @@
+# gaoji 系统架构
+
+本文描述仓库当前实现中的服务边界和数据流。架构取舍见 [`docs/adr/`](adr/README.md)；容器隔离细节见 [`container-sandbox.md`](container-sandbox.md)。
+
+## 系统数据流
+
+```text
+QQ 官方网关 ─┐
+             ├─ 平台 adapter：身份、路由、账号租约与 ingress
+Discord 网关 ┘                     │
+                                   ▼
+                     共享 inbox / turn execution
+                                   │
+              消息账本与上下文 ─ TurnConsumer
+                                   │
+                              PlatformChat
+                                   │
+                ModelCatalog → LLMGateway → Agent Loop
+                                   │
+                   tool policy → host-side tools
+                                   │
+                            turn handoff
+                                   ▼
+                  共享 Outbox / 平台 sender
+                                   │
+                          平台投递与回执
+
+          PostgreSQL：持久事实、租约、execution 与队列
+          Admin API ─────────────────── React 管理界面
+```
+
+QQ 官方和 Discord 通过各自的 transport 与 adapter 接入；共享 application / platform-delivery 服务负责 turn、执行状态及持久化投递。每个账号仍由它自己的 adapter、身份与 transport 处理；跨平台共用状态模型不把一个平台的权限或身份转交给另一个平台。
+
+## 启动与生命周期
+
+`bot.py` 进入 `platform_entrypoint.serve()`，启动 ASGI 应用。`application_runtime.create_application()` 先创建 FastAPI 外壳；数据库和账号资源在 ASGI lifespan 的 `OfficialApplicationRuntime.start()` 中建立。启动时构造唯一的共享 `AppContext`，注册 HTTP surfaces，再按配置启动 QQ 官方和 Discord account adapter，并启动共享后台 worker。关闭时先停止账号 ingress，再停止受 supervisor 管理的后台任务，等待活动 turn 结束，最后关闭共享服务、数据库调用队列和 PostgreSQL pool。
+
+`AppContext.accounts` 是进程内已有账号实例的索引，不负责动态发现或创建账号。账号 adapter 拥有 transport、账号租约和平台服务；application 拥有共享 `JobGateway`、sandbox lifecycle router、公共存储和最终关闭顺序。资源创建失败时由 `application_construction` 负责按生命周期关闭已取得资源。
+
+## 平台边界与 turn
+
+`platform_types.py` 定义账号、endpoint、actor、inbound message 与 send request 等共享值；平台 adapter 负责把平台事件归一化，并保留平台自己的认证、权限和路由校验。QQ 官方 transport 位于 `src/qq_official/`，Discord transport 位于 `src/discord_api/`；平台专属实现分别位于 `adapters/qq_official/` 和 `adapters/discord/`。
+
+入站消息进入平台 inbox 后，由共享执行服务在账号 lease / fencing 约束下准备和消费 turn。`TurnConsumer` 载入并校验执行输入，调用 `PlatformChatService`。它选择模型 profile、准备上下文和工具，并进入 `agent_loop`。工具策略与执行发生在宿主侧；模型输出不是授权。完成的回复通过 `TurnPlatform` 绑定到原 execution，再写入共享 Outbox；平台 sender 执行 transport 调用并保存回执。发送结果不明确时，不能仅凭等待超时认定未执行或自动重放。
+
+消息原文保存在账本；连续上下文、召回、任务、执行 journal 和 delivery 状态由各自的 application/storage 服务管理。派生摘要或索引不替代原始事实。
+
+## 模型、任务与沙盒
+
+`ModelCatalog` 解析当前配置的 provider/profile；`LLMGateway` 封装模型协议；`agent_loop` 执行模型—工具循环。`tools/registry.py` 根据 host-owned `ToolContext` 和 `tool_policy.py` 注册、授权及限时执行工具。
+
+`BackgroundTaskSupervisor` 是应用生命周期内无结果后台任务的托管入口；结构化任务由其作用域或拥有它的对象负责等待、取消和异常处理。可恢复的 durable job 由 PostgreSQL job store 和 worker 驱动。VM、文件及 browser 操作经过 application service 和 `sandbox_runtime` 的宿主接口进入受隔离容器；敏感凭据留在宿主侧，不传入可执行任意命令的沙盒。
+
+## 管理与持久化
+
+`admin.py` 装配管理 API；`admin-ui/` 是对应的 React 界面。管理接口通过 application services 读取或修改其明确拥有的状态，审计、授权和后台运行状态由服务端负责。
+
+`src/bot_storage/` 提供 PostgreSQL 访问和 schema 管理，迁移位于 `migrations/`。数据库配置决定 schema；不要仅凭产品名或本地测试配置推断部署 schema。文件、媒体、沙盒工作区等有各自的存储与清理路径。
+
+## 代码边界
+
+| 路径 | 当前职责 |
+| --- | --- |
+| `bot.py` | 加载 dotenv 并进入服务入口 |
+| `src/plugins/ai_chat/platform_entrypoint.py` | 创建并运行 ASGI 应用 |
+| `src/plugins/ai_chat/application_runtime.py` | 应用 lifespan、共享 context 与已配置账号的启动/关闭 |
+| `src/plugins/ai_chat/runtime.py` | `AppContext`、共享资源装配及 shutdown |
+| `src/plugins/ai_chat/application_construction.py` | 构造期间的资源登记、回滚与所有权转移 |
+| `src/plugins/ai_chat/application/accounts.py` | 进程内账号实例与服务字段 |
+| `src/plugins/ai_chat/adapters/qq_official/composition.py` | QQ 官方账号接入 application |
+| `src/plugins/ai_chat/adapters/discord/composition.py` | Discord 账号接入 application |
+| `src/plugins/ai_chat/adapters/qq_official/runtime.py` | QQ 官方连接、账号租约与 ingress 生命周期 |
+| `src/plugins/ai_chat/adapters/discord/runtime.py` | Discord 连接、账号租约与 ingress 生命周期 |
+| `src/plugins/ai_chat/platform_types.py` | 平台间共享的类型化值对象 |
+| `src/plugins/ai_chat/platform_delivery/inbox.py` | 共享持久 ingress 存储 |
+| `src/plugins/ai_chat/platform_delivery/executions.py` | durable turn execution 和 execution binding |
+| `src/plugins/ai_chat/platform_delivery/lease.py` | 账号 lease 与 fencing |
+| `src/plugins/ai_chat/platform_delivery/turn_platform.py` | 共享 turn readiness、结果 handoff 与 delivery binding |
+| `src/plugins/ai_chat/platform_delivery/outbox.py` | 共享持久 Outbox |
+| `src/plugins/ai_chat/adapters/qq_official/sender.py` | QQ 官方 Outbox sender |
+| `src/plugins/ai_chat/adapters/discord/sender.py` | Discord Outbox sender |
+| `src/plugins/ai_chat/application/turn_consumer.py` | 执行共享持久 turn |
+| `src/plugins/ai_chat/application/platform_chat.py` | 平台无关聊天流程和工具调用 |
+| `src/plugins/ai_chat/ledger.py` | 入站及对话消息事实 |
+| `src/plugins/ai_chat/conversation_window.py` | turn 上下文窗口 |
+| `src/plugins/ai_chat/model_catalog.py` | 模型 profile 解析与选择 |
+| `src/plugins/ai_chat/llm_gateway.py` | provider 请求与流协议边界 |
+| `src/plugins/ai_chat/agent_loop.py` | 模型响应、工具调用及 turn 内循环 |
+| `src/plugins/ai_chat/tool_policy.py` | host-owned 工具执行策略 |
+| `src/plugins/ai_chat/tools/registry.py` | 工具定义与执行注册 |
+| `src/plugins/ai_chat/lifecycle.py` | 后台任务监督与关闭 |
+| `src/plugins/ai_chat/application_workers.py` | 共享后台 worker 启动 |
+| `src/plugins/ai_chat/workers/durable_jobs.py` | durable job worker |
+| `src/bot_storage/database.py` | PostgreSQL pool、连接和 schema 接口 |
+| `src/qq_official/gateway.py` | QQ 官方 gateway transport |
+| `src/discord_api/gateway.py` | Discord gateway transport |
+| `src/sandbox_runtime/container_broker.py` | 容器进程执行与 IO 生命周期 |
+| `src/plugins/ai_chat/admin.py` | 管理 API 装配 |
+| `admin-ui/src/App.tsx` | React 管理界面入口 |
