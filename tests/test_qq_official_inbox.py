@@ -1,7 +1,7 @@
 """Real PostgreSQL reception boundaries using an actual dedicated gateway lease."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 import hashlib
 import json
@@ -156,6 +156,28 @@ class OfficialInboxTests(unittest.TestCase):
             member=ActorKey(self.account,'group_member',self.group.native_conversation_id,'TEST_MEMBER')
             self.assertIsNotNone(self.authority.owner_for_actor(cursor,self.group,member))
         self.assertIsNotNone(old.inbox_id)
+
+    def test_missing_account_rows_are_reported_at_checkpoint_boundaries(self):
+        class Cursor:
+            def execute(self, *_args):
+                return self
+
+            def fetchone(self):
+                return None
+
+        cursor = Cursor()
+        checkpoint = self.store.checkpoint(self.token)
+        with patch.object(self.store, 'transaction', side_effect=lambda: nullcontext(cursor)), \
+                patch.object(self.store, 'epoch_guard'):
+            for action in (
+                lambda: self.store.checkpoint(self.token),
+                lambda: self.store.checkpoint_callback(self.token, None),
+                lambda: self.store.checkpoint_callback(self.token, checkpoint),
+                lambda: self.store.accept({'op': 0, 's': 1, 't': 'UNKNOWN', 'd': {}},
+                                          token=self.token, session_id=self.session),
+            ):
+                with self.subTest(action=action), self.assertRaisesRegex(IngressError, 'platform_account_missing'):
+                    action()
 
     def new_identify_session(self):
         self.session = 'TEST_INBOX_SESSION_NEW_IDENTIFY'

@@ -202,6 +202,8 @@ class OfficialInboxStore(shared_inbox.InboxStore):
             self.epoch_guard(cursor, token)
             row = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=%s",
                                  (token.account_key,)).fetchone()
+            if row is None:
+                raise IngressError("platform_account_missing")
             return GatewayCheckpoint(row["session_id"], int(row["durable_seq"])) if row["session_id"] else None
 
     def checkpoint_callback(self, token, checkpoint: GatewayCheckpoint | None):
@@ -210,6 +212,8 @@ class OfficialInboxStore(shared_inbox.InboxStore):
             if checkpoint is None:
                 previous = cursor.execute("SELECT session_id FROM platform_accounts WHERE account_key=%s",
                                           (token.account_key,)).fetchone()
+                if previous is None:
+                    raise IngressError("platform_account_missing")
                 if previous["session_id"] is None:
                     return
                 cursor.execute("""UPDATE platform_accounts SET session_id=NULL,durable_seq=NULL,
@@ -218,6 +222,8 @@ class OfficialInboxStore(shared_inbox.InboxStore):
                 return
             row = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=%s",
                                  (token.account_key,)).fetchone()
+            if row is None:
+                raise IngressError("platform_account_missing")
             if row["session_id"] != checkpoint.session_id:
                 raise IngressError("Official checkpoint session changed")
             cursor.execute("""UPDATE platform_accounts SET durable_seq=GREATEST(durable_seq,%s),updated_at=%s
@@ -251,6 +257,8 @@ class OfficialInboxStore(shared_inbox.InboxStore):
             self.epoch_guard(cursor, token, for_update=True)
             state = cursor.execute("SELECT session_id,durable_seq FROM platform_accounts WHERE account_key=%s",
                                    (account.key,)).fetchone()
+            if state is None:
+                raise IngressError("platform_account_missing")
             if event_type == "READY":
                 if state["session_id"] not in {None, session_id} or dispatch is None or dispatch.data.get("session_id") != session_id:
                     raise IngressError("Official READY does not match checkpoint session")
