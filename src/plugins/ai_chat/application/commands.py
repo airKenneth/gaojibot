@@ -343,18 +343,32 @@ def _task_command(request: ParsedCommand, inbound: InboundMessage, services: Com
     ))
 
 
-async def _read_setting(request, inbound, services, policy, store) -> CommandResult:
+@dataclass(frozen=True)
+class _SettingTarget:
+    model: bool
+    value: str
+    shared: bool
+    group_default: bool
+    global_model: bool
+
+
+def _setting_target(request: ParsedCommand, inbound: InboundMessage, policy: CommandPolicy) -> _SettingTarget:
     model = request.name == "model"
-    default = policy.default_model if model else policy.default_effort
-    options = policy.models if model else policy.efforts
     value = request.argument.strip()
     words = value.split(None, 1)
     keyword = bool(words and words[0].casefold() in {"group", "群默认"})
     if keyword:
         value = words[1].strip() if len(words) == 2 else ""
+    # A shared model: a group's /model is the group's own, elsewhere the host-wide one.
     shared = model and policy.shared_model
     group_default = keyword or (shared and inbound.endpoint.kind == "group")
-    global_model = shared and not group_default
+    return _SettingTarget(model, value, shared, group_default, shared and not group_default)
+
+
+async def _read_setting(inbound, services, policy, store, target: _SettingTarget) -> CommandResult:
+    model, shared, group_default, global_model = target.model, target.shared, target.group_default, target.global_model
+    default = policy.default_model if model else policy.default_effort
+    options = policy.models if model else policy.efforts
     key = conversation_key(inbound)
     target_scope = inbound.endpoint.scope
     if global_model:
@@ -397,19 +411,12 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
     store = services.model_preferences if model else services.reasoning_preferences
     if store is None:
         return CommandResult("unavailable", "配置存储暂时不可用。")
-    value = request.argument.strip()
-    words = value.split(None, 1)
-    keyword = bool(words and words[0].casefold() in {"group", "群默认"})
-    if keyword:
-        value = words[1].strip() if len(words) == 2 else ""
-    # A shared model: a group's /model is the group's own, elsewhere the host-wide one.
-    shared = model and policy.shared_model
-    group_default = keyword or (shared and inbound.endpoint.kind == "group")
-    global_model = shared and not group_default
+    target = _setting_target(request, inbound, policy)
+    value, shared, group_default, global_model = target.value, target.shared, target.group_default, target.global_model
     if group_default and (inbound.endpoint.kind != "group" or (value and not policy.allow_group_default)):
-            if shared:
-                return CommandResult("denied", "本群模型只有 bot 主人和群主、管理员能改，其他人只能查看。")
-            return CommandResult("denied", "宿主未授权修改当前入口的群默认配置。")
+        if shared:
+            return CommandResult("denied", "本群模型只有 bot 主人和群主、管理员能改，其他人只能查看。")
+        return CommandResult("denied", "宿主未授权修改当前入口的群默认配置。")
     read_allowed = policy.allow_model_read if model else policy.allow_effort_read
     change_allowed = group_default or (policy.allow_model_change if model else policy.allow_effort_change)
     label = "模型" if model else "推理强度"
@@ -420,7 +427,7 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
     if not value:
         if not read_allowed:
             return CommandResult("denied", "宿主未授权查看此模型配置。")
-        return await _read_setting(request, inbound, services, policy, store)
+        return await _read_setting(inbound, services, policy, store, target)
     if not change_allowed:
         if global_model:
             return CommandResult("denied", "全局模型由宿主 owner 设置，其他人只能查看。")
@@ -446,5 +453,5 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
         await _store(services, store.clear, key)
     else:
         await _store(services, store.set, key, value)
-    target = "全局" if global_model else "本群" if shared else "当前入口的群默认" if group_default else "本人当前会话的"
-    return CommandResult("ok", f"已恢复{target}{label}。" if reset else f"已设置{target}{label}：`{value}`。")
+    where = "全局" if global_model else "本群" if shared else "当前入口的群默认" if group_default else "本人当前会话的"
+    return CommandResult("ok", f"已恢复{where}{label}。" if reset else f"已设置{where}{label}：`{value}`。")
