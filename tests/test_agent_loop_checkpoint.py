@@ -231,6 +231,42 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
                 if expected_calls:
                     self.assertNotIn('tools', model.await_args.kwargs)
 
+    async def test_background_tool_budget_scales_with_context_window(self):
+        names = [f'tool-{index}' for index in range(6)]
+        profile = ModelProfile('TEST', 'test', 'openai-chat', 'TEST', '', max_input_tokens=200_000,
+                               max_output_tokens=10_000)
+        execute = AsyncMock(return_value='x' * 12_000)
+        with patch('src.plugins.ai_chat.agent_loop._create_completion',
+                   new=AsyncMock(side_effect=[batch(*names), final()])) as model:
+            await run_tool_loop(**loop_inputs(
+                user_text='TEST_QUERY', system_prompt='TEST', profile=profile,
+                tools=[tool(name) for name in names], execute_tool=execute,
+                max_calls_per_round=8, max_tool_rounds=1,
+            ))
+        self.assertEqual(execute.await_count, 6)
+        tool_results = [message['content'] for message in model.await_args.kwargs['messages']
+                        if message['role'] == 'tool']
+        self.assertGreater(sum(map(len, tool_results)), 60_000)
+
+    async def test_background_stops_tools_near_context_limit_and_finalizes(self):
+        profile = ModelProfile('TEST', 'test', 'openai-chat', 'TEST', '', max_input_tokens=8_000,
+                               max_output_tokens=1_000)
+        execute = AsyncMock(return_value='测' * 5_000)
+        with patch('src.plugins.ai_chat.agent_loop._create_completion',
+                   new=AsyncMock(side_effect=[batch('lookup'), final()])) as model:
+            answer = await run_tool_loop(**loop_inputs(
+                user_text='TEST_QUERY', system_prompt='TEST', profile=profile,
+                tools=[tool('lookup')], execute_tool=execute, max_tool_rounds=8,
+            ))
+        self.assertEqual(answer, 'done')
+        execute.assert_awaited_once()
+        self.assertEqual(model.await_count, 2)
+        self.assertIn('tools', model.await_args_list[0].kwargs)
+        self.assertNotIn('tools', model.await_args_list[1].kwargs)
+        messages = str([call.kwargs['messages'] for call in model.await_args_list])
+        for foreground_only in ('[前台收尾]', '[进度提醒]', '前台'):
+            self.assertNotIn(foreground_only, messages)
+
     async def test_small_results_continue_past_sixteen_rounds(self):
         names = [f'tool-{i}' for i in range(18)]
         execute = AsyncMock(return_value='ok')

@@ -157,8 +157,8 @@ class PromptContextTests(unittest.TestCase):
     def test_tool_budget_includes_escaping_and_complete_boundaries(self):
         raw = [{"role": "tool", "tool_call_id": f"call-{index}", "content": "<&>" * 1000} for index in range(3)]
         with patch("src.plugins.ai_chat.agent_loop.settings", replace(settings,
-            tool_max_result_chars=500, tool_max_context_chars=750)):
-            wire = _completion_kwargs(raw, profile("test"))["messages"]
+            tool_max_result_chars=500)):
+            wire = _completion_kwargs(raw, profile("test"), evidence_chars=750)["messages"]
         self.assertLessEqual(sum(len(item["content"]) for item in wire), 750)
         for item in wire:
             self.assertLessEqual(len(item["content"]), 500)

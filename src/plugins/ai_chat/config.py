@@ -149,7 +149,6 @@ class Settings:
     tool_max_calls_per_round: int
     tool_max_total_calls: int
     tool_max_result_chars: int
-    tool_max_context_chars: int
     search_enabled: bool
     background_model: str
     background_models: tuple[str, ...]
@@ -345,10 +344,6 @@ class Settings:
             tool_max_result_chars=min(
                 max(integer("AI_TOOL_MAX_RESULT_CHARS", 12000), 1000),
                 100000,
-            ),
-            tool_max_context_chars=min(
-                max(integer("AI_TOOL_MAX_CONTEXT_CHARS", 60000), 5000),
-                500000,
             ),
             search_enabled=boolean("AI_SEARCH_ENABLED", True),
             background_model=background_models[0],

@@ -437,7 +437,7 @@ def _completion_kwargs(
 ) -> dict[str, Any]:
     # Account for escaping and boundary overhead on the wire. If a restored
     # transcript exceeds today's budget, retain the newest tool evidence first.
-    remaining = settings.tool_max_context_chars if evidence_chars is None else evidence_chars
+    remaining = 4 * _context_limits(profile)[0] if evidence_chars is None else evidence_chars
     wire_messages = []
     for message in reversed(messages):
         item = dict(message)
@@ -706,11 +706,7 @@ class _ToolLoopRun:
                 self.trace.messages.extend(deepcopy(self.saved["messages"]))
         self.tools = enabled_tool_definitions(self.raw_tools)
         self.catalog = toolset.catalog or ToolCatalog(self.tools)
-        self.tool_chars = (
-            max(0, 4 * _context_limits(self.profile)[0])
-            if limits.foreground_quiet_calls
-            else settings.tool_max_context_chars
-        )
+        self.tool_chars = max(0, 4 * _context_limits(self.profile)[0])
         self.unknown_stop_reason = "之前的工具执行结果未知；已停止后续工具调用。"
         self.state = _restore_tool_loop_state(self.saved, tool_choice)
         if self.saved is None and not self.tools:
@@ -749,29 +745,30 @@ class _ToolLoopRun:
         request = _completion_kwargs(self.messages, self.profile, self.tool_chars)
         offered = self.tools
         quiet_calls = self.limits.foreground_quiet_calls
-        estimated = None
-        if quiet_calls:
-            limit, _ = _context_limits(_actual_profile(self.profile))
-            estimated = _request_tokens(request, self.tools)
-            used = estimated + self.state.prompt_overhead
-            if not self.state.closing and (
-                10 * used >= 9 * limit or self.state.tool_round == self.limits.max_rounds
-            ):
-                self.state.closing = True
-                warning = {"role": "system", "content": _WRAP_UP}
-                self.messages.append(warning)
-                request["messages"].append(warning)
-                if self.trace is not None:
-                    self.trace.messages.append(dict(warning))
-            if self.state.closing:
-                offered = [
-                    tool for tool in self.tools
-                    if tool["function"]["name"] in _CLOSING_TOOLS
-                ]
-                estimated = _request_tokens(request, offered)
-                if not offered or estimated + self.state.prompt_overhead > limit:
-                    self.state.stop_reason = '前台已到收尾边界。'
-                    return None
+        limit, _ = _context_limits(_actual_profile(self.profile))
+        estimated = _request_tokens(request, self.tools)
+        used = estimated + self.state.prompt_overhead
+        near_context_limit = 10 * used >= 9 * limit
+        round_limit = quiet_calls and self.state.tool_round == self.limits.max_rounds
+        if not self.state.closing and (near_context_limit or round_limit):
+            if near_context_limit and not quiet_calls:
+                self.state.stop_reason = '模型上下文即将达到限制。'
+                return None
+            self.state.closing = True
+            warning = {"role": "system", "content": _WRAP_UP}
+            self.messages.append(warning)
+            request["messages"].append(warning)
+            if self.trace is not None:
+                self.trace.messages.append(dict(warning))
+        if self.state.closing:
+            offered = [
+                tool for tool in self.tools
+                if tool["function"]["name"] in _CLOSING_TOOLS
+            ]
+            estimated = _request_tokens(request, offered)
+            if not offered or estimated + self.state.prompt_overhead > limit:
+                self.state.stop_reason = '前台已到收尾边界。'
+                return None
         if self.state.phase != "model":
             await self.save("model")
         await self.publish_transcript(self.messages)
@@ -783,11 +780,10 @@ class _ToolLoopRun:
             tools=offered,
             tool_choice="auto" if self.state.closing else self.state.next_tool_choice,
         )
-        if quiet_calls and estimated is not None:
-            usage = _model_dump(getattr(response, "usage", None))
-            actual = _safe_usage_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
-            if actual:
-                self.state.prompt_overhead = max(0, actual - estimated)
+        usage = _model_dump(getattr(response, "usage", None))
+        actual = _safe_usage_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
+        if actual:
+            self.state.prompt_overhead = max(0, actual - estimated)
         if self.trace is not None:
             _configure_trace(self.trace, _actual_profile(self.profile))
             self.trace.add_usage(response)
@@ -1294,8 +1290,12 @@ class _ToolLoopRun:
         if self.trace is not None:
             self.trace.messages.append(dict(stop_message))
         request = _completion_kwargs(self.messages, self.profile, self.tool_chars)
-        if self.limits.foreground_quiet_calls and _request_tokens(request, []) + self.state.prompt_overhead > _context_limits(_actual_profile(self.profile))[1]:
-            answer = '前台上下文已满，无法继续核实或整理结果。请不要把未确认的步骤当作已完成。'
+        if _request_tokens(request, []) + self.state.prompt_overhead > _context_limits(_actual_profile(self.profile))[1]:
+            answer = (
+                '前台上下文已满，无法继续核实或整理结果。请不要把未确认的步骤当作已完成。'
+                if self.limits.foreground_quiet_calls
+                else '上下文已满，无法继续核实或整理结果。请不要把未确认的步骤当作已完成。'
+            )
             final_message = {"role": "assistant", "content": answer}
             await self.publish_transcript([*self.messages, final_message])
             if self.trace is not None:
