@@ -140,7 +140,11 @@ class DiscordEndToEndTests(unittest.IsolatedAsyncioTestCase):
             fake.responses[('GET', '/channels/TEST_CHANNEL/messages')].append((200, page, {}))
             with patch('src.plugins.ai_chat.adapters.discord.runtime.READ_BACK_PAGES', 1):
                 await self.open(fake)
-                await self.wait_for(lambda: len(self.rows('SELECT * FROM messages WHERE native_message_id LIKE %s', ('2%',))) == 100)
+                # A full page is 100 sequential ingest transactions; parallel test
+                # workers can push that past the default wait.
+                await wait_until(
+                    lambda: len(self.rows('SELECT * FROM messages WHERE native_message_id LIKE %s', ('2%',))) == 100,
+                    timeout=30, interval=0.02)
                 warning = ('Discord read-back left the rest of channel %s after %d messages', 'TEST_CHANNEL', 100)
                 await self.wait_for(lambda: warning in [c.args for c in self.logger.warning.call_args_list])
 
