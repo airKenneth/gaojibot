@@ -145,7 +145,9 @@ class DiscordBillingTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_job_cancelled_at_provider_keeps_usage_but_cannot_store_conclusion(self):
         async def cancel():
-            await self.app.db_call(self.service.store.cancel, self.job.job_id, self.endpoint.key, self.actor.key)
+            # Cancel and answer without yielding: a slow thread hop after the
+            # commit lets the 0.2s guarded-wait poll stop the call first.
+            self.service.store.cancel(self.job.job_id, self.endpoint.key, self.actor.key)
         self.provider.before_response = cancel
         with self.assertRaises(asyncio.CancelledError):
             await self.session.execute_tool('analyze_video', self.arguments)
