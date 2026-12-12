@@ -18,7 +18,6 @@ from ..agent_loop import (
 )
 from ..llm_gateway import LLMConfigError
 from ..ai_tools import WEB_SEARCH_TOOL_NAME, force_tool
-from ..conversation_keys import conversation_key
 from ..model_budget import ModelBudgetExceeded
 from ..model_catalog import ModelProfile
 from ..observability import telemetry
@@ -200,7 +199,6 @@ class PlatformChatService:
         self, inbound, user_text, force_search, selected_model_override,
         selected_profile_override, simple_chat_profile,
     ):
-        ports = SimpleNamespace(conversation_id=conversation_key(inbound))
         selected_profile = selected_profile_override
         if selected_profile is None:
             preference = await self.context.db_call(
@@ -215,15 +213,14 @@ class PlatformChatService:
         elif simple_chat_profile and not force_search:
             selected_profile = self.context.model_catalog.try_resolve(simple_chat_profile) or selected_profile
 
-        # The orchestrator chooses a profile before calling this service; that
-        # must not suppress the actor's persisted reasoning preference.
-        effort = await self.context.db_call(
-            self.context.reasoning_preferences.get_explicit, ports.conversation_id,
-        )
-        if effort is None and inbound.endpoint.kind == "group":
-            effort = await self.context.db_call(
-                self.context.reasoning_preferences.get_scope_member_default, inbound.endpoint.scope,
-            )
+        # Like the model: the group's own effort, then the owner's global one.
+        # The orchestrator choosing the profile must not suppress it.
+        efforts = self.context.reasoning_preferences
+        effort = None
+        if inbound.endpoint.kind == "group":
+            effort = await self.context.db_call(efforts.get_scope_member_default, inbound.endpoint.scope)
+        if effort is None:
+            effort = await self.context.db_call(efforts.get_global_default)
         if selected_profile.efforts:
             if effort is None and selected_profile.reasoning_effort and not force_search:
                 # Nobody chose an effort: chit-chat thinks less, real questions keep it.

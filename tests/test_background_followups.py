@@ -40,7 +40,7 @@ class BackgroundFollowupTests(unittest.IsolatedAsyncioTestCase):
             skill_registry=SimpleNamespace(prompt_index=lambda: '', get=lambda _: None),
             model_preferences=SimpleNamespace(get_explicit=lambda _: None,
                 get_conversation_default=lambda _: None, get_scope_persona=lambda _: None),
-            reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_member_default=lambda _: None),
+            reasoning_preferences=SimpleNamespace(get_scope_member_default=lambda _: None, get_global_default=lambda: None),
             sandbox_manager=None)
         fake_gateway(app)
         self.service = OfficialBackgroundAgents(runtime, f.token, app)

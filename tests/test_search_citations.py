@@ -85,7 +85,7 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
             skill_registry=SimpleNamespace(prompt_index=lambda: ""),
             model_preferences=SimpleNamespace(get_scope_enabled_override=lambda _: None,
                 get_conversation_default=lambda _: None, get_scope_persona=lambda _: None),
-            reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None),
+            reasoning_preferences=SimpleNamespace(get_scope_member_default=lambda _: None, get_global_default=lambda: None),
         )
 
         async def db_call(func, *args, **kwargs):
@@ -121,8 +121,7 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
             return response.choices[0].message.content.strip()
 
         service = PlatformChatService(app, registry_factory=lambda _: registry, llm=llm)
-        with patch("src.plugins.ai_chat.application.platform_chat.conversation_key", return_value="TEST"), \
-                patch("src.plugins.ai_chat.application.platform_chat.speaker", return_value="TEST"), \
+        with patch("src.plugins.ai_chat.application.platform_chat.speaker", return_value="TEST"), \
                 patch("src.plugins.ai_chat.application.platform_chat.turn_window", return_value=("", "", "")), \
                 patch("src.plugins.ai_chat.application.platform_chat.background_task_context", AsyncMock(return_value="")), \
                 patch("src.plugins.ai_chat.application.platform_chat.assert_job_owned"), \

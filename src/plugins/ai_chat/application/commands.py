@@ -91,8 +91,8 @@ class CommandPolicy:
     allow_effort_change: bool = False
     allow_group_default: bool = False
     auto_effort: bool = False
-    # No personal models: /model in a group reads and sets the group's own
-    # model, elsewhere the host-wide one.
+    # No personal settings: /model and /effort in a group read and set the
+    # group's own value, elsewhere the host-wide one.
     shared_model: bool = False
 
 
@@ -359,8 +359,7 @@ def _setting_target(request: ParsedCommand, inbound: InboundMessage, policy: Com
     keyword = bool(words and words[0].casefold() in {"group", "群默认"})
     if keyword:
         value = words[1].strip() if len(words) == 2 else ""
-    # A shared model: a group's /model is the group's own, elsewhere the host-wide one.
-    shared = model and policy.shared_model
+    shared = policy.shared_model
     group_default = keyword or (shared and inbound.endpoint.kind == "group")
     return _SettingTarget(model, value, shared, group_default, shared and not group_default)
 
@@ -372,10 +371,12 @@ async def _read_setting(inbound, services, policy, store, target: _SettingTarget
     key = conversation_key(inbound)
     target_scope = inbound.endpoint.scope
     if global_model:
-        # The policy already resolved what this conversation actually uses.
-        current = default
+        # The policy already resolved the model this conversation uses; an unset effort stays automatic.
+        current = default if model else await _store(services, store.get_global_default)
     elif group_default:
         current = await _store(services, store.get_scope_default if model else store.get_scope_member_default, target_scope)
+        if current is None and shared and not model:
+            current = await _store(services, store.get_global_default)
     else:
         current = await _store(services, store.get_explicit, key)
         if current is None and inbound.endpoint.kind == "group":
@@ -413,13 +414,13 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
         return CommandResult("unavailable", "配置存储暂时不可用。")
     target = _setting_target(request, inbound, policy)
     value, shared, group_default, global_model = target.value, target.shared, target.group_default, target.global_model
+    label = "模型" if model else "推理强度"
     if group_default and (inbound.endpoint.kind != "group" or (value and not policy.allow_group_default)):
         if shared:
-            return CommandResult("denied", "本群模型只有 bot 主人和群主、管理员能改，其他人只能查看。")
+            return CommandResult("denied", f"本群{label}只有 bot 主人和群主、管理员能改，其他人只能查看。")
         return CommandResult("denied", "宿主未授权修改当前入口的群默认配置。")
     read_allowed = policy.allow_model_read if model else policy.allow_effort_read
-    change_allowed = group_default or (policy.allow_model_change if model else policy.allow_effort_change)
-    label = "模型" if model else "推理强度"
+    change_allowed = group_default or (policy.allow_model_change if model or global_model else policy.allow_effort_change)
     options = policy.models if model else policy.efforts
     key = conversation_key(inbound)
     # Defaults are attached to the real endpoint, never a canonical alias.
@@ -430,7 +431,7 @@ async def _setting_command(request: ParsedCommand, inbound: InboundMessage, serv
         return await _read_setting(inbound, services, policy, store, target)
     if not change_allowed:
         if global_model:
-            return CommandResult("denied", "全局模型由宿主 owner 设置，其他人只能查看。")
+            return CommandResult("denied", f"全局{label}由宿主 owner 设置，其他人只能查看。")
         return CommandResult("denied", "宿主未授权更改此模型配置。")
     reset = value.casefold() in (_RESETS if model else _EFFORT_RESETS)
     if not model and not reset:

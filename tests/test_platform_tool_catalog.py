@@ -155,7 +155,7 @@ class Split10ToolCatalogTests(unittest.IsolatedAsyncioTestCase):
             vision_worker=None, skill_registry=SimpleNamespace(prompt_index=lambda: ''),
             model_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_default=lambda _: None,
                                                get_scope_persona=lambda _: None),
-            reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_member_default=lambda _: None),
+            reasoning_preferences=SimpleNamespace(get_scope_member_default=lambda _: None, get_global_default=lambda: None),
             job_gateway=SimpleNamespace(port=1234), model_billing=None,
         )
         self.row = {'state': 'executing', 'deadline_at': 1000, 'canonical_message_id': 3,

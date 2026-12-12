@@ -54,7 +54,7 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
             model_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_default=lambda _: None,
                 get_scope_enabled_override=lambda _: None, get_conversation_default=lambda _: None,
                 get_scope_persona=lambda _: None),
-            reasoning_preferences=SimpleNamespace(get_explicit=lambda _: None, get_scope_member_default=lambda _: None),
+            reasoning_preferences=SimpleNamespace(get_scope_member_default=lambda _: None, get_global_default=lambda: None),
             media_library=None,
         )
 

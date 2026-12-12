@@ -222,8 +222,16 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
         result = await run("/model approved-B", private, owner)
         self.assertEqual(result.text, "已设置全局模型：`approved-B`。")
         self.assertEqual(self.models.get_global_default(), "approved-B")
-        # Effort stays personal.
-        self.assertEqual((await run("/effort high", group, member)).status, "ok")
+        # Effort follows the same targets: the group's own, elsewhere the global one.
+        result = await run("/effort high", group, member)
+        self.assertEqual((result.status, result.text), ("denied", "本群推理强度只有 bot 主人和群主、管理员能改，其他人只能查看。"))
+        self.assertEqual((await run("/effort low", group, admin)).text, "已设置本群推理强度：`low`。")
+        self.assertEqual(self.efforts.get_scope_member_default(group.endpoint.scope), "low")
+        result = await run("/effort high", private, admin)
+        self.assertEqual((result.status, result.text), ("denied", "全局推理强度由宿主 owner 设置，其他人只能查看。"))
+        self.assertEqual((await run("/effort high", private, owner)).text, "已设置全局推理强度：`high`。")
+        self.assertEqual(self.efforts.get_global_default(), "high")
+        self.assertIsNone(self.efforts.get_explicit(conversation_key(private)))
         await run("/model reset", private, owner)
         self.assertIsNone(self.models.get_global_default())
 

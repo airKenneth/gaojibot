@@ -67,7 +67,7 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
                 runtime = await self.open_runtime(fake, app)
                 endpoint = await self.bound_group(fake, runtime)
                 for native, content, denial in (("TEST_REVIEW_NO_OWNER_MODEL", "/model group other", "只能查看"),
-                                                ("TEST_REVIEW_NO_OWNER_EFFORT", "/effort group high", "未授权")):
+                                                ("TEST_REVIEW_NO_OWNER_EFFORT", "/effort group high", "只能查看")):
                     await self.emit(fake, native=native, content=content, group=True)
                     await self.complete(native)
                     reply = next(item["payload"].get("markdown",{}).get("content",item["payload"].get("content","")) for item in fake.received if item["payload"].get("msg_id") == native)
@@ -176,13 +176,13 @@ class M4ReviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("不在宿主授权范围", await command("/effort high"))
                 self.assertEqual(app.reasoning_preferences.items(), [])
                 await command("/model supported")
-                self.assertIn("已设置", await command("/effort high"))
-                personal_key = app.reasoning_preferences.items()[0][0]
+                self.assertIn("已设置全局推理强度", await command("/effort high"))
+                self.assertEqual(app.reasoning_preferences.get_global_default(), "high")
                 # Reset remains a supported cleanup even on a provider without
                 # effort levels, including an old override from another model.
                 await command("/model unsupported")
                 self.assertIn("已恢复", await command("/effort reset"))
-                self.assertIsNone(app.reasoning_preferences.get_explicit(personal_key))
+                self.assertIsNone(app.reasoning_preferences.get_global_default())
                 self.assertIn("已恢复全局模型", await command("/model reset"))
                 self.assertIsNone(app.model_preferences.get_global_default())
 

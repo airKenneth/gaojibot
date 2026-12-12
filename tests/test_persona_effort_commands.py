@@ -144,4 +144,12 @@ class PersonaAndEffortCommandTests(unittest.IsolatedAsyncioTestCase):
                 await group_send("TEST_EF6", "再来聊聊")
                 self.assertEqual(router_calls, 2)
                 self.assertEqual(seen_efforts[-1], "medium")
+
+                # 4. The owner's global effort applies where the group set none; a group's own still wins.
+                app.reasoning_preferences.set_global_default("high")
+                await group_send("TEST_EF7", "接着聊")
+                self.assertEqual((router_calls, seen_efforts[-1]), (2, "high"))
+                await group_send("TEST_EF8", "/effort group low", role="admin", user="TEST_ADMIN")
+                await group_send("TEST_EF9", "最后一句")
+                self.assertEqual(seen_efforts[-1], "low")
                 await runtime.stop()
