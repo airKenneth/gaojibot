@@ -47,7 +47,7 @@ QQ 官方和 Discord 通过各自的 transport 与 adapter 接入；共享 appli
 
 ## 模型、任务与沙盒
 
-`ModelCatalog` 解析当前配置的 provider/profile；`LLMGateway` 封装模型协议；`agent_loop` 执行模型—工具循环。`tools/registry.py` 根据 host-owned `ToolContext` 和 `tool_policy.py` 注册、授权及限时执行工具。
+`ModelCatalog` 解析当前配置的 provider/profile；`LLMGateway` 封装模型协议；`agent_loop` 执行模型—工具循环。`tools/registry.py` 根据 host-owned `ToolContext` 和 `tool_policy.py` 注册、授权及限时执行工具。工具结果先按结果与剩余上下文预算裁剪，组装请求时再按 HTML 转义后的封套预算裁剪；两处都保留头尾并在中间标明省略字符数，保留内容按约 40% 头部、60% 尾部分配以多留 shell 错误和最终输出；第二次裁剪碰到第一次的省略标记时会把它合并进来，数字是总共省略的字符数。
 
 `BackgroundTaskSupervisor` 是应用生命周期内无结果后台任务的托管入口；结构化任务由其作用域或拥有它的对象负责等待、取消和异常处理。可恢复的 durable job 由 PostgreSQL job store 和 worker 驱动。VM、文件及 browser 操作经过 application service 和 `sandbox_runtime` 的宿主接口进入受隔离容器；敏感凭据留在宿主侧，不传入可执行任意命令的沙盒。
 

@@ -63,7 +63,7 @@ class SearchProgressTests(unittest.IsolatedAsyncioTestCase):
         state.search_terms = ['<' * 180 + str(i) for i in range(60)]
         text = background.search_handoff(state)
         self.assertLess(len(text), 6100)
-        self.assertIn('[已截断]', text)
+        self.assertIn('字符]...', text)
         self.assertRegex(text, r'</untrusted id="[0-9a-f]{32}">$')
 
     async def test_slow_foreground_passes_evidence_not_credentials(self):

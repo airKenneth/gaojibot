@@ -29,7 +29,7 @@ from .runtime_clock import runtime_clock_prompt
 from .tool_invocation import active_tool_call_id, active_tool_step
 from .turn_checkpoint import UNKNOWN_RESULT, durable_messages, safe_content
 from .tool_images import ToolImage
-from .prompt_context import quote_evidence
+from .prompt_context import quote_evidence, truncate_head_tail
 from .tool_policy import (
     ToolCatalog,
     ToolPolicy,
@@ -1688,10 +1688,7 @@ def _bounded_tool_result(tool_result: object, max_chars: int) -> str:
         )
     if len(text) <= max_chars:
         return text
-    marker = "\n...[工具结果过长，已截断]"
-    if max_chars <= len(marker):
-        return marker[:max_chars]
-    return text[: max_chars - len(marker)] + marker
+    return truncate_head_tail(text, max_chars)
 
 
 def _assistant_final_message(message: Any) -> ChatMessage:

@@ -404,7 +404,9 @@ class DeepSeekToolLoopTests(unittest.IsolatedAsyncioTestCase):
     async def test_long_tool_result_is_bounded_before_next_round(self) -> None:
         tool_response = batch('sandbox_exec')
         final_response = final('完成。')
-        oversized_result = "x" * (settings.tool_max_result_chars + 100)
+        oversized_result = (
+            "shell-start\n" + "x" * (settings.tool_max_result_chars + 100) + "\nshell-final-error"
+        )
 
         with patch(
             "src.plugins.ai_chat.agent_loop._create_completion",
@@ -425,7 +427,9 @@ class DeepSeekToolLoopTests(unittest.IsolatedAsyncioTestCase):
             len(tool_message["content"]),
             settings.tool_max_result_chars,
         )
-        self.assertIn("已截断", tool_message["content"])
+        self.assertIn("中间省略", tool_message["content"])
+        self.assertIn("shell-start", tool_message["content"])
+        self.assertIn("shell-final-error", tool_message["content"])
         self.assertIn(
             "用户偏好简短回答",
             create_completion.await_args_list[0].kwargs["messages"][-1]["content"],
