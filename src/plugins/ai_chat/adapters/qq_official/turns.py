@@ -289,11 +289,10 @@ def build_turn_consumer(runtime, token, app):
             return CommandPolicy(
                 models=profiles, efforts=efforts, default_model=profile.name,
                 default_effort=profile.reasoning_effort or "",
-                allow_model_read=True, allow_model_change=owner is not None,
-                allow_effort_read=True, allow_effort_change=True,
-                allow_group_default=(owner is not None or role in {"owner", "admin"}),
+                allow_model_read=True, allow_effort_read=True,
+                allow_global_change=owner is not None,
+                allow_group_change=(owner is not None or role in {"owner", "admin"}),
                 auto_effort=auto_effort,
-                shared_model=True,
             )
 
         async def host_policy(_inbound):

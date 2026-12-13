@@ -52,7 +52,7 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
         self.workers = []
         self.policy = CommandPolicy(models=("approved-A", "approved-B"), efforts=("low", "high"),
             default_model="approved-A", default_effort="low", allow_model_read=True,
-            allow_model_change=True, allow_effort_read=True, allow_effort_change=True)
+            allow_effort_read=True, allow_global_change=True, allow_group_change=True)
         self.services = CommandServices(self.registry, self.models, self.efforts, lambda _: self.policy)
 
     async def asyncTearDown(self):
@@ -125,7 +125,7 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
         models = ('gemini-TEST_B', 'gpt-TEST_A', 'claude-TEST_A', 'gemini-TEST_A', 'gpt-TEST_B',
             'deepseek-TEST_A', 'qwen-TEST_A', 'codex-TEST_A')
         policy = replace(self.policy, models=models, default_model='gemini-TEST_A')
-        text = (await self.run_command('/model', services=replace(self.services, host_policy=lambda _: policy))).text
+        text = (await self.run_command('/model', message(group=None), replace(self.services, host_policy=lambda _: policy))).text
         self.assertTrue(text.startswith('## 当前模型\n\n`gemini-TEST_A`\n\n## 可用模型\n\n'))
         self.assertIn('**gemini**\n\n- `gemini-TEST_B`\n- `gemini-TEST_A`（当前）', text)
         self.assertIn('**gpt**\n\n- `gpt-TEST_A`\n- `gpt-TEST_B`', text)
@@ -173,32 +173,14 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.run_command(text, inbound, services)).status, "denied")
         self.assertEqual(self.models.items(), [])
         self.assertEqual(self.efforts.items(), [])
-        self.assertEqual((await self.run_command("/model group approved-B", inbound)).status, "denied")
+        services = replace(self.services, host_policy=lambda _: replace(self.policy, allow_group_change=False))
+        self.assertEqual((await self.run_command("/model group approved-B", inbound, services)).status, "denied")
         self.assertEqual(self.models.items(), [])
 
-    async def test_personal_setting_isolation_covers_all_identity_dimensions(self):
-        # Deliberately alias all histories: personal identity remains distinct.
-        scope = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
-        inputs = [message(scope=scope), message(app="B", scope=scope), message(environment="sandbox", scope=scope),
-                  message(group="B", scope=scope), message(group=None, scope=scope), message(user="other", scope=scope)]
-        self.assertEqual((await self.run_command("/model approved-B", inputs[0])).status, "ok")
-        self.assertEqual((await self.run_command("/effort 高", inputs[0])).status, "ok")
-        for other in inputs[1:]:
-            self.assertIsNone(self.models.get_explicit(conversation_key(other)))
-            self.assertIsNone(self.efforts.get_explicit(conversation_key(other)))
-        self.assertEqual(self.models.get_explicit(conversation_key(inputs[0])), "approved-B")
-        self.assertEqual(self.efforts.get_explicit(conversation_key(inputs[0])), "high")
-        self.assertEqual((await self.run_command("/model arbitrary-server-model", inputs[0])).status, "denied")
-        self.assertEqual((await self.run_command("/effort max", inputs[0])).status, "denied")
-        await self.run_command("/model reset", inputs[0])
-        await self.run_command("/effort default", inputs[0])
-        self.assertIsNone(self.models.get_explicit(conversation_key(inputs[0])))
-        self.assertIsNone(self.efforts.get_explicit(conversation_key(inputs[0])))
-
     async def test_shared_model_a_group_sets_its_own_and_private_sets_the_global(self):
-        member = replace(self.policy, allow_model_change=False, shared_model=True, default_model="approved-B")
-        admin = replace(member, allow_group_default=True)
-        owner = replace(self.policy, shared_model=True, allow_group_default=True)
+        member = replace(self.policy, allow_global_change=False, allow_group_change=False, default_model="approved-B")
+        admin = replace(member, allow_group_change=True)
+        owner = self.policy
         group, private = message(), message(group=None)
 
         def run(text, inbound, policy):
@@ -247,14 +229,13 @@ class PlatformCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_group_policy_changes_actual_endpoint_only(self):
         alias = ConversationScope("TEST_PLATFORM", "group", "TEST_GROUP")
         inbound = replace(message(scope=alias), platform_role="member")
-        services = replace(self.services, host_policy=lambda _: replace(self.policy, allow_group_default=True))
+        services = replace(self.services, host_policy=lambda _: self.policy)
         self.assertEqual((await self.run_command("/model group approved-B", inbound, services)).status, "ok")
         self.assertEqual((await self.run_command("/effort group high", inbound, services)).status, "ok")
         self.assertEqual(self.models.get_scope_default(inbound.endpoint.scope), "approved-B")
         self.assertEqual(self.efforts.get_scope_member_default(inbound.endpoint.scope), "high")
         self.assertIsNone(self.models.get_scope_default(alias))
         self.assertIsNone(self.efforts.get_scope_member_default(alias))
-        self.assertEqual((await self.run_command("/model group approved-A", message(group=None), services)).status, "denied")
         await self.run_command("/model group reset", inbound, services)
         self.assertIsNone(self.models.get_scope_default(inbound.endpoint.scope))
 

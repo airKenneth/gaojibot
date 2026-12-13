@@ -90,8 +90,8 @@ class DiscordTurns(TurnConsumer):
                     return CommandPolicy(models=tuple(p.name for p in self.app.model_catalog.profiles if p.configured),
                         efforts=tuple(SUPPORTED_REASONING_EFFORTS), default_model=profile.name,
                         default_effort=profile.reasoning_effort or '', allow_model_read=True,
-                        allow_model_change=owner, allow_group_default=owner or role in {'owner', 'admin'},
-                        allow_effort_read=True, allow_effort_change=True, shared_model=True)
+                        allow_effort_read=True, allow_global_change=owner,
+                        allow_group_change=owner or role in {'owner', 'admin'})
             return await self._calls(read)
 
         async def control(current, parsed):

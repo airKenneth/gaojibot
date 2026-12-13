@@ -34,7 +34,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         self.admission = lambda _: True
         self.policy = CommandPolicy(models=("test-model",), efforts=("low", "high"),
             default_model="test-model", default_effort="low", allow_model_read=True,
-            allow_model_change=True, allow_effort_read=True, allow_effort_change=True)
+            allow_effort_read=True, allow_global_change=True, allow_group_change=True)
         self.services = CommandServices(self.registry, self.models, self.efforts, lambda _: self.policy)
         self.workers = []
 
@@ -77,13 +77,15 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         self.begin.side_effect = None
         self.assertEqual((await self.route("/model test-model")).result.status, "ok")
         self.assertEqual((await self.route("/effort high")).result.status, "ok")
-        self.assertEqual(self.models.get_explicit(conversation_key(inbound())), "test-model")
+        self.assertEqual(self.models.get_scope_default(inbound().endpoint.scope), "test-model")
 
     async def test_model_permissions_do_not_come_from_platform_owner(self):
         services = replace(self.services, host_policy=None)
         result = await self.route("/model test-model", replace(inbound(), platform_role="owner"), services)
         self.assertEqual(result.result.status, "denied")
-        self.assertEqual((await self.route("/model group test-model")).result.status, "denied")
+        member_policy = replace(self.services, host_policy=lambda _: replace(self.policy, allow_group_change=False))
+        result = await self.route("/model group test-model", replace(inbound(), platform_role="owner"), member_policy)
+        self.assertEqual(result.result.status, "denied")
         self.assertEqual(self.models.items(), [])
 
     async def start_task(self, message):
