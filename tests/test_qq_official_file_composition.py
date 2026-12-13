@@ -220,7 +220,11 @@ class FileCompositionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(media), 3)
             self.assertNotIn('msg_id', media[0]['payload'])
             self.assertEqual(len(self.fake.media_calls), 3)
-            self.assertEqual(phases, {'foreground': 3, 'background': 1})
+            # One job, and the engine runs once per claim. A failed lease probe
+            # under load restarts serving, which reclaims and resumes the job.
+            [job] = self.query('SELECT lease_generation FROM durable_jobs WHERE kind LIKE %s', ('qq_official.agent.%',))
+            self.assertEqual(len(self.query('SELECT job_id FROM background_jobs')), 1)
+            self.assertEqual(phases, {'foreground': 3, 'background': job['lease_generation']})
             self.assertEqual(len(self.manager.items), 1)
             await self.wait_db('SELECT * FROM delivery_receipts WHERE applied_at IS NOT NULL', predicate=lambda rows: len(rows) == 4)
             notices = self.query("SELECT d.body_json FROM deliveries d JOIN delivery_plans p USING(plan_id) WHERE p.purpose='background_result'")
