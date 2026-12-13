@@ -31,7 +31,6 @@ class AdminServices:
     local_model: Any = None
     model_preferences: ModelPreferenceStore | None = None
     reasoning_preferences: ModelPreferenceStore | None = None
-    user_profiles: Any = None
     message_ledger: Any = None
     conversations: Any = None
     settings: Any = None
@@ -51,18 +50,6 @@ class AdminServices:
 class AdminMutationContext:
     expected_version: int | None
     actor: str
-
-
-class ModelSelectionRequest(BaseModel):
-    profile: str | None = None
-
-
-class ReasoningEffortRequest(BaseModel):
-    effort: str | None = None
-
-
-class GroupEnabledRequest(BaseModel):
-    enabled: bool
 
 
 class SandboxActionRequest(BaseModel):

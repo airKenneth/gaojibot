@@ -26,7 +26,6 @@ import { BudgetsPanel } from './BudgetsPanel'
 import { LocalModelPanel, ModelRouteSummary } from './LocalModelPanel'
 import {
   DataTable,
-  DraftSelect,
   EmptyState,
   Metric,
   PageHeader,
@@ -45,16 +44,6 @@ import type { useControlPlane } from './useControlPlane'
 
 type Plane = ReturnType<typeof useControlPlane>
 type DetailOpener = (detail: DetailViewId) => void
-
-const REASONING_OPTIONS = [
-  { value: 'minimal', label: '最低' },
-  { value: 'low', label: '低' },
-  { value: 'medium', label: '中' },
-  { value: 'high', label: '高' },
-  { value: 'xhigh', label: '超高' },
-  { value: 'max', label: '最高' },
-  { value: 'none', label: '关闭推理' },
-]
 
 function rows(value: unknown): any[] {
   return Array.isArray(value) ? value : []
@@ -137,22 +126,13 @@ export function UsageView({ plane, onOpenDetail }: { plane: Plane; onOpenDetail:
 export function GroupsView({ plane }: { plane: Plane }) {
   const payload = plane.data.groups ?? {}
   const profiles = rows(payload.profiles)
-  const groups = rows(payload.items)
-  const options = [
-    { value: '', label: `跟随全局 (${payload.default?.profile ?? '-'})` },
-    ...profiles.filter((profile) => profile.configured).map((profile) => ({ value: profile.name, label: `${profile.name} · ${profile.model}` })),
-  ]
   const conversationVersion = plane.data.conversations?.resource_version
   const conversationsReady = Number.isInteger(conversationVersion) && conversationVersion >= 0
   const proactive = (endpointKey: string, enabled: boolean) => plane.mutate('conversations', '/conversations/proactive', 'POST', { endpoint_key: endpointKey, enabled }, ['conversations'], conversationVersion)
   const controlConversation = (endpointKey: string, action: 'stop' | 'start' | 'kill') => plane.mutate('conversations', '/conversations/control', 'POST', { endpoint_key: endpointKey, action }, ['conversations', 'tasks', 'backgroundAgents'], conversationVersion)
-  const setGroupModel = (groupId: number, profile: string) => plane.mutate('groups', `/group-models/${groupId}/default`, 'PUT', { profile: profile || null }, ['groups', 'overview'])
-  const setUserModel = (groupId: number, userId: number, profile: string) => plane.mutate('groups', `/group-models/${groupId}/users/${userId}`, 'PUT', { profile: profile || null }, ['groups', 'overview'])
-  const setGroupEffort = (groupId: number, effort: string) => plane.mutate('groups', `/group-models/${groupId}/reasoning-effort`, 'PUT', { effort: effort || null }, ['groups', 'overview'])
-  const setUserEffort = (groupId: number, userId: number, effort: string) => plane.mutate('groups', `/group-models/${groupId}/users/${userId}/reasoning-effort`, 'PUT', { effort: effort || null }, ['groups', 'overview'])
   return (
     <>
-      <PageHeader title="模型、群与用户" description="统一调配群友模型，同时保留管理员个人配置" action={<RefreshButton loading={plane.loading.has('groups') || plane.loading.has('conversations') || plane.loading.has('budgets')} onClick={() => void plane.refreshMany(['groups', 'conversations', 'budgets'])} />} />
+      <PageHeader title="模型与会话" description="可用模型、会话启停、预算和浏览器；群模型与推理强度在群里用 /model、/effort 设置" action={<RefreshButton loading={plane.loading.has('groups') || plane.loading.has('conversations') || plane.loading.has('budgets')} onClick={() => void plane.refreshMany(['groups', 'conversations', 'budgets'])} />} />
       <LocalModelPanel plane={plane} />
       <Section title="会话启停" description="停止后仍记录消息，但取消在途回复与后台任务；恢复不补发旧结果。主动接话开关仍需宿主启用分类器，不恢复已停止会话，不影响正常@回复。">
         <DataTable><thead><tr><th>会话</th><th>类型</th><th>状态</th><th>主动接话</th><th>操作</th></tr></thead><tbody>
@@ -177,41 +157,7 @@ export function GroupsView({ plane }: { plane: Plane }) {
           })}
         </div>
       </Section>
-      <div className="group-list">
-        {groups.map((group) => (
-          <section className="group-card" key={group.group_id}>
-            <div className="group-head">
-              <div><span className="eyebrow">QQ群</span><h2>{group.group_id}</h2><p>当前生效：{group.default_profile} · {group.default_model}</p></div>
-              <div className="group-actions">
-                <Toggle checked={Boolean(group.enabled)} label={group.enabled ? '群已启用' : '群已关闭'} onChange={(enabled) => void plane.mutate('groups', `/group-models/${group.group_id}/enabled`, 'PUT', { enabled }, ['groups', 'overview'])} />
-                <Toggle checked={Boolean(group.vision_auto_describe)} label="自动识图" onChange={(enabled) => void plane.mutate('groups', `/group-models/${group.group_id}/vision-auto-describe`, 'PUT', { enabled }, ['groups', 'media'])} />
-              </div>
-            </div>
-            <div className="control-row">
-              <label><span>其他群友统一模型</span><DraftSelect ariaLabel={`群 ${group.group_id} 统一模型`} value={group.dynamic_group_profile ?? ''} options={options} onCommit={(value) => setGroupModel(group.group_id, value)} /></label>
-              <label><span>其他群友统一推理强度</span><DraftSelect ariaLabel={`群 ${group.group_id} 统一推理强度`} value={group.member_reasoning_effort ?? ''} options={[{ value: '', label: '跟随各自模型默认' }, ...REASONING_OPTIONS]} onCommit={(value) => setGroupEffort(group.group_id, value)} /></label>
-              <span className="source-note">模型来源：{group.group_default_source}</span>
-            </div>
-            <MemberTable title="我自己" members={rows(group.admins)} groupId={group.group_id} options={options} onModelCommit={setUserModel} onEffortCommit={setUserEffort} adminLane />
-            <MemberTable title="其他群友" members={rows(group.members)} groupId={group.group_id} options={options} onModelCommit={setUserModel} onEffortCommit={setUserEffort} collapsed />
-          </section>
-        ))}
-        {!groups.length && <EmptyState>还没有发现任何群</EmptyState>}
-      </div>
     </>
-  )
-}
-
-function MemberTable({ title, members, groupId, options, onModelCommit, onEffortCommit, collapsed = false, adminLane = false }: { title: string; members: any[]; groupId: number; options: Array<{ value: string; label: string }>; onModelCommit: (groupId: number, userId: number, value: string) => Promise<unknown>; onEffortCommit: (groupId: number, userId: number, value: string) => Promise<unknown>; collapsed?: boolean; adminLane?: boolean }) {
-  return (
-    <details className="member-panel" open={!collapsed}>
-      <summary>{title}<span>{members.length} 人</span></summary>
-      <DataTable>
-        <thead><tr><th>用户</th><th>QQ</th><th>个人模型</th><th>推理强度</th><th>当前生效</th></tr></thead>
-        <tbody>{members.map((member) => <tr key={member.user_id}><td><strong>{member.display_name || member.nickname || `QQ ${member.user_id}`}</strong></td><td><code>{member.user_id}</code></td><td><DraftSelect ariaLabel={`${member.user_id} 个人模型`} value={member.explicit_profile ?? ''} options={[{ value: '', label: '跟随群统一模型' }, ...options.filter((item) => item.value)]} onCommit={(value) => onModelCommit(groupId, member.user_id, value)} /></td><td><DraftSelect ariaLabel={`${member.user_id} 推理强度`} value={member.explicit_reasoning_effort ?? ''} options={[{ value: '', label: adminLane ? '跟随模型默认' : '跟随群统一强度' }, ...REASONING_OPTIONS]} disabled={!member.supports_reasoning_effort} onCommit={(value) => onEffortCommit(groupId, member.user_id, value)} /></td><td><StatusBadge value="active" label={member.effective_profile} /><small className="cell-sub">{member.supports_reasoning_effort ? `推理：${member.effective_reasoning_effort || '服务端默认'}` : '推理：不支持档位'}</small></td></tr>)}</tbody>
-      </DataTable>
-      {!members.length && <EmptyState>暂无已观察到的用户</EmptyState>}
-    </details>
   )
 }
 
@@ -414,7 +360,7 @@ const HELP_SECTIONS = [
   {
     title: '配置与内容',
     items: [
-      ['模型与群友', '群开关决定机器人是否处理该群消息；“其他群友统一模型”和“统一推理强度”只作用于普通群友，不会覆盖“我自己”。管理员和成员详情可分别设置个人模型与推理强度；选择“跟随”会清除个人覆盖。所有修改立即生效并写入审计。'],
+      ['模型与会话', '查看可用模型，按会话停止或恢复、开关主动接话、设置预算和清理浏览器。群模型与推理强度在群里用 /model、/effort 设置，私聊里设置的是全局值。所有修改立即生效并写入审计。'],
       ['工具权限', '开关决定下一轮 Agent 能否看到该工具。风险、幂等、副作用和超时由宿主执行器强制控制；关闭后不会中断已经开始的调用。'],
       ['媒体审核', '审核识图 worker 生成的表情候选：勾号批准发送，时钟保留待审，叉号拒绝。普通图片可按会话生成可搜索的说明，不会自动进入可发表情库；分享内容区展示各平台帖子与视频解析状态。'],
       ['审计记录', '查看谁在何时修改了哪个资源及版本。若提交时版本已经过期，控制台会拒绝覆盖并自动拉取最新版。'],

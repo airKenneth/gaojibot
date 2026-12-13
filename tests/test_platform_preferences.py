@@ -34,22 +34,6 @@ class PlatformPreferenceTests(unittest.TestCase):
         self.assertIsNone(store.get_scope_default(scopes[0]))
         self.assertEqual(store.get_scope_default(scopes[1]), "TEST_MODEL_1")
 
-    def test_new_onebot_accessors_read_and_write_the_existing_keys(self):
-        store = ModelPreferenceStore(None)
-        scope = ConversationScope("onebot-v11", "group", "900001")
-        store.set_group_default(900001, "TEST_MODEL")
-        store.set_group_enabled(900001, False)
-        self.assertEqual(store.get_scope_default(scope), "TEST_MODEL")
-        self.assertFalse(store.get_scope_enabled_override(scope))
-        store.set_scope_member_default(scope, "high")
-        self.assertEqual(store.get_group_member_default(900001), "high")
-        store.set_scope_vision_auto_describe(scope, True)
-        self.assertTrue(store.get_group_vision_auto_describe_override(900001))
-        self.assertEqual({key for key, _ in store.items()}, {
-            "group:900001:default", "group:900001:enabled",
-            "group:900001:member-default", "group:900001:vision-auto-describe",
-        })
-
     def test_history_binding_does_not_merge_actor_lanes(self):
         message = inbound()
         other_account = replace(message.endpoint.account, app_id="TEST_OTHER_APP")

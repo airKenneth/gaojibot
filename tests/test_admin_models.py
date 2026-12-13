@@ -1,4 +1,4 @@
-"""Admin model settings routes use authenticated optimistic mutations."""
+"""Admin model reads: catalog, usage and platform-scoped group settings."""
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -19,9 +19,6 @@ from tests.admin_session_fixture import ApprovedClient, register_admin
 from tests.test_llm_gateway import profile
 
 
-GROUP_ID = 900001
-USER_ID = 900002
-
 
 class AdminModelRouteTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -41,12 +38,6 @@ class AdminModelRouteTests(unittest.IsolatedAsyncioTestCase):
             settings=SimpleNamespace(
                 admin_origin="https://test",
                 alert_notify_enabled=False,
-                enabled_groups={GROUP_ID},
-                disabled_groups=set(),
-                group_model_profiles={},
-                admin_user_ids={USER_ID},
-                vision_auto_describe=False,
-                is_group_enabled=lambda group_id: group_id == GROUP_ID,
             ),
         )
         self.app = self.make_app(self.services)
@@ -76,134 +67,46 @@ class AdminModelRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage.json(), {"items": [{"days": 14}], "configured": True})
         groups = await self.request("GET", "/group-models")
         self.assertEqual(groups.status_code, 200, groups.text)
-        item = groups.json()["items"][0]
-        self.assertEqual(item["group_id"], GROUP_ID)
-        self.assertEqual(item["default_profile"], "test_model")
-        self.assertTrue(item["enabled"])
+        payload = groups.json()
+        self.assertEqual(payload["default"]["profile"], "test_model")
+        self.assertEqual([item["name"] for item in payload["profiles"]], ["test_model"])
+        self.assertEqual(payload["scoped_items"], [])
+        self.assertNotIn("items", payload)
 
-    async def test_group_model_overview_collects_and_classifies_all_sources(self):
+    async def test_group_model_overview_lists_only_platform_scopes(self):
         selected = replace(profile("test_model", provider="openai"), reasoning_effort="medium")
         catalog = ModelCatalog({selected.name: selected}, default_profile=selected.name)
         discord_scope = ConversationScope(
             "discord", "group", "TEST_GUILD",
             account=AccountKey("discord", "TEST_DISCORD_APP", "test"),
         )
-        preference_items = [
-            (f"group:{GROUP_ID}:user:{USER_ID}", "test_model"),
-            (f"group:{GROUP_ID}:user:900003", "model-test_model"),
-            (f"group:{GROUP_ID}:user:900004", "TEST_UNKNOWN_PROFILE"),
-            (f"group:{GROUP_ID}:default", "test_model"),
-            (f"group:{GROUP_ID}:enabled", "disabled"),
-            (f"group:{GROUP_ID}:vision-auto-describe", "enabled"),
+        preferences = SimpleNamespace(items=lambda: [
+            ("group:TEST_LEGACY:default", "test_model"),
             (ScopeSettingAddress(discord_scope, "default").key, "test_model"),
-        ]
-        reasoning_items = [
-            (f"group:{GROUP_ID}:user:900003", "high"),
-            (f"group:{GROUP_ID}:member-default", "low"),
-            (f"group:{GROUP_ID}:user:900004", "unsupported"),
-        ]
-        preferences = SimpleNamespace(
-            items=lambda: preference_items,
-            get_group_enabled_override=lambda group_id: False if group_id == GROUP_ID else None,
-            get_group_vision_auto_describe_override=lambda group_id: True if group_id == GROUP_ID else None,
-            get_group_default=lambda group_id: "test_model" if group_id == GROUP_ID else None,
-        )
-        reasoning_preferences = SimpleNamespace(items=lambda: reasoning_items)
-        scopes = [
-            ConversationScope("onebot-v11", "group", "900005"),
-            ConversationScope("onebot-v11", "group", "NOT_A_GROUP_ID"),
-            ConversationScope("discord", "group", "TEST_GUILD",
-                              account=AccountKey("discord", "TEST_DISCORD_APP", "test")),
-        ]
-        ledger = SimpleNamespace(list_scopes=lambda: scopes)
+        ])
+        reasoning_preferences = SimpleNamespace(items=lambda: [
+            (ScopeSettingAddress(discord_scope, "member-default").key, "low"),
+        ])
+        ledger = SimpleNamespace(list_scopes=lambda: [
+            ConversationScope("onebot-v11", "group", "TEST_ONEBOT_GROUP"),
+            discord_scope,
+        ])
 
-        def members(group_id):
-            if group_id == 900006:
-                raise RuntimeError("TEST_MEMBER_LOOKUP_FAILURE")
-            if group_id == GROUP_ID:
-                return [{
-                    "user_id": 900003, "nickname": "TEST_NICK", "card": "",
-                    "display_name": "TEST_MEMBER", "last_seen": 100,
-                }]
-            return []
+        result = _group_model_overview(catalog, preferences, reasoning_preferences, ledger)
 
-        user_profiles = SimpleNamespace(group_ids=lambda: {900006}, members=members)
-        test_settings = SimpleNamespace(
-            enabled_groups={GROUP_ID}, disabled_groups={900007},
-            group_model_profiles={900008: "test_model"}, admin_user_ids={USER_ID},
-            vision_auto_describe=False,
-            is_group_enabled=lambda group_id: group_id != 900007,
-        )
+        self.assertTrue(result["configured"])
+        self.assertNotIn("items", result)
+        [row] = result["scoped_items"]
+        self.assertEqual(row["scope_key"], discord_scope.key)
+        self.assertEqual(row["default_profile"], "test_model")
+        self.assertEqual(row["member_reasoning_effort"], "low")
+        self.assertFalse(_group_model_overview(None, None, None, None)["configured"])
 
-        result = _group_model_overview(
-            catalog, preferences, reasoning_preferences, test_settings, ledger, user_profiles,
-        )
-
-        groups = {item["group_id"]: item for item in result["items"]}
-        self.assertEqual(set(groups), {GROUP_ID, 900005, 900006, 900007, 900008})
-        self.assertFalse(groups[GROUP_ID]["enabled"])
-        self.assertIs(groups[GROUP_ID]["enabled_override"], False)
-        self.assertEqual(groups[GROUP_ID]["enabled_source"], "dashboard")
-        self.assertTrue(groups[GROUP_ID]["vision_auto_describe"])
-        self.assertEqual(groups[GROUP_ID]["group_default_source"], "dashboard")
-        self.assertEqual(groups[GROUP_ID]["member_reasoning_effort"], "low")
-        overrides = {item["user_id"]: item for item in groups[GROUP_ID]["overrides"]}
-        self.assertTrue(overrides[USER_ID]["recognized"])
-        self.assertTrue(overrides[900003]["recognized"])
-        self.assertFalse(overrides[900004]["recognized"])
-        admins = {item["user_id"]: item for item in groups[GROUP_ID]["admins"]}
-        members = {item["user_id"]: item for item in groups[GROUP_ID]["members"]}
-        self.assertTrue(admins[USER_ID]["is_admin"])
-        self.assertEqual(admins[USER_ID]["reasoning_effort_source"], "model")
-        self.assertEqual(members[900003]["reasoning_effort_source"], "user")
-        self.assertEqual(members[900004]["reasoning_effort_source"], "group")
-        self.assertEqual(len(result["scoped_items"]), 1)
-        self.assertFalse(_group_model_overview(None, None, None, None, None)["configured"])
-
-    async def test_model_mutations_set_clear_and_advance_resource_versions(self):
-        base = f"/group-models/{GROUP_ID}"
-        changes = [
-            ("PUT", base + "/default", {"profile": "test_model"}, "profile", "test_model"),
-            ("PUT", base + f"/users/{USER_ID}", {"profile": "test_model"}, "profile", "test_model"),
-            ("PUT", base + "/enabled", {"enabled": False}, "enabled", False),
-            ("PUT", base + "/vision-auto-describe", {"enabled": True}, "vision_auto_describe", True),
-            ("PUT", base + "/reasoning-effort", {"effort": "high"}, "effort", "high"),
-            ("PUT", base + f"/users/{USER_ID}/reasoning-effort", {"effort": "low"}, "effort", "low"),
-            ("PUT", base + "/default", {"profile": None}, "profile", None),
-            ("PUT", base + f"/users/{USER_ID}", {"profile": None}, "profile", None),
-            ("PUT", base + "/reasoning-effort", {"effort": None}, "effort", None),
-            ("PUT", base + f"/users/{USER_ID}/reasoning-effort", {"effort": None}, "effort", None),
-        ]
-        for version, (method, path, body, field, expected) in enumerate(changes):
-            with self.subTest(path=path, version=version, body=body):
-                response = await self.request(method, path, version=version, json_body=body)
-                self.assertEqual(response.status_code, 200, response.text)
-                self.assertEqual(response.json()[field], expected)
-                self.assertEqual(response.json()["resource_version"], version + 1)
-        self.assertEqual(self.model_preferences.get_group_default(GROUP_ID), None)
-        self.assertEqual(self.model_preferences.get_explicit(f"group:{GROUP_ID}:user:{USER_ID}"), None)
-        self.assertEqual(self.reasoning_preferences.get_group_member_default(GROUP_ID), None)
-        self.assertEqual(self.reasoning_preferences.get_explicit(f"group:{GROUP_ID}:user:{USER_ID}"), None)
-
-    async def test_invalid_ids_and_unavailable_preference_stores_are_rejected(self):
-        services = replace(self.services, model_preferences=None, reasoning_preferences=None)
-        app = self.make_app(services)
-        async with ApprovedClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as client:
-            async def send(path, body):
-                return await client.put("/bot-admin/api/v1" + path,
-                    headers={"X-Test-Login": "yes", "If-Match": "0"}, json=body)
-
-            cases = (
-                ("/group-models/0/default", {"profile": "test_model"}, 422),
-                (f"/group-models/{GROUP_ID}/default", {"profile": "test_model"}, 503),
-                (f"/group-models/{GROUP_ID}/enabled", {"enabled": True}, 503),
-                (f"/group-models/{GROUP_ID}/vision-auto-describe", {"enabled": True}, 503),
-                (f"/group-models/{GROUP_ID}/users/0", {"profile": "test_model"}, 422),
-                (f"/group-models/{GROUP_ID}/users/{USER_ID}", {"profile": "test_model"}, 503),
-                (f"/group-models/{GROUP_ID}/reasoning-effort", {"effort": "high"}, 503),
-                (f"/group-models/{GROUP_ID}/users/{USER_ID}/reasoning-effort", {"effort": "low"}, 503),
-            )
-            for path, body, status in cases:
-                with self.subTest(path=path):
-                    response = await send(path, body)
-                    self.assertEqual(response.status_code, status, response.text)
+    async def test_numeric_group_model_routes_are_gone(self):
+        for path, body in (
+            ("/group-models/TEST_GROUP/default", {"profile": "test_model"}),
+            ("/group-models/TEST_GROUP/users/TEST_USER/reasoning-effort", {"effort": "low"}),
+        ):
+            with self.subTest(path=path):
+                response = await self.request("PUT", path, version=0, json_body=body)
+                self.assertIn(response.status_code, {404, 405}, response.text)

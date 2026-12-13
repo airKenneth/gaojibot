@@ -110,54 +110,6 @@ export function Toggle({
   )
 }
 
-export function DraftSelect({
-  value,
-  options,
-  onCommit,
-  disabled,
-  ariaLabel,
-}: {
-  value: string
-  options: Array<{ value: string; label: string }>
-  onCommit: (value: string) => Promise<unknown>
-  disabled?: boolean
-  ariaLabel: string
-}) {
-  const [draft, setDraft] = useState(value)
-  const [focused, setFocused] = useState(false)
-  const [saving, setSaving] = useState(false)
-  useEffect(() => {
-    if (!focused && !saving) setDraft(value)
-  }, [focused, saving, value])
-  return (
-    <select
-      aria-label={ariaLabel}
-      value={draft}
-      disabled={disabled || saving}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      onChange={async (event) => {
-        const next = event.target.value
-        setDraft(next)
-        setSaving(true)
-        try {
-          await onCommit(next)
-        } catch {
-          setDraft(value)
-        } finally {
-          setSaving(false)
-        }
-      }}
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
-  )
-}
-
 export function DataTable({ children }: { children: ReactNode }) {
   return <div className="table-scroll"><table>{children}</table></div>
 }

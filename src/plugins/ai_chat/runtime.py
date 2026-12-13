@@ -22,7 +22,6 @@ from .cold_archive import ColdArchiveService
 from .config import Settings
 from .conversation_window import ConversationStore
 from .delivery import DeliveryStore
-from .identity import GroupUserProfileStore
 from .ledger import MessageLedger
 from .lifecycle import BackgroundTaskSupervisor
 from .llm_gateway import LLMGateway
@@ -80,7 +79,6 @@ class AppContext:
     background_tasks: BackgroundTaskSupervisor = field(repr=False)
     database: PostgresDatabase | None = field(repr=False)
     running_tasks: RunningTaskRegistry
-    user_profiles: GroupUserProfileStore
     model_preferences: ModelPreferenceStore
     reasoning_preferences: ModelPreferenceStore
     model_catalog: ModelCatalog
@@ -458,7 +456,6 @@ def _build_app_context(
     logger.info(f"PostgreSQL storage ready in schema {settings.postgres_schema}.")
 
     running_tasks = RunningTaskRegistry()
-    user_profiles = _construction.own(GroupUserProfileStore(database))
     model_preferences = _construction.own(ModelPreferenceStore(database))
     reasoning_preferences = _construction.own(ModelPreferenceStore(
         database,
@@ -565,7 +562,6 @@ def _build_app_context(
         background_tasks=background_tasks,
         database=database,
         running_tasks=running_tasks,
-        user_profiles=user_profiles,
         model_preferences=model_preferences,
         reasoning_preferences=reasoning_preferences,
         model_catalog=model_catalog,

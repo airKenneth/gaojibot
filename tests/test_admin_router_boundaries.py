@@ -44,12 +44,6 @@ PAGE_ROUTES = (
     ("GET", "/api/conversations/budgets"),
     ("POST", "/api/conversations/budgets"),
     ("GET", "/api/group-models"),
-    ("PUT", "/api/group-models/{group_id}/default"),
-    ("PUT", "/api/group-models/{group_id}/enabled"),
-    ("PUT", "/api/group-models/{group_id}/vision-auto-describe"),
-    ("PUT", "/api/group-models/{group_id}/users/{user_id}"),
-    ("PUT", "/api/group-models/{group_id}/reasoning-effort"),
-    ("PUT", "/api/group-models/{group_id}/users/{user_id}/reasoning-effort"),
     ("GET", "/api/media"),
     ("PUT", "/api/media/{media_id}/review"),
     ("PUT", "/api/media/captions/settings"),
@@ -145,7 +139,7 @@ class AdminRouterBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_every_api_route_rejects_anonymous_requests_before_validation(self):
         operations = list(self.api_operations(self.app))
-        self.assertGreater(len(operations), 100)
+        self.assertGreater(len(operations), 90)
         for method, path in operations:
             with self.subTest(method=method, path=path):
                 response = await self.client.request(method, path, json={})
