@@ -271,7 +271,10 @@ class LeaseTests(_LeaseFixture):
     def wait_for_block(self, monitor, reader_pid):
         deadline = monotonic() + 1
         while monotonic() < deadline:
-            row = monitor.execute('SELECT query FROM pg_stat_activity WHERE %s=ANY(pg_blocking_pids(pid))',
+            # pg_stat_activity is a snapshot but pg_blocking_pids is live: without the
+            # wait check, a writer that blocked just now still shows its previous query.
+            row = monitor.execute("""SELECT query FROM pg_stat_activity
+                WHERE wait_event_type='Lock' AND %s=ANY(pg_blocking_pids(pid))""",
                                   (reader_pid,)).fetchone()
             if row:
                 return row[0]
