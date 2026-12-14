@@ -344,7 +344,7 @@ def _resolve_profile(
     return catalog.resolve_runtime(profile=profile, model=model)
 
 
-TAIL_PIECE_MARK = "（以上聊天记录已读）"
+TAIL_PIECE_MARK = "[已读]"
 
 
 def _build_messages(
