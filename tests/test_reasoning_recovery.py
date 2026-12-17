@@ -76,6 +76,19 @@ class ReasoningRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trace.model_routing[0]["actual_profile"], "")
         self.assertEqual(trace.model_routing[-1]["actual_profile"], "qwen-local")
 
+    async def test_other_providers_repair_with_thinking_disabled(self):
+        relay = ModelProfile(
+            name="relay", provider="cliproxy", protocol="openai-chat",
+            model="relay-test", base_url="http://model.test/v1", api_key="test",
+        )
+        self.catalog = ModelCatalog({"relay": relay}, default_profile="relay")
+        provider, runtime = self.runtime([completion(finish="stop"), completion("323", reasoning="", finish="stop")])
+        with runtime:
+            answer = await agent.complete_text("17 * 19", system_prompt="TEST", profile=relay)
+        self.assertEqual(answer, "323")
+        self.assertNotIn("extra_body", provider.calls[0][1])
+        self.assertEqual(provider.calls[1][1]["extra_body"], {"thinking": {"type": "disabled"}})
+
     async def test_all_empty_stops_after_one_recovery_request(self):
         provider, runtime = self.runtime([completion(), completion()])
         trace = agent.AgentTrace()

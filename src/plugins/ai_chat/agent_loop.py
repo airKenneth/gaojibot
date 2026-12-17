@@ -1441,8 +1441,7 @@ async def _completion_with_optional_stream(
     choice = response.choices[0]
     message = choice.message
     if (
-        actual.provider != "qwen"
-        or emitted
+        emitted
         or (message.content or "").strip()
         or getattr(message, "tool_calls", None)
         or getattr(message, "refusal", None)
