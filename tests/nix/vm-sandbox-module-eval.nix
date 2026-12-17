@@ -110,6 +110,15 @@
       && ctOps.systemd.services."gaoji-ct-cdp-ops@".bindsTo == ["gaoji-ct-ops@%i.service"]
       && ctOps.systemd.services.gaoji.environment.AI_SANDBOX_OPERATIONS_OWNERS == owner
       && !(ctOps.systemd.services.gaoji.environment ? AI_SANDBOX_OPERATIONS_SOCKET);
+    opsKeyStaysOnHost = let
+      agent = ctOps.systemd.services.gaoji-ops-ssh-agent;
+      relay = ctOps.systemd.services.gaoji-ops-ssh-relay;
+    in agent.serviceConfig.StateDirectoryMode == "0700"
+      && agent.serviceConfig.RuntimeDirectoryMode == "0700"
+      && lib.hasInfix "UNIX-LISTEN:/run/gaoji-ops-ssh/agent.sock," relay.serviceConfig.ExecStart
+      && lib.hasInfix "UNIX-CONNECT:/run/gaoji-ops-ssh-agent/agent.sock" relay.serviceConfig.ExecStart
+      && builtins.elem "gaoji-ops-ssh-relay.service" opsUnit.requires
+      && !(ct.systemd.services ? gaoji-ops-ssh-agent);
     noSandboxHasNoContainerBroker = !(noSandbox.systemd.sockets ? gaoji-ct-broker)
       && !(builtins.elem "gaoji-ct-broker.socket" noSandbox.systemd.services.gaoji.requires);
   };

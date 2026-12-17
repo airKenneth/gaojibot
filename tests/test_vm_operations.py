@@ -34,4 +34,5 @@ class ContainerOperationsTests(unittest.IsolatedAsyncioTestCase):
         script = self.manager._guest_exec.await_args.args[2][1]
         self.assertIn('HostName %h.TEST.invalid', script)
         self.assertIn('User gaoji', script)
+        self.assertIn('IdentityAgent /run/gaoji-ops-ssh/agent.sock', script)
         self.assertIn('/etc/ssh/ssh_config.d/gaoji-operations.conf', script)

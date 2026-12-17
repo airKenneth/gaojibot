@@ -91,6 +91,8 @@ GUEST_EXECUTION_BROKER_TIMEOUT_GRACE_SECONDS = 30
 BROKER_OPERATION_TIMEOUT_GRACE_SECONDS = 60
 # Bound SSH connection establishment to fleet hosts.
 OPERATIONS_SSH_CONNECT_TIMEOUT_SECONDS = 15
+# The host's agent relay, bound into operations containers (nix/module.nix).
+OPERATIONS_SSH_AGENT = "/run/gaoji-ops-ssh/agent.sock"
 # Guest readiness is checked once per second while startup is in progress.
 GUEST_READY_POLL_INTERVAL_SECONDS = 1
 # Broker calls have a bounded default response window.
@@ -759,12 +761,13 @@ class WorkspaceSandboxManager:
         raise SandboxError("容器已预装常用工具；缺少的包请用 pip/npm/uv 装到 /workspace。")
 
     async def _configure_operations(self, owner: str, sandbox_id: str) -> None:
-        """On the operations network `ssh <host>` reaches the fleet as gaoji, no key needed."""
+        """On the operations network `ssh <host>` reaches the fleet as gaoji with the host's agent."""
         if not self.operations_domain or self._owner_hash(owner) not in self._operations_hashes:
             return
         config = (
             "Host * !*.*\n  HostName %h." + self.operations_domain + "\n"
-            f"Host *\n  User gaoji\n  BatchMode yes\n  ConnectTimeout {OPERATIONS_SSH_CONNECT_TIMEOUT_SECONDS}\n  StrictHostKeyChecking accept-new\n"
+            f"Host *\n  User gaoji\n  IdentityAgent {OPERATIONS_SSH_AGENT}\n"
+            f"  BatchMode yes\n  ConnectTimeout {OPERATIONS_SSH_CONNECT_TIMEOUT_SECONDS}\n  StrictHostKeyChecking accept-new\n"
         )
         script = "mkdir -p /etc/ssh/ssh_config.d && printf %s " + shlex.quote(config) + " > /etc/ssh/ssh_config.d/gaoji-operations.conf"
         code, _, err = await self._guest_exec(sandbox_id, "/bin/sh", ["-c", script], timeout=OPERATIONS_SSH_CONFIG_TIMEOUT_SECONDS)

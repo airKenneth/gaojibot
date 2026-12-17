@@ -9,6 +9,7 @@
 - **代理**：`gaoji-ct-broker`（root）是机器人唯一的特权入口，只做启动、停止、状态查询、在容器里执行命令（`systemd-run --machine`）、删除已停止容器的数据。套接字 `/run/gaoji-ct/broker.sock` 只有机器人的运行用户可连。
 - **网络**：每个容器有自己的网络命名空间，`127.0.0.1:9222` 只连到本会话的浏览器。普通容器接 `vz-gaoji`，只放行公网、DHCP 和宿主中继 `10.0.2.2:18640/18641`。运维容器接 `vz-gaoji-ops`，也使用 DHCP 和相同的宿主中继。两个桥都禁止容器端口互通。
 - **运维路由**：默认运维网段是 `10.237.0.16/28`，网关 `.17`。宿主 networkd 将来自运维桥的流量送入表 237，经 `gaoji-uplink` 到 `gaoji-ops` 路由命名空间。它通过 `tailscale0` 访问机群，通过原有上联访问公网；容器共享一个 `gaojiops` 出口身份，不共享浏览器。MagicDNS 和 `ssh <主机>` 的客体配置不变。若运维会话还要访问宿主自身，请将 `services.gaoji.sandbox.operations.hostAddress` 设为宿主 `tailscale ip -4` 的值。这样连接宿主也经过 `gaojiops` 和 tailnet ACL，而不是从桥上直连宿主服务；默认 `null` 不启用。
+- **运维密钥**：机群的 SSH 密钥只在宿主上，`/var/lib/gaoji-ops-ssh/id_ed25519` 首次启动时生成，由 `gaoji-ops-ssh-agent` 持有。容器 root 在宿主上是非特权 uid，ssh-agent 会拒绝，所以 `gaoji-ops-ssh-relay` 用 socat 在 `/run/gaoji-ops-ssh/agent.sock` 转发，这个目录只读挂进运维容器，客体 ssh 配置用 `IdentityAgent` 指向它。容器能用这把钥匙登录，但读不到私钥。把 `id_ed25519.pub` 加上 `from="<gaojiops 的 tailnet 地址>"` 放到各台机器的 `gaoji` 账户；容器里执行 `ssh-add -D` 会清空 agent，重启 `gaoji-ops-ssh-agent` 即可恢复。
 - **元数据**：保存在 `sandbox.vmRoot`（每个沙盒一个 `<编号>/metadata.json`）及宿主文件锁中。
 
 ## 宿主 `/work` 快照（可选）

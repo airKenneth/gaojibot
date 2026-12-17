@@ -33,6 +33,12 @@
   opsPeer = "${ops.uplink}.2";
   opsSocket = "/run/${opsName}-tailscale/tailscaled.sock";
   opsTailscale = "${pkgs.tailscale}/bin/tailscale --socket=${opsSocket}";
+  # The fleet key stays on the host, held by an agent. Container root is an
+  # unprivileged host uid, which ssh-agent refuses, so containers reach it
+  # through a relay whose directory is bound into each operations container.
+  opsKey = "/var/lib/${opsName}-ssh/id_ed25519";
+  opsAgentSocket = "/run/${opsName}-ssh-agent/agent.sock";
+  opsRelayDir = "/run/${opsName}-ssh";
   # /etc/resolv.conf leads to resolved's stub file, which resolved replaces by rename; a file bound
   # on it falls off at the next rewrite, so the tailnet node binds the whole directory instead.
   opsResolverDir = let
@@ -787,6 +793,42 @@ in {
       '';
     };
 
+    systemd.services."${opsName}-ssh-agent" = lib.mkIf sandboxOps {
+      description = "gaoji operations SSH agent";
+      wantedBy = ["multi-user.target"];
+      serviceConfig = {
+        Type = "forking";
+        StateDirectory = "${opsName}-ssh";
+        StateDirectoryMode = "0700";
+        RuntimeDirectory = "${opsName}-ssh-agent";
+        RuntimeDirectoryMode = "0700";
+        # First start makes the key; its .pub goes on the fleet's gaoji accounts.
+        ExecStartPre = pkgs.writeShellScript "${opsName}-ssh-key" ''
+          [ -e ${opsKey} ] || ${pkgs.openssh}/bin/ssh-keygen -q -t ed25519 -N "" -C "${opsName}@${config.networking.hostName}" -f ${opsKey}
+        '';
+        ExecStart = "${pkgs.openssh}/bin/ssh-agent -a ${opsAgentSocket}";
+        ExecStartPost = "${pkgs.coreutils}/bin/env SSH_AUTH_SOCK=${opsAgentSocket} ${pkgs.openssh}/bin/ssh-add -q ${opsKey}";
+        Restart = "on-failure";
+      };
+    };
+
+    systemd.services."${opsName}-ssh-relay" = lib.mkIf sandboxOps {
+      description = "gaoji operations SSH agent relay for containers";
+      wantedBy = ["multi-user.target"];
+      bindsTo = ["${opsName}-ssh-agent.service"];
+      after = ["${opsName}-ssh-agent.service"];
+      serviceConfig = {
+        RuntimeDirectory = "${opsName}-ssh";
+        RuntimeDirectoryMode = "0755";
+        ExecStart = lib.escapeShellArgs [
+          "${pkgs.socat}/bin/socat"
+          "UNIX-LISTEN:${opsRelayDir}/agent.sock,unlink-early,mode=0666,fork"
+          "UNIX-CONNECT:${opsAgentSocket}"
+        ];
+        Restart = "on-failure";
+      };
+    };
+
     systemd.tmpfiles.rules =
       lib.optionals cfg.sandbox.enable [
         "d ${statePath} 0700 ${cfg.user} ${cfg.group} -"
@@ -844,24 +886,24 @@ in {
       touch "$base/root/etc/os-release"
       if [ "$mode" = ops ]; then
         # ve-gct-* is attached by networkd; plain bridge ports are vb-gct-*.
-        net=--network-veth; resolv=${opsGuestResolver}
+        net=--network-veth; resolv=${opsGuestResolver}; agent=--bind-ro=${opsRelayDir}:/run/gaoji-ops-ssh
       else
-        net=--network-bridge=${ctBridge}; resolv=${ctResolver}
+        net=--network-bridge=${ctBridge}; resolv=${ctResolver}; agent=
       fi
       exec ${config.systemd.package}/bin/systemd-nspawn --quiet --keep-unit --register=yes \
         --machine="gct-$id" --notify-ready=yes --kill-signal=SIGRTMIN+3 \
         --directory="$base/root" --private-users=pick --private-users-ownership=auto \
         --link-journal=no --resolv-conf=off --timezone=off --bind-ro=/nix/store \
         --bind="$base/work:/workspace:idmap" --bind="$base/work:/work:idmap" \
-        --bind-ro="$resolv:/etc/resolv.conf" "$net" \
+        --bind-ro="$resolv:/etc/resolv.conf" "$net" ''${agent:+"$agent"} \
         ${cfg.sandbox.containerSystem}/init
     '';
     unit = mode: {
       description = "gaoji conversation container %i (${mode})";
       wants = ["gaoji-ct-cdp${lib.optionalString (mode == "ops") "-ops"}@%i.service"];
       restartIfChanged = false;
-      requires = lib.optionals (mode == "ops") ["nftables.service" "${opsName}-network.service" "${opsName}-tailscaled.service"];
-      after = ["network.target"] ++ lib.optionals (mode == "ops") ["nftables.service" "${opsName}-network.service" "${opsName}-tailscaled.service"];
+      requires = lib.optionals (mode == "ops") ["nftables.service" "${opsName}-network.service" "${opsName}-tailscaled.service" "${opsName}-ssh-relay.service"];
+      after = ["network.target"] ++ lib.optionals (mode == "ops") ["nftables.service" "${opsName}-network.service" "${opsName}-tailscaled.service" "${opsName}-ssh-relay.service"];
       serviceConfig = {
         Type = "notify";
         NotifyAccess = "all";
