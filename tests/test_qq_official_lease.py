@@ -268,9 +268,11 @@ class LeaseTests(_LeaseFixture):
         with self.assertRaises(LeaseUnavailable):
             self.lease().acquire()
 
-    def wait_for_block(self, monitor, reader_pid):
-        deadline = monotonic() + 1
-        while monotonic() < deadline:
+    def wait_for_block(self, monitor, reader_pid, writer):
+        # Under load a writer can first queue behind something else (a closed
+        # lease's backend still exiting), so wait while it runs, not a fixed second.
+        deadline = monotonic() + 10
+        while not writer.done() and monotonic() < deadline:
             # pg_stat_activity is a snapshot but pg_blocking_pids is live: without the
             # wait check, a writer that blocked just now still shows its previous query.
             row = monitor.execute("""SELECT query FROM pg_stat_activity
@@ -279,7 +281,7 @@ class LeaseTests(_LeaseFixture):
             if row:
                 return row[0]
             sleep(0.005)
-        self.fail('writer did not wait for the active fence')
+        self.fail(f'writer did not wait for the active fence (finished: {writer.done()})')
 
     def test_shared_fences_hold_epoch_until_last_commit(self):
         token = self.lease().acquire()
@@ -299,7 +301,7 @@ class LeaseTests(_LeaseFixture):
                                         .format(sql.Identifier(self.database.schema)), (self.account.key,))
                     self.assertTrue(monitor.execute('SELECT pg_terminate_backend(%s,1000)', (token.backend_pid,)).fetchone()[0])
                     takeover = pool.submit(successor.acquire)
-                self.wait_for_block(monitor, first_pid)
+                self.wait_for_block(monitor, first_pid, takeover)
             replacement = takeover.result(timeout=2)
         self.assertEqual(replacement.epoch, token.epoch + 1)
         with self.tx() as cursor:
@@ -346,7 +348,7 @@ class LeaseTests(_LeaseFixture):
                     pid = reader.execute('SELECT pg_backend_pid()').fetchone()[0]
                     pending = pool.submit(operation, *args, **kwargs)
                     # Waiting at a later UPDATE means this writer could deadlock with another upgrading writer.
-                    self.assertIn(lock, self.wait_for_block(monitor, pid))
+                    self.assertIn(lock, self.wait_for_block(monitor, pid, pending))
                 return pending.result(timeout=3)
 
             with self.tx() as reader:
