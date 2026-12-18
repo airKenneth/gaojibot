@@ -374,6 +374,11 @@ in {
         default = null;
         description = "The host's own tailnet IPv4 (tailscale ip -4). When set, operations containers reach it through their tailnet node.";
       };
+      advertiseTags = lib.mkOption {
+        type = lib.types.listOf (lib.types.strMatching "tag:[A-Za-z0-9-]+");
+        default = [];
+        description = "Tags the node logged in with (a tagged auth key's tags). Every start's `tailscale up` must repeat them, or it refuses.";
+      };
       authKeyFile = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
@@ -789,7 +794,8 @@ in {
       postStart = ''
         ${opsTailscale} up --login-server=${lib.escapeShellArg ops.loginServer} \
           ${lib.optionalString (ops.authKeyFile != null) ''--auth-key="file:$CREDENTIALS_DIRECTORY/auth-key"''} \
-          --hostname=${lib.escapeShellArg ops.hostname} --accept-routes=true --accept-dns=false --ssh=false --timeout=30s
+          --hostname=${lib.escapeShellArg ops.hostname} --advertise-tags=${lib.escapeShellArg (lib.concatStringsSep "," ops.advertiseTags)} \
+          --accept-routes=true --accept-dns=false --ssh=false --timeout=30s
       '';
     };
 
