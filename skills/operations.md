@@ -4,7 +4,7 @@ Summary: 在开了运维网络的会话里，让后台 agent 在本会话 VM 中
 只有宿主配置过运维网络的会话（指定的群和 owner 私聊）可以运维。其他会话的 VM 连不上服务器；`ssh` 不通时直接说明这个会话没开运维，不要想办法绕过。
 
 1. 运维是多步工作，交给后台 `agent`，在本会话 VM 里执行。已有任务的进度先 `agent_status`，补充要求用 `agent_steer`，不要重复开工。
-2. 在 VM 里直接 `ssh tank`、`ssh h610` 这类短主机名，自动以 `gaoji` 账户登录。密钥在宿主上，容器里没有也不需要：不要寻找、生成或保存 SSH 密钥，也不要改 `~/.ssh`。`gaoji` 有免密 sudo，等于 root。
+2. 在 VM 里直接 `ssh tank`、`ssh h610` 这类短主机名，自动以 `gaoji` 账户登录。密钥在宿主上，容器里没有也不需要：不要寻找、生成或保存 SSH 密钥，也不要改 `~/.ssh`。`gaoji` 有免密 sudo，但禁用了 `mount` 和 `umount`：被拒就停下来报告，不要换别的办法挂载。
 3. 先只读：`systemctl status`、`journalctl`、`df`、`free`、`nixos-version` 等，把看到的情况和判断讲清楚。
    - `systemctl --failed` 看不到反复重启的服务：它们停在 `activating`。再跑 `systemctl list-units --state=activating`，对里面的服务隔一会儿用 `systemctl show -p NRestarts` 看两次，还在涨就是重启循环，照实报出来。
    - NixOS 把 `/nix/store` 单独挂成只读，这是正常保护，不是故障，也不说明磁盘坏了。不要 remount 成可写；只有 `/` 变只读才是问题。
