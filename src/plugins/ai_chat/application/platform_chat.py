@@ -395,7 +395,7 @@ class PlatformChatService:
                     ToolSet(
                         tools,
                         execute_tool,
-                        ToolCatalog(tools, ignore_unknown_fields=True, policies={
+                        ToolCatalog(tools, policies={
                             'send_file_from_sandbox': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=FILE_DELIVERY_TIMEOUT_SECONDS),
                             'send_file': replace(policy_for_tool('send_file_from_sandbox'), timeout_seconds=FILE_DELIVERY_TIMEOUT_SECONDS),
                             'send_image': replace(policy_for_tool('send_image'), timeout_seconds=FILE_DELIVERY_TIMEOUT_SECONDS),

@@ -7,7 +7,9 @@ import re
 from src.plugins.ai_chat.tools.registry import FunctionTool, ToolRegistry
 from src.plugins.ai_chat.tools.stickers import fresh_first, recent_sends
 from src.plugins.ai_chat.tool_images import ToolImage
+from ..application.image_input import read_workspace_image
 from ..media.types import ExternalText, MediaDenied
+from .owned_sandbox import enabled as sandbox_enabled
 
 def _session(context):
     platform = context.platform
@@ -111,6 +113,8 @@ def media_registry(registry, context, *, names, definition):
             if session is None or not session.enabled(name):
                 return json.dumps({'ok':False,'code':'media_unavailable'})
             try:
+                if name=='view_image' and 'path' in arguments:
+                    return await read_workspace_image(session, turn.context.agent_executor, arguments['path'])
                 if name=='view_image':result=await session.view_image(arguments)
                 elif name=='reply_with_voice':
                     result=await session.reply_with_voice(arguments)
@@ -134,6 +138,7 @@ def media_registry(registry, context, *, names, definition):
                 return json.dumps({'ok':True,**result},ensure_ascii=False)
             except MediaDenied as error:
                 message = {
+                    'workspace_image_unreadable':'容器里的图片没读到。确认路径在 /work 下、文件存在且不超过 16 MB。',
                     'media_download_url_missing':'附件未提供下载地址，无法读取内容（PDF 也需要实际文件字节）。可尝试重新上传为可下载附件；若平台仍不给地址，仍无法读取。',
                     'download_http_rejected':f'媒体下载被服务器拒绝（HTTP {error.http_status}）；不能确定是否过期。可尝试重新发送可下载附件。',
                     'media_reference_unavailable':'该引用不可用于读取媒体；请选择本会话可见的入站附件。不会改读出站消息或回退到其他引用。',
@@ -149,6 +154,10 @@ def media_registry(registry, context, *, names, definition):
             tool['function']['description'] += (
                 f" 下载上限 {limit} 字节；"
                 f"本地转写回退{'已配置' if session.service.asr is not None else '不可用'}。")
+        if name == 'view_image' and session is not None and session.frontend_vision and sandbox_enabled(context):
+            tool['function']['description'] += ' 看容器里的图片（截图、抽帧、生成的图）传 path，只给你看，不会发到群里。'
+            tool['function']['parameters']['properties']['path'] = {
+                'type':'string','description':'容器 /work 下的图片路径；传了就不看群消息里的图。'}
         return FunctionTool(tool,available,execute,platform_neutral=True)
     found=set()
     handlers=[]

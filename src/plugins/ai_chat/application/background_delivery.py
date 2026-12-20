@@ -77,7 +77,7 @@ async def _present(service, row, *, question=None):
                     group_context=history,
                     memory_context=memory,
                 ),
-                ToolSet(tools, execute, ToolCatalog(tools, ignore_unknown_fields=True)),
+                ToolSet(tools, execute, ToolCatalog(tools)),
                 model=ModelRun(profile=profile, trace=trace),
                 limits=ToolLoopLimits(max_rounds=24, max_calls_per_round=24, max_total_calls=80),
             )
@@ -176,7 +176,6 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
                     execute,
                     ToolCatalog(
                         tools,
-                        ignore_unknown_fields=True,
                         policies={
                             name: replace(policy_for_tool(name), timeout_seconds=BACKGROUND_TOOL_TIMEOUT_SECONDS)
                             for name in ('send_file', 'send_file_from_sandbox', 'send_image', 'shell', 'run_code')

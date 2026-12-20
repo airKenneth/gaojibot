@@ -363,6 +363,10 @@ class OwnedSandboxExecutor:
             delete_after=delete_after,
         )
 
+    async def read_image(self, path: str) -> bytes:
+        sid = await self._ensure_workspace()
+        return await self._read_multimodal_bytes(sid, path, max_bytes=16 * 1024 * 1024)
+
     @staticmethod
     def _supports_video(model_profile) -> bool:
         return bool(
@@ -498,7 +502,7 @@ class OwnedSandboxExecutor:
             return _json({
                 'ok': False,
                 'code': 'video_not_supported',
-                'error': '当前会话模型不支持原生看视频，请切换 Gemini 模型或用 shell 抽帧/转写音频。',
+                'error': '当前会话模型不支持原生看视频，请用 shell 抽帧后把图片路径传给 view_image 看，声音用 shell 转写。',
             })
         sid = await self._ensure_workspace()
         rel_path = workspace_path(arguments.get('path'))

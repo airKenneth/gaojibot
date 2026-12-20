@@ -889,7 +889,6 @@ class _ToolLoopRun:
         arguments, parse_error = _parse_tool_arguments_checked(
             getattr(function, "arguments", "")
         )
-        arguments = self.catalog.normalize(name, arguments)
         policy = self.catalog.policy(name) if self.catalog.contains(name) else None
         fingerprint = _tool_call_fingerprint(name, arguments)
         event_fields = _policy_event_fields(

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import logging
 import threading
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -350,8 +349,7 @@ class ToolValidation:
 class ToolCatalog:
     """Host-owned lookup and a conservative JSON-schema validator."""
 
-    def __init__(self, tools: list[dict[str, Any]], *, ignore_unknown_fields=False, policies=None) -> None:
-        self.ignore_unknown_fields = ignore_unknown_fields
+    def __init__(self, tools: list[dict[str, Any]], *, policies=None) -> None:
         self._policies = policies or {}
         self._functions: dict[str, dict[str, Any]] = {}
         for tool in tools:
@@ -367,33 +365,6 @@ class ToolCatalog:
 
     def policy(self, name: str) -> ToolPolicy:
         return self._policies.get(name) or policy_for_tool(name)
-
-    def normalize(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        if not self.ignore_unknown_fields or name not in self._functions:
-            return arguments
-        dropped = 0
-        def trim(value: Any, schema: Any) -> Any:
-            if isinstance(value, dict):
-                return trim_object(value, schema)
-            if isinstance(value, list):
-                return [trim(item, schema.get('items', {})) for item in value]
-            return value
-
-        def trim_object(value: dict[str, Any], schema: Any) -> dict[str, Any]:
-            nonlocal dropped
-            properties = schema.get('properties', {})
-            result: dict[str, Any] = {}
-            for key, item in value.items():
-                if schema.get('additionalProperties') is False and key not in properties:
-                    dropped += 1
-                else:
-                    result[key] = trim(item, properties.get(key, {}))
-            return result
-
-        result = trim_object(arguments, self._functions[name].get('parameters', {}))
-        if dropped:
-            logging.getLogger(__name__).warning('Ignored %d extra argument fields for tool %s', dropped, name)
-        return result
 
     def validate(
         self,

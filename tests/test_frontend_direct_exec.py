@@ -14,6 +14,7 @@ import zlib
 import struct
 import binascii
 
+from src.plugins.ai_chat.adapters.qq_official.media_tools import definition
 from src.plugins.ai_chat.application.owned_sandbox import (
     ArtifactAvailability,
     ArtifactRegistration,
@@ -25,9 +26,11 @@ from src.plugins.ai_chat.conversation_window import ConversationStore
 from src.plugins.ai_chat.model_catalog import ModelCapabilities, ModelCatalog, ModelProfile
 from src.plugins.ai_chat.platform_types import InboundMessage, PlatformFeatures
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
-from src.plugins.ai_chat.sandbox import SandboxResult
+from src.plugins.ai_chat.sandbox import SandboxError, SandboxResult
 from src.plugins.ai_chat.tool_images import ToolImage
 from src.plugins.ai_chat.tool_invocation import active_tool_call_id
+from src.plugins.ai_chat.tool_policy import ToolCatalog
+from src.plugins.ai_chat.tools.media import media_registry
 from src.plugins.ai_chat.tools.owned_sandbox import HANDLERS
 from src.plugins.ai_chat.tools.registry import ToolRegistry
 from src.plugins.ai_chat.tools.state import ToolContext, TurnState
@@ -96,6 +99,8 @@ class DirectSandboxManagerStub(FakeManager):
 
     async def export_temp_bytes(self, owner, sandbox_id, path, *, max_bytes, delete_after=False):
         files = self.own(owner, sandbox_id)["files"]
+        if path not in files:
+            raise SandboxError('Bounded multimodal file export failed')
         data = files[path]
         if delete_after:
             files.pop(path, None)
@@ -351,6 +356,42 @@ class OwnedSandboxDirectToolsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(turn.delivered)
         self.assertEqual(self.delivery.registered[-1][0], "downloaded.png")
         self.assertEqual(self.delivery.registered[-1][1], "image/png")
+
+    def media_tools(self, *, vision):
+        async def current():
+            return {}
+        session = SimpleNamespace(
+            enabled=lambda name: name == "view_image", frontend_vision=vision, current=current,
+            service=SimpleNamespace(image_fetcher=SimpleNamespace(max_bytes=1024 * 1024), asr=None,
+                                    config=SimpleNamespace(timeout_seconds=5, max_download_bytes=1024 * 1024)),
+        )
+        self.context.platform.media_session = session
+        return media_registry(self.registry, self.context, names=frozenset({"view_image"}), definition=definition)
+
+    async def test_view_image_reads_a_workspace_path_without_sending_it(self):
+        registry = self.media_tools(vision=True)
+        turn = TurnState(context=self.context, model_profile=self.gpt_profile)
+        sid = (await self.manager.ensure_default(self.executor.owner))["sandbox_id"]
+        await self.manager.write_file(self.executor.owner, sid, "frame.png", _tiny_png())
+
+        out = await registry.execute(turn, "view_image", {"path": "/work/frame.png"})
+        self.assertIsInstance(out, ToolImage)
+        self.assertTrue(out.data_url.startswith("data:image/jpeg;base64,"))
+        self.assertFalse(turn.delivered)
+        self.assertEqual(self.delivery.registered, [])
+
+        for path in ("/work/missing.png", "/etc/passwd"):
+            failed = json.loads(await registry.execute(turn, "view_image", {"path": path}))
+            self.assertEqual(failed["code"], "workspace_image_unreadable")
+            self.assertIn("/work", failed["message"])
+
+    async def test_view_image_names_path_as_unsupported_when_the_model_cannot_see(self):
+        for vision in (True, False):
+            catalog = ToolCatalog(self.media_tools(vision=vision).definitions(self.context))
+            result = catalog.validate("view_image", {"path": "/work/frame.png"})
+            self.assertEqual(result.ok, vision)
+            if not vision:
+                self.assertIn("未声明字段：path", result.message)
 
     async def test_video_tool_returns_multimodal_tool_image_only_for_video_capable_model(self):
         turn_gpt = TurnState(context=self.context, model_profile=self.gpt_profile)

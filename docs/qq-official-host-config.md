@@ -37,7 +37,7 @@
 
 `/status` 无参数，只读展示本物理会话的停止状态、24小时/7天模型输入输出Token；所有已准入成员可看，保留本人任务状态。缺用量时标下界`≥`，空窗口显示暂无记录；不展示缓存命中率或费用。四维费用管理页已接通；/status另显示北京时间日预算、自动限制与通知结果。管理台“模型、群与用户→每日美元预算”使用独立budgets资源，GET/POST /api/conversations/budgets返回/提交精确十进制字符串（null关闭）；If-Match来自预算GET快照，开始编辑后冻结，不借全局或会话版本。已知费用达到门槛时只停主动接话/程序唤醒，@/私聊直接回复及其他已授权工作仍可计费，未知/在途费用可能超出，不是供应商硬上限。北京时间零点仅恢复新自动动作，不复活旧输入/任务，不清除/stop。每物理会话每日一条通知意图，五分钟内只尝试一次；不借真人/程序身份或被动消息窗口，拒绝及不明回执不重发；确认送达只取真实发送回执。恢复开发补丁尚未部署或做真实QQ/VM/模型验收。
 
-媒体能力按上面的开关启用。`ocr` 开关现在启用 `view_image` 和前台图片输入：前台 profile 的 `capabilities.vision=true` 时直接附当前/合并/引用图片（最多四张），否则用有效的视觉 profile 返回画面与文字。原图下载和模型图均受 `AI_VISION_MAX_IMAGE_MB`（默认 20 MiB，下载硬上限 100 MiB）限制；宿主须有 ffmpeg（Nix 包与开发 shell 已包含），缩到长边 1568，解码失败明确报错、不发送原始坏图。旧 OCR 描述回退仍沿用 `max_download_bytes` 上限和 `official_ocr` 用量分类；短语音优先读取腾讯识别文本，`local_asr` 需要宿主 whisper.cpp 与模型。视频和大附件先导入 VM，由后台处理。语音回复复用文件服务生成和发送 SILK。
+媒体能力按上面的开关启用。`ocr` 开关现在启用 `view_image` 和前台图片输入：前台 profile 的 `capabilities.vision=true` 时直接附当前/合并/引用图片（最多四张），否则用有效的视觉 profile 返回画面与文字。能看图的前台模型还可以给 `view_image` 传 `path`，直接看会话容器 `/work` 里的图片（上限 16 MiB），不会发到群里。原图下载和模型图均受 `AI_VISION_MAX_IMAGE_MB`（默认 20 MiB，下载硬上限 100 MiB）限制；宿主须有 ffmpeg（Nix 包与开发 shell 已包含），缩到长边 1568，解码失败明确报错、不发送原始坏图。旧 OCR 描述回退仍沿用 `max_download_bytes` 上限和 `official_ocr` 用量分类；短语音优先读取腾讯识别文本，`local_asr` 需要宿主 whisper.cpp 与模型。视频和大附件先导入 VM，由后台处理。语音回复复用文件服务生成和发送 SILK。
 
 视频直传可选：在宿主环境设置 `AI_VIDEO_PROFILE=<模型配置名>`（默认空），该 profile 必须为 `openai-chat`、显式 `capabilities.video=true`，且服务实际接受 Chat 的 `video_url` 数据 URL。建议 `max_input_tokens=65536`、`max_output_tokens=1024`、`timeout_seconds=180`；输入窗口至少覆盖每秒 100 token 加 1024 的余量。密钥只留宿主，不写入 VM。此约定不能等同于任意 OpenAI-compatible 服务都支持视频，需 owner 实测。
 
