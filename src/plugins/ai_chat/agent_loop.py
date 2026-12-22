@@ -1667,7 +1667,7 @@ def ready_stream_prefix(text: str) -> tuple[str, str]:
         return "", text
     safe = text[: boundary + 2]
     first_paragraph = safe.split("\n\n", 1)[0].strip()
-    if re.fullmatch(r"\[(?:silence|沉默)(?:[:：][^\]]+)?\]", first_paragraph):
+    if re.fullmatch(r"\[(?:silence|沉默|静默)(?:[:：][^\]]+)?\]", first_paragraph):
         return "", text
     fence_count = sum(
         1 for line in safe.splitlines() if line.lstrip().startswith("```")

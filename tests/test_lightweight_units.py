@@ -241,6 +241,19 @@ class HostResidentAndWakeTests(OutboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('TEST_SECRET_TASK', plans[0]['manifest_json'])
         self.assertIn('没跑成', plans[0]['manifest_json'])
 
+    async def test_present_wake_keeps_every_silence_marker_out_of_the_chat(self):
+        for marker in ('[silence]', '[静默]', ' [沉默]\n', '[silence:吃瓜]'):
+            with self.subTest(marker=marker), patch(
+                'src.plugins.ai_chat.application.background_delivery.run_tool_loop',
+                new=AsyncMock(return_value=marker),
+            ), patch(
+                'src.plugins.ai_chat.application.background_delivery.turn_window',
+                return_value=([], '', None),
+            ):
+                await present_wake(self.service, self.endpoint, '[定时任务 #1 到点触发]\n任务要求：TEST_PATROL',
+                                   unit='schedule-1')
+                self.assertEqual(self.query("SELECT 1 FROM delivery_plans WHERE account_key=%s", (self.account.key,)), [])
+
     async def test_present_wake_gets_the_foreground_tool_budget(self):
         model = AsyncMock(return_value='[silence]')
         with patch(

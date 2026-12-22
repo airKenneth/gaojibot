@@ -12,7 +12,14 @@ import re
 
 _HEADING = re.compile(r"(?m)^ {0,3}#{1,6}[ \t]+\S")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+# Models sometimes translate the [silence] marker they were told to write.
+_SILENCE = re.compile(r"\[(?:silence|沉默|静默)(?:\]\Z|[:：])")
 _SEPARATOR = re.compile(r"\[split\]|\r?\n[^\S\r\n]*\r?\n|\r[^\S\r\n]*\r")
+
+
+def is_silence(text: object) -> bool:
+    """Whether a whole reply means "send nothing", with or without a sticker name."""
+    return _SILENCE.match(str(text or "").strip()) is not None
 
 
 def paragraph_spans(source: str, *, protected=(), blocks=()) -> tuple[tuple[int, int], ...]:
@@ -102,7 +109,7 @@ def section_spans(text, *, protected=(), blocks=(), max_chars=None):
 def ready_section_prefix(text):
     # Hold the last section until another heading arrives. Introductory text
     # can go out at a blank line. Never treat code/math as a heading.
-    if re.match(r"^\s*\[(?:silence|沉默)(?:[:：][^\]]+)?\]", text):
+    if re.match(r"^\s*\[(?:silence|沉默|静默)(?:[:：][^\]]+)?\]", text):
         return "", text
     blocks = code_ranges(text)
     protected = [(m.start(), m.end()) for m in re.finditer(

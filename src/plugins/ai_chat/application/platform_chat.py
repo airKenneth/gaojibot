@@ -24,6 +24,7 @@ from ..observability import telemetry
 from ..platform_types import InboundMessage, TurnPlatform
 from ..prompt import system_prompt
 from ..prompt_context import quote_evidence
+from ..reply_paragraphs import is_silence
 from ..tool_policy import (
     IMAGE_GENERATION_TIMEOUT_SECONDS,
     SANDBOX_CODE_EXECUTION_TIMEOUT_SECONDS,
@@ -51,11 +52,6 @@ FILE_DELIVERY_TIMEOUT_SECONDS = 310
 _MUST_REPLY_NOTE = "\n\n[宿主提示] 这条是直接 @ 你或私聊你的，必须回复，不能 [silence]。查不到就直说没查到，一两句也行。"
 _MUST_REPLY_FALLBACK = "这条我没弄出结果，换个说法或者说具体点再问我一次？"
 _SHUSH = re.compile(r"闭嘴|别说话|别说了|别回|不用回|安静点|shut\s*up", re.IGNORECASE)
-
-
-def _is_silence(answer) -> bool:
-    stripped = (answer or "").strip()
-    return stripped == "[silence]" or stripped.startswith("[silence:")
 
 
 def _must_reply(inbound: InboundMessage, user_text: str) -> bool:
@@ -300,7 +296,7 @@ class PlatformChatService:
             if turn.delivered:
                 return "[silence]"
             raise ChatFailure("模型没有返回内容。", code="empty_response")
-        if _is_silence(answer):
+        if is_silence(answer):
             return answer.strip()
         visible = answer
         if final_stream_state is not None and final_stream_state.sent_prefix:
@@ -427,7 +423,7 @@ class PlatformChatService:
                         replay_safe_tools=frozenset({'say'}),
                     ),
                 )
-                if _is_silence(answer) and not turn.delivered and _must_reply(inbound, user_text):
+                if is_silence(answer) and not turn.delivered and _must_reply(inbound, user_text):
                     # Someone asked gaoji directly: one short tool-free retry, then a plain fallback.
                     answer = await self._call_model(
                         inbound, platform, journal_turn_id,
@@ -435,7 +431,7 @@ class PlatformChatService:
                         ToolSet([], execute_tool),
                         model=ModelRun(profile=selected_profile, trace=turn_trace),
                     )
-                    if _is_silence(answer) or not (answer or "").strip():
+                    if is_silence(answer) or not (answer or "").strip():
                         answer = _MUST_REPLY_FALLBACK
             except (ModelBudgetExceeded, JobDeferred, ChatFailure):
                 raise

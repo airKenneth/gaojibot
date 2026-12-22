@@ -12,6 +12,7 @@ from ..background_tools import BackgroundPlatform
 from ..background_reports import report_notice
 from ..message_ir import MessageBody, TextNode
 from ..prompt import system_prompt
+from ..reply_paragraphs import is_silence
 from ..tool_policy import ToolCatalog, policy_for_tool
 from ..tools import neutral_registry_for
 from ..tools.background import DEFINITIONS
@@ -109,7 +110,7 @@ async def _enqueue(service, row, inbound, answer, *, question, expected_report=N
                 answer_with_receipts = answer + '\n' + receipt_summary(receipt_details(cursor, row))
             else:
                 answer_with_receipts = answer
-            if answer.strip() != '[silence]':
+            if not is_silence(answer):
                 key = f"background:{row['job_id']}:" + ('result' if question is None else hashlib.sha256(question.encode()).hexdigest())
                 runtime.outbox.enqueue(service.token, rendered=service.render(MessageBody((TextNode(0, answer_with_receipts),)), inbound.endpoint),
                     requester=inbound.actor, logical_key=key, source_scope_key=row['scope_key'], purpose='background_result',
@@ -208,7 +209,7 @@ async def present_wake(service, endpoint, text: str, *, unit: str = ''):
                 cached_tokens=trace.cached_tokens,
             )
 
-    if not answer.strip() or answer.strip() == '[silence]':
+    if not answer.strip() or is_silence(answer):
         return
 
     now_ts = int(service.clock())

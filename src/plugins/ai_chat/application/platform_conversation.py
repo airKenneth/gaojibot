@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from ..conversation_keys import conversation_key
 from ..handler_constants import TURN_PROMPT_VERSION
+from ..reply_paragraphs import is_silence
 from .chat_orchestrator import ChatOrchestrator, ChatPorts
 from .platform_chat import PlatformChatService
 from .platform_turn_ports import current_turn_context, reply_target_turn
@@ -43,7 +44,7 @@ def build_platform_chat_orchestrator(app, *, service: PlatformChatService | None
             record_trigger=record,
             current_turn_context=lambda inbound: current_turn_context(app, inbound),
             drain_feedback=feedback, ask_agent=service.ask,
-            is_silence_reply=lambda reply: str(reply).strip() == "[silence]", journal_reply_text=str,
+            is_silence_reply=is_silence, journal_reply_text=str,
         ),
         running_tasks=app.running_tasks, model_preferences=app.model_preferences,
         model_catalog=app.model_catalog, message_ledger=app.message_ledger,
