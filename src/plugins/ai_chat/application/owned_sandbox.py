@@ -46,6 +46,14 @@ class GenerationError(ValueError):
     """Only fixed diagnostics; never include guest errors or source identity."""
 
 
+def _log_failure(operation: str, error: Exception) -> None:
+    """Log where a sandbox operation failed, without its message: that can hold chat content."""
+    frames = traceback.extract_tb(error.__traceback__)[-4:]
+    logger.warning('sandbox operation=%s error=%s code=%s frames=%s', operation, type(error).__name__,
+                   error if isinstance(error, GenerationError) else None,
+                   [(frame.name, frame.lineno) for frame in frames])
+
+
 @dataclass(frozen=True)
 class GenerationLimits:
     max_file_bytes: int = 20 * 1024 * 1024
@@ -491,6 +499,7 @@ class OwnedSandboxExecutor:
                 'message_accepted': False,
             })
         except Exception as error:  # noqa: BLE001  # return a safe retryable tool result for arbitrary export failures
+            _log_failure('send_image', error)
             return _json({
                 'ok': False,
                 'code': str(error) if isinstance(error, GenerationError) else 'image_export_failed',
@@ -664,9 +673,7 @@ class OwnedSandboxExecutor:
         except GenerationError as error:
             return _json({'ok': False, 'code': str(error), 'message_accepted': False})
         except Exception as error:  # noqa: BLE001  # report safe diagnostic frames and return a fixed tool failure
-            frames = traceback.extract_tb(error.__traceback__)[-4:]
-            logger.warning('sandbox operation=%s error=%s frames=%s', name, type(error).__name__,
-                           [(frame.name, frame.lineno) for frame in frames])
+            _log_failure(name, error)
             return _json({'ok': False, 'code': 'generation_operation_failed', 'message_accepted': False})
 
     async def _execute_operation(self, name, arguments, model_profile):
@@ -735,6 +742,7 @@ class OwnedSandboxExecutor:
             async with asyncio.timeout(_OWNED_SANDBOX_FILE_EXPORT_TIMEOUT_SECONDS):
                 exported = await self.export_file(sid, path, arguments.get('filename') or PurePosixPath(path).name)
         except Exception as error:  # noqa: BLE001  # return a safe retryable tool result for arbitrary export failures
+            _log_failure(name, error)
             return _json({'ok': False, 'code': str(error) if isinstance(error, GenerationError) else 'file_export_failed',
                 'error': '文件尚未发送，读取或校验失败，可以重试。', 'retryable': True, 'message_accepted': False})
         return await self.send_file_content(exported.content, exported.filename,

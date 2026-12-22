@@ -87,6 +87,15 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(uploader.cache)
                 rest.request.assert_awaited_once()
 
+    async def test_unconfirmed_upload_reports_and_logs_its_cause(self):
+        error = QQAPIError("unknown", status=504, code=40093001, stage="upload")
+        uploader = FileUploader(SimpleNamespace(request=AsyncMock(side_effect=error)), client=SimpleNamespace())
+        with self.assertLogs("src.plugins.ai_chat.adapters.qq_official.file_upload", "WARNING") as logs, \
+                self.assertRaisesRegex(FileUploadError, "unknown，HTTP 504，错误码 40093001"):
+            await uploader.upload(ENDPOINT, b"TEST_DATA", "test.txt")
+        self.assertIn("result=unknown category=unknown status=504 code=40093001", logs.output[0])
+        self.assertNotIn("test.txt", logs.output[0])
+
     async def test_named_files_and_gif_use_small_upload_and_session_content_name_cache(self):
         rest = SimpleNamespace(request=AsyncMock(return_value={"file_info": "TEST_INFO", "ttl": 86400}))
         uploader = FileUploader(rest, client=SimpleNamespace())

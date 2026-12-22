@@ -158,7 +158,12 @@ class FileUploader:
                             except QQAPIError as diagnostic:
                                 error = diagnostic
                         if not error.confirmed_not_accepted:
-                            raise FileUploadError("上传未确认，远端结果未知，请先核实，不要直接重复上传。") from None
+                            logger.warning("QQ upload bytes=%d elapsed=%.2f result=unknown category=%s status=%s code=%s cause=%s",
+                                           size, time.monotonic() - started, error.category, error.status, error.code,
+                                           type(error.__context__).__name__)
+                            raise FileUploadError(
+                                f"上传未确认（{error.category}，HTTP {error.status}，错误码 {error.code}），"
+                                "远端结果未知，请先核实，不要直接重复上传。") from None
                         logger.warning("QQ upload bytes=%d elapsed=%.2f result=rejected code=%s",
                                        size, time.monotonic() - started, error.code)
                         detail = f"腾讯未接受文件上传（{error.category}）。"

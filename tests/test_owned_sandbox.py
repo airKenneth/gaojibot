@@ -276,7 +276,9 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
     async def test_export_failure_is_unsent_and_can_retry_with_absolute_path(self):
         sid = await self.produce()
         self.manager.fail = 'export'
-        result = await self.send(sid)
+        with self.assertLogs('src.plugins.ai_chat.application.owned_sandbox', 'WARNING') as logs:
+            result = await self.send(sid)
+        self.assertIn('operation=send_file_from_sandbox error=', logs.output[0])
         self.assertEqual(result['code'],'file_export_failed')
         self.assertTrue(result['retryable'])
         self.assertFalse(result['message_accepted'])
