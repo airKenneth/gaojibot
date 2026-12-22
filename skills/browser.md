@@ -5,6 +5,7 @@ Summary: 操作本会话常驻 Chromium 浏览器（前台 `run_code` 或后台 
 2. 前台单轮操作直接调 `run_code`：
    - 搜 B 站、小红书、知乎的公开讨论，直接 `await gaoji.search('bilibili', query)`；支持 `bilibili`、`xiaohongshu`、`zhihu`、`bing`、`baidu`。后台用 `from gaoji_browser import search` 然后 `await search(engine, query)`。返回 `captcha` 时，普通搜索换引擎；确实要继续当前网站则按下方人工接管规则处理，不破解。
    - `run_code.code` 是异步 JavaScript **函数体**，直接写 `await` / `return`，通过参数 `args` 传值；不是 Node 模块，`require` 不可用，不要自行导入或启动浏览器。
+   - 返回值最多看到 16000 字；结果里有 `truncated` 说明程序已成功、只是没显示全，下次只 `return` 需要的字段，别整页返回，也别重做已生效的操作。
    - `await gaoji.page()` 返回最近活动的 **Playwright Page**（没有则新建），`await gaoji.browser()` 返回该常驻浏览器已有的 **BrowserContext**，不是 Browser。不要照搬 Puppeteer：没有 `page.setUserAgent()`，也不为改 UA 新建 context、替换资料目录或关闭共享浏览器，以免丢掉本会话登录态。
    - JS 使用 `p.locator(...).isVisible()`、`p.getByRole(...)`、`p.screenshot(...)`；后台 Python 使用 snake_case（如 `is_visible()`、`get_by_role()`），两者不要混写。
    - `gaoji.snapshot(p, { selector, depth })` 返回标题、URL 和无障碍树；`selector` 可缩小内容范围，`depth` 是否生效取决于底层版本。用当前快照给出的 `p.locator('aria-ref=eN')` 或角色、文本定位；别猜 ref 或 CSS 类名。

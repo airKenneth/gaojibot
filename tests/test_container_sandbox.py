@@ -155,6 +155,18 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([a for args in calls for a in args if a.startswith("--nproc=")],
                          ["--nproc=256:256", "--nproc=1024:1024"])
 
+    async def test_callers_that_parse_stdout_can_ask_for_more_of_it(self):
+        async def guest(sid, path, args, **kwargs):
+            return 0, b"x" * 50000, b""
+
+        async def running(owner, sid):
+            return None
+        self.manager._guest_exec, self.manager._owned_running = guest, running
+        cut = await self.manager.run_container_command("TEST_OWNER", "s123456", "true")
+        self.assertEqual(len(cut.stdout), self.manager.max_output_chars)
+        whole = await self.manager.run_container_command("TEST_OWNER", "s123456", "true", max_output_chars=100000)
+        self.assertEqual(len(whole.stdout), 50000)
+
     async def test_unreachable_broker_is_an_error(self):
         manager = ContainerSandboxManager(root=self.manager.root, broker=os.devnull + ".sock")
         with self.assertRaisesRegex(SandboxError, "容器管理服务不可用"):

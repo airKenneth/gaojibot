@@ -26,6 +26,8 @@ from src.plugins.ai_chat.tool_invocation import active_tool_call_id
 
 # Default to a bounded guest command window when a tool does not supply one.
 _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS = 120
+# Read run_code's whole one-line JSON envelope; the result inside is cut afterwards.
+_RUN_CODE_ENVELOPE_CHARS = 8 * 1024 * 1024
 # Bound a background guest command before returning its status.
 _OWNED_SANDBOX_BACKGROUND_COMMAND_TIMEOUT_SECONDS = 30
 # Bound image conversion before the artifact is sent.
@@ -143,7 +145,8 @@ class SandboxManagerPort(Protocol):
                    timeout_seconds: int | None = None, packages: list[str] | None = None) -> Any: ...
     async def run_container_command(self, owner: str, sandbox_id: str, command: str, *,
                                     workdir: str = "/work", timeout_seconds: int = 120,
-                                    input_bytes: bytes | None = None) -> Any: ...
+                                    input_bytes: bytes | None = None,
+                                    max_output_chars: int | None = None) -> Any: ...
     async def write_file(self, owner: str, sandbox_id: str, path: str, content: bytes,
                          *, allow_large: bool = False) -> int: ...
     async def export_artifact(self, owner: str, sandbox_id: str, path: str, *,
@@ -341,6 +344,7 @@ class OwnedSandboxExecutor:
 
     async def _run_in_container(
         self, sid: str, command: str, *, workdir: str = '/work', timeout: int = _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS, input_bytes: bytes | None = None,  # noqa: ASYNC109  # passes the command deadline to the sandbox port
+        max_output_chars: int | None = None,
     ):
         return await self._call(
             self.sandbox_manager.run_container_command,
@@ -350,6 +354,7 @@ class OwnedSandboxExecutor:
             workdir=workdir,
             timeout_seconds=timeout,
             input_bytes=input_bytes,
+            max_output_chars=max_output_chars,
         )
 
     async def _read_multimodal_bytes(self, sid: str, path: str, *, max_bytes: int, delete_after: bool = False) -> bytes:
@@ -567,6 +572,8 @@ class OwnedSandboxExecutor:
             workdir='/work',
             timeout=min(timeout, remaining),
             input_bytes=payload,
+            # The runner prints one JSON line; a cut line would read as a failed program.
+            max_output_chars=_RUN_CODE_ENVELOPE_CHARS,
         )
         line = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else ''
         try:
@@ -608,7 +615,10 @@ class OwnedSandboxExecutor:
                 warnings.append(f'{spath}: {exc}')
         body: dict[str, object] = {'ok': bool(envelope.get('ok'))}
         if envelope.get('ok'):
-            body['result'] = str(envelope.get('result') or '')[:self.limits.max_output_chars]
+            result = str(envelope.get('result') or '')
+            if len(result) > self.limits.max_output_chars:
+                body['truncated'] = f'程序已成功跑完；返回值共 {len(result)} 字，这里只有开头。缺的部分只取需要的字段，已生效的操作不要重做。'
+            body['result'] = result[:self.limits.max_output_chars]
         else:
             body['error'] = str(envelope.get('error') or '')[:self.limits.max_output_chars]
         if res.stderr.strip():

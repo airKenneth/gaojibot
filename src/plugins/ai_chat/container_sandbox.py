@@ -483,13 +483,17 @@ class WorkspaceSandboxManager:
         workdir: str = "/work",
         timeout_seconds: int | None = None,
         input_bytes: bytes | None = None,
+        max_output_chars: int | None = None,
     ) -> SandboxResult:
         """Run a foreground command inside the conversation container without holding io_lock.
 
         Tracking in _active_execs prevents stop/destroy during execution while
         allowing re-entrant /job/tool calls (e.g. send_image / send_file from
         inside run_code or shell) to acquire io_lock without deadlocking.
+
+        max_output_chars replaces the default cut for callers that parse stdout.
         """
+        output_chars = max_output_chars or self.max_output_chars
         if not command.strip():
             raise SandboxError("命令不能为空。")
         await self._owned_running(owner, sandbox_id)
@@ -548,8 +552,8 @@ class WorkspaceSandboxManager:
                 },
             )
             return SandboxResult(
-                stdout=out.decode(errors="replace")[:self.max_output_chars],
-                stderr=err.decode(errors="replace")[:self.max_output_chars],
+                stdout=out.decode(errors="replace")[:output_chars],
+                stderr=err.decode(errors="replace")[:output_chars],
                 returncode=code,
                 manifest=SandboxObservedManifest(
                     command=command,

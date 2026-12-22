@@ -67,7 +67,8 @@ class DirectSandboxManagerStub(FakeManager):
         super().__init__()
         self.container_commands = []
 
-    async def run_container_command(self, owner, sandbox_id, command, *, workdir="/work", timeout_seconds=120, input_bytes=None):
+    async def run_container_command(self, owner, sandbox_id, command, *, workdir="/work", timeout_seconds=120, input_bytes=None,
+                                    max_output_chars=None):
         self.container_commands.append((command, workdir, timeout_seconds, input_bytes))
         files = self.own(owner, sandbox_id)["files"]
         if command.startswith("gaoji units start "):
@@ -93,8 +94,10 @@ class DirectSandboxManagerStub(FakeManager):
                     "delivered": True,
                 })
                 return SandboxResult(returncode=0, stdout=out, stderr="console-line\n")
-            out = json.dumps({"ok": True, "result": "plain-ok", "shown": [], "delivered": False})
-            return SandboxResult(returncode=0, stdout=out, stderr="")
+            result = "长" * 40000 if "LONG_RESULT" in req.get("code", "") else "plain-ok"
+            out = json.dumps({"ok": True, "result": result, "shown": [], "delivered": False}, ensure_ascii=False)
+            # The real manager cuts stdout at 12000 characters unless told otherwise.
+            return SandboxResult(returncode=0, stdout=out[:max_output_chars or 12000], stderr="")
         return SandboxResult(returncode=0, stdout="SHELL_OK:" + command, stderr="")
 
     async def export_temp_bytes(self, owner, sandbox_id, path, *, max_bytes, delete_after=False):
@@ -414,6 +417,14 @@ class OwnedSandboxDirectToolsTests(unittest.IsolatedAsyncioTestCase):
         parts = out.parts()
         self.assertEqual(parts[1]["type"], "image_url")
         self.assertTrue(parts[1]["image_url"]["url"].startswith("data:image/png;base64,"))
+
+    async def test_run_code_with_a_long_result_is_a_cut_success(self):
+        turn = TurnState(context=self.context, model_profile=self.gemini_profile)
+        body = json.loads(await self.registry.execute(turn, "run_code", {"code": "// LONG_RESULT"}))
+        self.assertTrue(body["ok"])
+        self.assertEqual(len(body["result"]), GenerationLimits().max_output_chars)
+        self.assertIn("40000", body["truncated"])
+        self.assertNotIn("error", body)
 
     def test_ops_safety_owner_match(self):
         owner = workspace_owner(self.inbound.endpoint)
