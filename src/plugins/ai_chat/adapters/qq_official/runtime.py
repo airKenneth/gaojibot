@@ -29,6 +29,7 @@ from src.qq_official.http import RestClient
 from src.qq_official.errors import QQAPIError
 from src.qq_official.token import TokenManager
 
+from ...agent_loop import TurnInterrupt
 from ...application.accounts import AccountServices
 from .authority import OwnerAuthority
 from .binding import BindingReducer
@@ -462,19 +463,23 @@ class OfficialRuntime:
             proactive_reason="",
             command=result.turn_text.lstrip().startswith(('/', '!')),
         )
-        await self._dispatch_serve_turn(source, state)
+        await self._dispatch_serve_turn(source, state, asked=True)
 
-    async def _dispatch_serve_turn(self, source, state):
+    async def _dispatch_serve_turn(self, source, state, *, asked=False):
+        """Start a turn, or hand the message to the running one; a direct question may stop its silent model call."""
         if not source.command:
             running_state = state.active_by_endpoint.get(source.endpoint)
             if running_state is not None and running_state.conversation_generation == source.conversation_generation:
                 running_state.pending.append(source)
+                if asked:
+                    running_state.interrupt.message_arrived()
                 return
 
             active_state = SimpleNamespace(
                 endpoint=source.endpoint,
                 conversation_generation=source.conversation_generation,
                 pending=[],
+                interrupt=TurnInterrupt(),
             )
             state.active_by_endpoint[source.endpoint] = active_state
 

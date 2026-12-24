@@ -36,6 +36,7 @@ def loop_inputs(**values):
     callbacks = ToolLoopCallbacks(
         event_sink=values.pop('event_sink', None),
         feedback_provider=values.pop('feedback_provider', None),
+        interrupt=values.pop('interrupt', None),
         final_text_sink=values.pop('final_text_sink', None),
         final_stream_state=values.pop('final_stream_state', None),
         handoff_tool=values.pop('handoff_tool', None),

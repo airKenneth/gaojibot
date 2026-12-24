@@ -9,7 +9,7 @@ import time
 import traceback
 from typing import Any, Protocol, cast
 
-from ..agent_loop import FinalStreamState
+from ..agent_loop import FinalStreamState, TurnInterrupt
 from ..background_tools import workspace_owner
 from ..execution_control import LeaseLost as ToolLeaseLost, guarded_wait
 from ..ledger import MessageLedger
@@ -29,6 +29,7 @@ class TurnSource(Protocol):
 
 class _MidTurnPending(Protocol):
     pending: list[TurnSource]
+    interrupt: TurnInterrupt
 from .platform_conversation import build_platform_chat_orchestrator
 
 logger = logging.getLogger(__name__)
@@ -234,6 +235,7 @@ class TurnConsumer:
                                 if item.payload.get('resuming_execution_id')), len(mid_turn.pending))
                     queued = mid_turn.pending[:end]
                     del mid_turn.pending[:end]
+                    mid_turn.interrupt.pending = False
                     if queued:
                         merged = await self._calls(self._drain_mid_turn_lines, handle, queued)
                         if merged:
@@ -241,6 +243,7 @@ class TurnConsumer:
                             notes.append("[新消息]\n" + "\n".join(line for _, line in merged))
                     return notes
                 extra_kwargs["feedback_provider"] = feedback_provider
+                extra_kwargs["interrupt"] = mid_turn.interrupt
             seconds = min(self.model_timeout_seconds, max(0, handle.deadline_at - self.clock()))
             async with asyncio.timeout(seconds):
                 await self.orchestrator.run(

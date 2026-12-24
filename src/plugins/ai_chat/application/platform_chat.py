@@ -334,7 +334,7 @@ class PlatformChatService:
         selected_profile_override: ModelProfile | None = None,
         feedback_provider=None, final_stream_sink=None, final_stream_state=None,
         checkpoint_state=None, checkpoint_sink=None, idempotency_key_prefix="",
-        simple_chat_profile: str = "", mid_turn_ids=frozenset(),
+        simple_chat_profile: str = "", mid_turn_ids=frozenset(), interrupt=None,
     ) -> str:
         """Prepare a structured text turn for the same context and agent core."""
         if platform.account != inbound.endpoint.account:
@@ -431,6 +431,7 @@ class PlatformChatService:
                     ),
                     callbacks=ToolLoopCallbacks(
                         feedback_provider=feedback_provider,
+                        interrupt=interrupt,
                         event_sink=(
                             lambda event: record_loop_event(self.context, journal_turn_id, event)
                         ) if journal_turn_id is not None else None,

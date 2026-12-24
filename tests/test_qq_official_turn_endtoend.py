@@ -272,20 +272,18 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
         app=self.application()
         calls=[]
         first_entered = asyncio.Event()
-        extra_sent = asyncio.Event()
+        stopped = []
 
         async def completion(**kwargs):
             calls.append(kwargs)
-            if len(calls)==1:
+            # Think until every message is in; each one that arrives stops this call.
+            if '改到几点了' not in str(kwargs['messages']):
                 first_entered.set()
-                await extra_sent.wait()
-                # Yield so gateway ingest appends the two mid-turn messages into active_state.pending
-                for _ in range(30):
-                    endpoint = next(iter(runtime.active_conversation_turns.values()), None)
-                    if endpoint is not None and len(endpoint.pending) >= 2:
-                        break
-                    await asyncio.sleep(0.02)
-                return model_response('TEST first draft', [], kwargs)
+                try:
+                    await asyncio.wait_for(asyncio.Event().wait(), 5)
+                except asyncio.CancelledError:
+                    stopped.append(len(calls))
+                    raise
             return model_response('TEST merged answer', [], kwargs)
 
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=completion):
@@ -300,14 +298,13 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 await asyncio.wait_for(first_entered.wait(), 5)
                 await self.emit(fake,native='TEST_BATCH_1',content='明天的会',group=True)
                 await self.emit(fake,native='TEST_BATCH_2',content='改到几点了',group=True)
-                extra_sent.set()
                 await self.complete('TEST_BATCH_0')
-                self.assertEqual(len(calls),2)
-                messages=json.dumps(calls[1]['messages'],ensure_ascii=False)
+                self.assertIn(len(calls),(2,3))
+                self.assertEqual(stopped,list(range(1,len(calls))))
+                messages=json.dumps(calls[-1]['messages'][1:],ensure_ascii=False)
                 for text in ('那个','明天的会','改到几点了'):
-                    self.assertIn(text,messages)
-                self.assertNotIn('TEST first draft',messages)
-                self.assertNotIn('（主人）',json.dumps(calls[1]['messages'][1:],ensure_ascii=False))
+                    self.assertEqual(messages.count(text),1)
+                self.assertNotIn('（主人）',messages)
                 self.assertEqual(len(fake.received),1)
                 self.assertEqual(len(self.query('SELECT * FROM platform_turn_executions')),1)
                 await runtime.stop()

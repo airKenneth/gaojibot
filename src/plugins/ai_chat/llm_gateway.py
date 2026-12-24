@@ -880,14 +880,14 @@ class LLMGateway:
             finish_route(None)
             _assert_model_job_owned()
             raise
-        except BaseException:
+        except BaseException as exc:
             outcomes.append({"profile": profile.name, "status": "failed", "reason_code": "interrupted", "reason": "模型请求被中断"})
             finish_route(None)
             telemetry.observe_model(
                 requested_profile=profile.name,
                 actual_profile=profile.name,
                 provider=profile.provider_identity,
-                status="unexpected_error",
+                status="cancelled" if isinstance(exc, asyncio.CancelledError) else "unexpected_error",
                 duration=time.monotonic() - request_started,
             )
             raise

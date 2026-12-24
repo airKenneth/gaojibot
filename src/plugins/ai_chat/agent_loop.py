@@ -191,10 +191,40 @@ ToolCompensator = Callable[
 ]
 
 
+# A silent model call may be stopped for new messages this many times in a row.
+_MAX_RETRACTIONS = 3
+
+
+class TurnInterrupt:
+    """Lets a new message stop a model call that has said nothing yet."""
+
+    def __init__(self) -> None:
+        # Set while a message that should stop the call is still queued.
+        self.pending = False
+        self._call: asyncio.Timeout | None = None
+
+    def message_arrived(self) -> None:
+        self.pending = True
+        if self._call is not None and not self._call.expired():
+            self._call.reschedule(0)
+
+    def open(self, call: asyncio.Timeout) -> None:
+        self._call = call
+        if self.pending:
+            call.reschedule(0)
+
+    def close(self) -> None:
+        """Speech has started or the call has ended: it can no longer be stopped."""
+        call, self._call = self._call, None
+        if call is not None and not call.expired():
+            call.reschedule(None)
+
+
 @dataclass(frozen=True)
 class ToolLoopCallbacks:
     event_sink: LoopEventSink | None = None
     feedback_provider: FeedbackProvider | None = None
+    interrupt: TurnInterrupt | None = None
     final_text_sink: FinalTextSink | None = None
     final_stream_state: FinalStreamState | None = None
     handoff_tool: ToolHandoff | None = None
@@ -712,6 +742,7 @@ class _ToolLoopRun:
         self.catalog = toolset.catalog or ToolCatalog(self.tools)
         self.tool_chars = max(0, 4 * _context_limits(self.profile)[0])
         self.unknown_stop_reason = "之前的工具执行结果未知；已停止后续工具调用。"
+        self.retractions = 0
         self.state = _restore_tool_loop_state(self.saved, tool_choice)
         if self.saved is None and not self.tools:
             self.state.next_tool_choice = "none"
@@ -776,14 +807,13 @@ class _ToolLoopRun:
         if self.state.phase != "model":
             await self.save("model")
         await self.publish_transcript(self.messages)
-        response, emitted = await _completion_with_optional_stream(
-            self.callbacks.final_text_sink,
-            self.profile,
-            trace=self.trace,
-            **request,
-            tools=offered,
-            tool_choice="auto" if self.state.closing else self.state.next_tool_choice,
-        )
+        completion = await self._complete_unless_interrupted(request, offered)
+        if completion is None:
+            # The same round again, with the new messages added.
+            self.state.tool_round -= 1
+            self.state.phase = "between"
+            return await self._request_tool_loop_model()
+        response, emitted = completion
         usage = _model_dump(getattr(response, "usage", None))
         actual = _safe_usage_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
         if actual:
@@ -794,6 +824,49 @@ class _ToolLoopRun:
         message = response.choices[0].message
         tool_calls = list(getattr(message, "tool_calls", None) or [])
         return message, tool_calls, emitted
+
+    async def _complete_unless_interrupted(
+        self, request: dict[str, Any], offered: list[dict[str, Any]],
+    ) -> tuple[Any, str] | None:
+        """One model call, or None when a new message stopped it before it said anything."""
+        interrupt = self.callbacks.interrupt or TurnInterrupt()
+        sink = self.callbacks.final_text_sink
+
+        class Speech:
+            # The sink still decides how much of the text may go out.
+            ready_prefix = staticmethod(getattr(type(sink), "ready_prefix", ready_stream_prefix))
+
+            async def __call__(self, text: str) -> None:
+                interrupt.close()
+                assert sink is not None
+                await sink(text)
+
+        started = time.monotonic()
+        call = asyncio.timeout(None)
+        try:
+            async with call:
+                if not self.state.closing and self.retractions < _MAX_RETRACTIONS:
+                    interrupt.open(call)
+                try:
+                    completion = await _completion_with_optional_stream(
+                        Speech() if sink is not None else None,
+                        self.profile,
+                        trace=self.trace,
+                        **request,
+                        tools=offered,
+                        tool_choice="auto" if self.state.closing else self.state.next_tool_choice,
+                    )
+                finally:
+                    interrupt.close()
+        except TimeoutError:
+            if not call.expired():
+                raise
+            self.retractions += 1
+            _logger.info("Stopped a silent model call after %.1fs for new messages (%d in a row).",
+                         time.monotonic() - started, self.retractions)
+            return None
+        self.retractions = 0
+        return completion
 
     async def _handle_tool_loop_model_reply(
         self,
