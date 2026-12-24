@@ -33,7 +33,7 @@ async def task_context(turn):
     jobs = [{**row, 'title': row['title'][:160]} for row in result['jobs'][:8]]
     return ('[后台任务]\n当前会话的任务快照（活动任务优先，最多八项）；'
             '追问或追加要求先用 agent_status 刷新，不能根据聊天里没提到任务就认为没开工。\n'
-            + quote_evidence(json.dumps(jobs, ensure_ascii=False), 'background_jobs'))
+            + quote_evidence(json.dumps(jobs, ensure_ascii=False), 'background_jobs', stable=True))
 
 
 def search_handoff(turn):

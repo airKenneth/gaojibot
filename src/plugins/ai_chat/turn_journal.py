@@ -9,7 +9,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import Any, Literal
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 from src.bot_storage import DatabaseSource, open_store_connection, StoreCursor, StoreRow
 
@@ -63,6 +63,13 @@ class TurnRecord:
     @property
     def handle(self) -> str:
         return f"t#{self.turn_ordinal}"
+
+
+@dataclass(frozen=True)
+class TurnBoundary:
+    status: str
+    finished_at: int | None
+    before_id: int | None
 
 
 def _turn_projection(alias: str = "") -> str:
@@ -179,6 +186,29 @@ class TurnJournal:
         if row is None:
             raise RuntimeError(f"turn {turn_id} was not found in scope {scope.key}")
         return tuple(row["tail_cut_ids"])
+
+    def turn_boundary(self, scope: ConversationScope, turn_id: int) -> TurnBoundary | None:
+        """How a visible turn ended and the exclusive end of the chat it was shown."""
+        with self._transaction() as cursor:
+            row = cursor.execute(
+                """SELECT t.status, t.finished_at, t.tail_cut_ids[2] AS before_id
+                FROM agent_turns AS t JOIN turn_visibility AS v ON v.scope_key = t.scope_key
+                WHERE t.turn_id = %s AND t.scope_key = %s AND t.turn_ordinal >= v.min_turn_ordinal""",
+                (turn_id, scope.key),
+            ).fetchone()
+        return TurnBoundary(row["status"], row["finished_at"], row["before_id"]) if row is not None else None
+
+    def sent_by(self, turn_ids: Sequence[int], message_ids: Sequence[int]) -> frozenset[int]:
+        """Which of these messages those turns sent."""
+        if not turn_ids or not message_ids:
+            return frozenset()
+        with self._transaction() as cursor:
+            rows = cursor.execute(
+                """SELECT canonical_message_id FROM turn_send_links
+                WHERE turn_id = ANY(%s) AND canonical_message_id = ANY(%s)""",
+                (list(turn_ids), list(message_ids)),
+            ).fetchall()
+        return frozenset(int(row["canonical_message_id"]) for row in rows)
 
     def tail_cut_points(self, scope: ConversationScope, *, after_id: int) -> list[int]:
         with self._transaction() as cursor:

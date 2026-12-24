@@ -66,6 +66,8 @@ class TurnState:
     image_sources: list[str] = field(default_factory=list)
     voice_message_id: int | None = None
     search_results: list[SearchResult] = field(default_factory=list)
+    # How many of those an earlier turn found; this one continues their numbering.
+    earlier_results: int = 0
     search_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     search_background: bool = False
     search_budget: Callable[[Callable[[dict[str, Any]], Any]], Awaitable[Any]] | None = field(default=None, repr=False)

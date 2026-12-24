@@ -150,6 +150,8 @@ class AgentPrompt:
     current_user: str = ""
     tool_context: str = ""
     input_images: tuple[ToolImage, ...] = ()
+    # An earlier turn's messages this one continues; group_context then holds only newer lines.
+    prior: tuple[ChatMessage, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -356,11 +358,12 @@ def _build_messages(
     current_user: str = "",
     tool_context: str = "",
     input_images: tuple[ToolImage, ...] = (),
+    prior: tuple[ChatMessage, ...] = (),
 ) -> list[ChatMessage]:
     # Stable system and chat tail first, everything that changes last. Gemini merges
     # consecutive user messages and reuses its cache only up to the last whole message,
     # so each tail piece is closed by a short assistant message to keep it separate.
-    messages: list[ChatMessage] = [{"role": "system", "content": system_prompt}]
+    messages: list[ChatMessage] = [{"role": "system", "content": system_prompt}, *prior]
     pieces = (group_context,) if isinstance(group_context, str) and group_context else group_context
     for index, piece in enumerate(pieces):
         messages.append({"role": "user", "content": ("[聊天记录]\n" if index == 0 else "") + piece})
@@ -695,6 +698,7 @@ class _ToolLoopRun:
             tool_context=prompt.tool_context,
             system_prompt=prompt.system_prompt,
             input_images=prompt.input_images,
+            prior=prompt.prior,
         )
         self.base_message_count = len(self.messages)
         if self.saved is not None:
@@ -714,9 +718,9 @@ class _ToolLoopRun:
 
     async def publish_transcript(self, items: list[ChatMessage]) -> None:
         if self.callbacks.transcript_sink is not None:
-            self.callbacks.transcript_sink(
-                deepcopy([item for item in items if item.get("role") != "system"])
-            )
+            # Without the system prompt; a later system message is the host stopping the loop.
+            start = 1 if items and items[0].get("role") == "system" else 0
+            self.callbacks.transcript_sink(deepcopy(items[start:]))
 
     async def save(self, phase: str, index: int = 0) -> None:
         if self.checkpoint is None or self.checkpoint.sink is None:

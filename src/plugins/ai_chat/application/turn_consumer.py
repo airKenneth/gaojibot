@@ -7,7 +7,7 @@ from dataclasses import replace
 import logging
 import time
 import traceback
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from ..agent_loop import FinalStreamState
 from ..background_tools import workspace_owner
@@ -216,6 +216,7 @@ class TurnConsumer:
             if result is not None:
                 return result
         else:
+            extra_kwargs: dict[str, Any]
             if workspace_owner(handle.endpoint) in self.operations_owners:
                 extra_kwargs = dict(final_stream_sink=ReplyStream(platform), final_stream_state=FinalStreamState())
             else:
@@ -223,6 +224,8 @@ class TurnConsumer:
                 extra_kwargs = dict(checkpoint_state=checkpoint['loop'], checkpoint_sink=lambda state: life.save_checkpoint(state, checkpoint['source']),
                                     idempotency_key_prefix=f'turn:{handle.execution_id}')
             if mid_turn is not None:
+                extra_kwargs["mid_turn_ids"] = mid_turn_ids = set[int]()
+
                 async def feedback_provider():
                     notes: list[str] = []
                     for info in self.orchestrator.running_tasks.list_for_endpoint(handle.endpoint):
@@ -232,9 +235,10 @@ class TurnConsumer:
                     queued = mid_turn.pending[:end]
                     del mid_turn.pending[:end]
                     if queued:
-                        merged_lines = await self._calls(self._drain_mid_turn_lines, handle, queued)
-                        if merged_lines:
-                            notes.append("[新消息]\n" + "\n".join(merged_lines))
+                        merged = await self._calls(self._drain_mid_turn_lines, handle, queued)
+                        if merged:
+                            mid_turn_ids.update(message_id for message_id, _ in merged)
+                            notes.append("[新消息]\n" + "\n".join(line for _, line in merged))
                     return notes
                 extra_kwargs["feedback_provider"] = feedback_provider
             seconds = min(self.model_timeout_seconds, max(0, handle.deadline_at - self.clock()))

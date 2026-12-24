@@ -129,9 +129,17 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 await self.emit(fake, native='TEST_CACHE_SECOND', content='TEST second question')
                 await self.complete('TEST_CACHE_SECOND')
                 self.assertEqual(len(requests), 2)
-                self.assertEqual(requests[1][:-3], requests[0][:-1])
+                # A quick follow-up appends to the first turn instead of rebuilding from chat lines.
+                self.assertEqual(requests[1][:len(requests[0])], requests[0])
+                self.assertEqual(requests[1][len(requests[0])], {'role': 'assistant', 'content': 'TEST cache answer'})
                 self.assertIn('（主人）：TEST first question', requests[0][-1]['content'])
-                self.assertIn('TEST between turns', requests[1][-3]['content'])
+                newer = requests[1][-3]['content']
+                self.assertIn('TEST between turns', newer)
+                self.assertIn('你刚才的回复已发出：#', newer)
+                self.assertEqual(newer.count('TEST cache answer'[:12]), 1)
+                self.assertNotIn('TEST first question', newer)
+                self.assertNotIn('TEST second question', newer)
+                self.assertEqual(json.dumps(requests[1]).count('TEST seed history'), 1)
                 await self.emit(fake, native='TEST_CACHE_CLEAR', content='/clear')
                 await self.complete('TEST_CACHE_CLEAR')
                 chatter('TEST after clear')
@@ -140,6 +148,49 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 self.assertEqual(len(requests), 3)
                 self.assertIn('TEST after clear', requests[2][1]['content'])
                 self.assertNotIn('TEST seed history', str(requests[2]))
+                await runtime.stop()
+
+    async def test_follow_up_cites_the_last_turns_sources_by_their_own_numbers(self):
+        from src.plugins.ai_chat.web_search import SearchResult
+
+        requests = []
+
+        async def search(queries, **_kwargs):
+            page = 'first' if len(requests) < 3 else 'second'
+            return [SearchResult(f'TEST {page} {item}', f'https://example.test/{page}/{item}', 'TEST snippet')
+                    for item in ('a', 'b')]
+
+        async def completion(**kwargs):
+            requests.append(kwargs['messages'])
+            if len(requests) in {1, 3}:
+                return model_response('', [SimpleNamespace(id=f'call-{len(requests)}', function=SimpleNamespace(
+                    name='web_search', arguments=json.dumps({'queries': [f'TEST query {len(requests)}']})))], kwargs)
+            return model_response('TEST first [2]。' if len(requests) == 2 else 'TEST old [1] and new [4]。', [], kwargs)
+
+        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=completion), \
+                patch('src.plugins.ai_chat.tools.sources.search_web', new=search):
+            async with verified_ready_platform() as fake:
+                app = self.application()
+                app.settings = replace(app.settings, search_enabled=True)
+                runtime = await self.open_runtime(fake, app)
+                sent = []
+                for native in ('TEST_CITE_FIRST', 'TEST_CITE_SECOND'):
+                    before = len(fake.received)
+                    await self.emit(fake, native=native, content=native)
+                    await self.complete(native)
+                    # The source list goes out as its own message after the answer.
+                    for _ in range(250):
+                        if '来源' in str(fake.received[before:]):
+                            break
+                        await asyncio.sleep(0.02)
+                    sent.append(json.dumps([item['payload'] for item in fake.received[before:]], ensure_ascii=False))
+                first, second = sent
+                self.assertIn('1. TEST first b', first)
+                self.assertIn('TEST old [1] and new [2]', second)
+                self.assertIn('1. TEST first a', second)
+                self.assertIn('2. TEST second b', second)
+                # The reader saw source 1 where the model had written [2].
+                self.assertIn('对方看到的来源编号：\n1. TEST first b', str(requests[2]).replace('\\n', '\n'))
                 await runtime.stop()
 
     async def test_lost_scope_lease_resumes_and_sends_one_reply(self):
@@ -255,6 +306,7 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 messages=json.dumps(calls[1]['messages'],ensure_ascii=False)
                 for text in ('那个','明天的会','改到几点了'):
                     self.assertIn(text,messages)
+                self.assertNotIn('TEST first draft',messages)
                 self.assertNotIn('（主人）',json.dumps(calls[1]['messages'][1:],ensure_ascii=False))
                 self.assertEqual(len(fake.received),1)
                 self.assertEqual(len(self.query('SELECT * FROM platform_turn_executions')),1)

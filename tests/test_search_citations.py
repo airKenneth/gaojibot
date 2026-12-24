@@ -145,7 +145,7 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
         # Providers can emit a complete paragraph before announcing a tool
         # call; at that instant the search-result list is still empty.
         sink = _Sink()
-        turn = SimpleNamespace(search_results=[])
+        turn = SimpleNamespace(search_results=[], earlier_results=0)
         profile = SimpleNamespace(provider="test", name="TEST_PROFILE", efforts=())
         call = SimpleNamespace(index=0, id="call_TEST", type="function",
                                function=SimpleNamespace(name="web_search", arguments='{"queries":["test"]}'))

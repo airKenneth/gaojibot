@@ -43,6 +43,8 @@ QQ 官方和 Discord 通过各自的 transport 与 adapter 接入；共享 appli
 
 入站消息进入平台 inbox 后，由共享执行服务在账号 lease / fencing 约束下准备和消费 turn。`TurnConsumer` 载入并校验执行输入，调用 `PlatformChatService`。它选择模型 profile、准备上下文和工具，并进入 `agent_loop`。工具策略与执行发生在宿主侧；模型输出不是授权。完成的回复通过 `TurnPlatform` 绑定到原 execution，再写入共享 Outbox；平台 sender 执行 transport 调用并保存回执。发送结果不明确时，不能仅凭等待超时认定未执行或自动重放。
 
+追问接着上一轮：同一会话里，上一轮正常结束后 5 分钟内的下一轮，由 `application/turn_carry.py` 把上一轮给模型看过的内容、工具结果和回答原样接上，只追加这之后的新消息和变化了的记忆、后台任务，因此不必重查，提示词缓存的前缀也不变。模型或系统提示词变了、上一轮失败或被宿主叫停、`/clear` 之后、或累计新增超过约 6 万 token（上下文较小的模型取其八分之一）时，从账本重新组上下文，并在日志里写明原因。这份内容只在进程内存里，重启即失效，也不会跨会话使用。
+
 消息原文保存在账本；连续上下文、召回、任务、执行 journal 和 delivery 状态由各自的 application/storage 服务管理。派生摘要或索引不替代原始事实。
 
 ## 模型、任务与沙盒

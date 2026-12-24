@@ -112,8 +112,8 @@ class OfficialTurnConsumer(TurnConsumer):
         self.observer, self.shutting_down = observer, shutting_down
         self.application_services = application_services
 
-    def _drain_mid_turn_lines(self, handle: ExecutionHandle, items: list[TurnSource]) -> list[str]:
-        lines: list[str] = []
+    def _drain_mid_turn_lines(self, handle: ExecutionHandle, items: list[TurnSource]) -> list[tuple[int, str]]:
+        lines: list[tuple[int, str]] = []
         with self.outbox.deliveries.transaction() as cursor:
             assert_epoch(cursor, self.token)
             for item in items:
@@ -140,11 +140,10 @@ class OfficialTurnConsumer(TurnConsumer):
                 reason = str(item.payload.get("proactive_reason") or "").strip()
                 rendered = render_line(msg, max_chars=2000)
                 if reason:
-                    lines.append(f"[判定：{reason}]\n{rendered}")
+                    rendered = f"[判定：{reason}]\n{rendered}"
                 elif row["trigger_requested"] and handle.endpoint.kind == "group":
-                    lines.append(f"{rendered}（@你）")
-                else:
-                    lines.append(rendered)
+                    rendered = f"{rendered}（@你）"
+                lines.append((cid, rendered))
         return lines
 
     async def __call__(self, source):
