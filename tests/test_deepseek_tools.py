@@ -459,6 +459,27 @@ class DeepSeekToolLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("方案 A", str(second_messages))
         self.assertIn("给我一个方案", second_messages[-2]["content"])
 
+    async def test_message_arriving_in_the_last_round_is_left_for_its_own_turn(self) -> None:
+        queued: list[str] = []
+
+        async def feedback_provider() -> list[str]:
+            notes = queued[:]
+            queued.clear()
+            return notes
+
+        async def completion(**_kwargs):
+            queued.append("[新消息]\n再问一个")
+            return final("方案 A")
+
+        with patch("src.plugins.ai_chat.agent_loop._create_completion", new=completion):
+            answer = await run_tool_loop(**loop_inputs(
+                user_text="给我一个方案", tools=[tool('schedule_list', additionalProperties=False)],
+                execute_tool=AsyncMock(), system_prompt="TEST", max_tool_rounds=1,
+                feedback_provider=feedback_provider,
+            ))
+        self.assertEqual(answer, "方案 A")
+        self.assertEqual(queued, ["[新消息]\n再问一个"])
+
 
 if __name__ == "__main__":
     unittest.main()

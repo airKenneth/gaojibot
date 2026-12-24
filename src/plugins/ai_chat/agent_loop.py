@@ -832,13 +832,15 @@ class _ToolLoopRun:
                 self.state.phase = "between"
                 await self.save(self.state.phase)
                 return "continue", None
+            # With no round left to answer them, new messages stay queued for their own turn.
             raced_feedback = (
-                [] if emitted else await _drain_feedback(self.callbacks.feedback_provider)
+                await _drain_feedback(self.callbacks.feedback_provider)
+                if not emitted and (
+                    self.limits.max_rounds is None
+                    or self.state.tool_round < self.limits.max_rounds
+                ) else []
             )
-            if raced_feedback and (
-                self.limits.max_rounds is None
-                or self.state.tool_round < self.limits.max_rounds
-            ):
+            if raced_feedback:
                 # Nobody saw this answer. Left in the transcript it reads as already said,
                 # and the model would answer only what came after it.
                 _logger.info("Discarded an unsent answer (%d chars): new messages arrived first.", len(content))
