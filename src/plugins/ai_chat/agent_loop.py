@@ -835,14 +835,13 @@ class _ToolLoopRun:
                 self.limits.max_rounds is None
                 or self.state.tool_round < self.limits.max_rounds
             ):
-                assistant_message = _assistant_final_message(message)
-                self.messages.append(assistant_message)
+                # Nobody saw this answer. Left in the transcript it reads as already said,
+                # and the model would answer only what came after it.
+                _logger.info("Discarded an unsent answer (%d chars): new messages arrived first.", len(content))
                 feedback_message = _feedback_message(raced_feedback)
                 self.messages.append(feedback_message)
                 if self.trace is not None:
-                    self.trace.messages.extend(
-                        [dict(assistant_message), dict(feedback_message)]
-                    )
+                    self.trace.messages.append(dict(feedback_message))
                 self.state.next_tool_choice = "auto"
                 self.state.phase = "between"
                 await self.save(self.state.phase)

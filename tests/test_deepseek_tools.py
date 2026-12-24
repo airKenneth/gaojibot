@@ -454,8 +454,10 @@ class DeepSeekToolLoopTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(answer, "方案 B")
         second_messages = create_completion.await_args_list[1].kwargs["messages"]
-        self.assertEqual(second_messages[-2]["content"], "方案 A")
         self.assertEqual(second_messages[-1]["content"], "[feedback]: 改成方案 B")
+        # 方案 A was never sent, so the model must not see it as something it already said.
+        self.assertNotIn("方案 A", str(second_messages))
+        self.assertIn("给我一个方案", second_messages[-2]["content"])
 
 
 if __name__ == "__main__":
