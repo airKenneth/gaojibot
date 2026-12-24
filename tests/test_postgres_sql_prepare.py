@@ -119,8 +119,8 @@ class PostgresSQLPrepareTests(unittest.TestCase):
         cls.catalog = collect_postgres_sql()
 
     def test_collector_coverage_and_deduplication_counts(self):
-        self.assertEqual(len(self.catalog.statements), 511)
-        self.assertEqual(sum(map(len, self.catalog.statements.values())), 589)
+        self.assertEqual(len(self.catalog.statements), 513)
+        self.assertEqual(sum(map(len, self.catalog.statements.values())), 591)
         self.assertEqual(len(self.catalog.dynamic), 42)
         self.assertEqual(len(self.catalog.controls), 27)
         self.assertEqual(self.catalog.unknown, ())

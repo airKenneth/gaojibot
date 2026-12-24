@@ -4,7 +4,7 @@ DYNAMIC_SQL_SHAPES = {
     "src/bot_storage/database.py:448": "schema-qualified revision lookup via Identifier",
     "src/plugins/ai_chat/adapters/qq_official/inbox.py:474": "conditional owner-link revocation predicates",
     "src/plugins/ai_chat/adapters/qq_official/observability.py:150": "fixed table/column identifiers in grouped counts",
-    "src/plugins/ai_chat/adapters/qq_official/runtime.py:567": "variable IN list and empty-list branch",
+    "src/plugins/ai_chat/adapters/qq_official/runtime.py:572": "variable IN list and empty-list branch",
     "src/plugins/ai_chat/admin_api/conversations.py:29": "variable scope IN list and empty-list branch",
     "src/plugins/ai_chat/application/attachment_cache.py:50": "optional cache identity predicate",
     "src/plugins/ai_chat/application/background_agents.py:258": "read/write lock-clause alternatives",
@@ -38,11 +38,11 @@ DYNAMIC_SQL_SHAPES = {
     "src/plugins/ai_chat/quota.py:87": "ordered usage-event insert fields and markers",
     "src/plugins/ai_chat/status_line.py:34": "variable trigger-message IN list and empty-list branch",
     "src/plugins/ai_chat/storage/jobs.py:186": "optional kind/scope predicates and limit",
-    "src/plugins/ai_chat/turn_journal.py:220": "variable started-tool turn IN list",
-    "src/plugins/ai_chat/turn_journal.py:539": "turn projection with visibility/history-floor predicates",
-    "src/plugins/ai_chat/turn_journal.py:553": "turn projection generated from TurnRecord fields",
-    "src/plugins/ai_chat/turn_journal.py:711": "turn projection with send-link/visibility joins",
-    "src/plugins/ai_chat/turn_journal.py:1011": "turn projection generated from TurnRecord fields",
+    "src/plugins/ai_chat/turn_journal.py:250": "variable started-tool turn IN list",
+    "src/plugins/ai_chat/turn_journal.py:569": "turn projection with visibility/history-floor predicates",
+    "src/plugins/ai_chat/turn_journal.py:583": "turn projection generated from TurnRecord fields",
+    "src/plugins/ai_chat/turn_journal.py:741": "turn projection with send-link/visibility joins",
+    "src/plugins/ai_chat/turn_journal.py:1041": "turn projection generated from TurnRecord fields",
 }
 
 DYNAMIC_SQL_TESTS = {

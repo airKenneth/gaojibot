@@ -122,7 +122,9 @@ class LiveControlTests(base.OfficialTurnFixture, unittest.IsolatedAsyncioTestCas
                 await asyncio.sleep(10)
             return base.model_response('TEST new answer', [], kwargs)
 
-        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=completion):
+        # A message only stays queued while the turn can't be stopped, as during a tool or speech.
+        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=completion), \
+                patch('src.plugins.ai_chat.agent_loop._MAX_RETRACTIONS', 0):
             async with verified_ready_platform() as fake:
                 runtime = await self.open_runtime(fake, app)
                 await self.emit(fake, native='TEST_BUSY', content='那个')
