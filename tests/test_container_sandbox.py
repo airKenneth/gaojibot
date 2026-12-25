@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from src.plugins.ai_chat.container_sandbox import ContainerSandboxManager
 from src.plugins.ai_chat.sandbox import SandboxError
@@ -184,6 +184,32 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved, [])
         await self.manager.run_container_command("qqo:conversation:TEST", "s123456", "true")
         self.assertGreater(saved[0], 1)
+
+    async def test_idle_cleanup_leaves_a_container_whose_command_is_only_starting(self):
+        checking, go = asyncio.Event(), asyncio.Event()
+
+        async def metadata(owner, sid):
+            return {"id": sid, "last_used": 1}
+
+        async def running(sid):
+            checking.set()
+            await go.wait()
+            return True
+
+        async def guest(sid, path, args, **kwargs):
+            return 0, b"TEST_OUT", b""
+        self.manager._metadata, self.manager._running, self.manager._guest_exec = metadata, running, guest
+        self.manager._stop = AsyncMock()
+        (self.manager.root / "s123456").mkdir(exist_ok=True)
+        command = asyncio.create_task(self.manager.run_container_command(
+            "qqo:conversation:TEST", "s123456", "true", counts_as_use=False))
+        await checking.wait()
+        with self.assertRaisesRegex(SandboxError, "正在执行命令"):
+            await asyncio.wait_for(self.manager.stop_owned("qqo:conversation:TEST", "s123456", if_idle=True), 1)
+        go.set()
+        self.assertEqual((await command).stdout, "TEST_OUT")
+        self.manager._stop.assert_not_awaited()
+        self.assertEqual(self.manager._active_execs, {})
 
     async def test_unreachable_broker_is_an_error(self):
         manager = ContainerSandboxManager(root=self.manager.root, broker=os.devnull + ".sock")

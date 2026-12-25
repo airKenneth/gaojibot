@@ -502,7 +502,6 @@ class WorkspaceSandboxManager:
         output_chars = max_output_chars or self.max_output_chars
         if not command.strip():
             raise SandboxError("命令不能为空。")
-        await self._owned_running(owner, sandbox_id, counts_as_use=counts_as_use)
         raw_wd = (workdir or "/work").strip()
         if raw_wd in {"/work", "/workspace"}:
             wd = "/work"
@@ -523,6 +522,7 @@ class WorkspaceSandboxManager:
             command=command[:2000],
             started_at=int(time.time()),
         )
+        # Registered before the first await: idle cleanup must not stop the container in between.
         self._active_execs[activity_id] = activity
         started_at = time.monotonic()
         wrapper = (
@@ -532,6 +532,7 @@ class WorkspaceSandboxManager:
             f"exec bash -lc {shlex.quote(command)}"
         )
         try:
+            await self._owned_running(owner, sandbox_id, counts_as_use=counts_as_use)
             code, out, err = await self._guest_exec(
                 sandbox_id,
                 "/usr/bin/prlimit",
