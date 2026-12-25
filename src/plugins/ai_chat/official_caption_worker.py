@@ -14,7 +14,7 @@ from typing import Any
 
 from .media.content_reader import PinnedContentReader
 from .media.types import MediaDenied, MediaRef
-from .adapters.qq_official.media_refs import LedgerMediaResolver
+from .application.media_refs import LedgerMediaResolver
 from .execution_control import guarded_wait
 from .image_captions import CaptionSettings, sticker_collection
 from .message_ir import body_from_json, render_prompt_text

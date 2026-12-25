@@ -1,4 +1,5 @@
 """Official caption queue -> pinned bytes -> real model gateway -> scoped history."""
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -11,9 +12,10 @@ import httpx2
 from src.bot_storage import DatabaseCalls
 from src.bot_storage.media_cleanup import LegacyMediaCleanup
 from src.plugins.ai_chat.media.content_reader import PinnedContentReader, PinnedMediaTransport
-from src.plugins.ai_chat.image_captions import CaptionSettings
+from src.plugins.ai_chat.image_captions import CaptionSettings, ingest_captions
 from src.plugins.ai_chat.llm_gateway import LLMGateway
 from src.plugins.ai_chat.media_library import MediaLibrary
+from src.plugins.ai_chat.message_ir import MediaNode, MessageBody
 from src.plugins.ai_chat.model_catalog import ModelCatalog, ModelProfile, ModelCapabilities
 from src.plugins.ai_chat.model_billing import ModelBilling
 from src.plugins.ai_chat.official_caption_worker import OfficialCaptionWorker
@@ -155,6 +157,16 @@ class CaptionWorkerTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict('os.environ', {'AI_STICKER_COLLECTION': 'false'}):
             self.process(self.sticker_event())
         self.assertEqual(self.query('SELECT * FROM media_jobs'), [])
+
+    def test_a_sticker_without_an_address_is_not_queued(self):
+        self.process(self.sticker_event())
+        message = self.ledger.get_in_scope(self.endpoint.scope, self.query('SELECT canonical_message_id FROM messages')[0]['canonical_message_id'])
+        discord = MediaNode(7, 'sticker', name='TEST_STICKER', source_type='discord_sticker', raw_data={'id': 'TEST_1'})
+        with self.tx() as cursor:
+            ingest_captions(cursor, replace(message, body=MessageBody((discord,))), ingress.NOW)
+        self.assertEqual([row['fetch_status'] for row in self.query('SELECT fetch_status FROM message_media ORDER BY segment_index')],
+                         ['pending', 'disabled'])
+        self.assertEqual(len(self.query('SELECT * FROM media_jobs')), 1)
 
     async def run_job(self):
         jobs = await self.calls(self.library.claim_jobs)

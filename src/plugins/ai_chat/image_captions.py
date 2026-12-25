@@ -47,7 +47,8 @@ def ingest_captions(cursor, message, now):
             RETURNING message_media_id''', (message.scope_key,message.canonical_message_id,message.native_message_id,
                 message.sender_native_user_id,node.segment_index,node.media_kind,now,now)).fetchone()
         collect = node.media_kind == 'sticker' and sticker_collection()
-        if link is None or not (enabled or collect):
+        # A Discord sticker carries only an ID: without an address there is nothing to look at.
+        if link is None or not node.source or not (enabled or collect):
             continue
         # One atomic row update caps concurrent messages; replay cannot reserve twice.
         # Stickers outside captioned conversations count against one host-wide cap.
