@@ -67,8 +67,12 @@ class DiscordGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(INTENTS, 37377)
         self.assertEqual(self.fake.ws_paths, [("/ws", {"v": "10", "encoding": "json"})])
         self.assertEqual(session.resume_gateway_url, self.fake.resume_url)
+        # The first one goes out after a random delay, sometimes before READY brings a sequence number.
+        while (sequence := await self.get(self.fake.heartbeats)) is None:
+            pass
         for _ in range(3):
-            self.assertEqual(await self.get(self.fake.heartbeats), session.seq)
+            self.assertEqual(sequence, session.seq)
+            sequence = await self.get(self.fake.heartbeats)
         frame = await self.fake.emit("MESSAGE_CREATE", message())
         event = await self.get(self.events)
         saved = await self.get(self.sessions)
