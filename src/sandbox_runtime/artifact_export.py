@@ -68,8 +68,10 @@ def stage_regular_file(root, relative_path, limit, staged):
             directory = child
         fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         before = os.fstat(fd)
-        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= limit:
-            raise ValueError('invalid_export_file_or_size')
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError('not_a_file')
+        if not 0 < before.st_size <= limit:
+            raise ValueError(f'too_large {before.st_size}' if before.st_size else 'empty')
         out_fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         created = True
         received = 0
@@ -121,8 +123,11 @@ STAGE_FILE_SCRIPT = inspect.getsource(stage_regular_file) + '''
 import sys
 try:
     size = stage_regular_file('/workspace', sys.argv[1], int(sys.argv[2]), sys.argv[3])
-except (ValueError, OSError):
-    sys.stderr.write('bounded_export_failed')
-    raise SystemExit(1)
+except FileNotFoundError:
+    raise SystemExit('not_found')
+except ValueError as error:
+    raise SystemExit(str(error))
+except OSError:
+    raise SystemExit('unreadable')
 print(size)
 '''

@@ -11,7 +11,7 @@
   "files": {
     "private_directory": "/var/lib/gaoji/state/qq-official-files",
     "generation_enabled": true,
-    "max_file_bytes": 104857600
+    "max_file_bytes": 209715200
   },
   "media": {
     "ocr": true,

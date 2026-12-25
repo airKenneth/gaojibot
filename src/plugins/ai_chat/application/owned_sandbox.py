@@ -23,6 +23,7 @@ from src.plugins.ai_chat.execution_control import LeaseLost, assert_job_owned
 from src.plugins.ai_chat.platform_types import ActorKey, BackgroundToolSource, EndpointKey
 from src.plugins.ai_chat.tool_images import ToolImage
 from src.plugins.ai_chat.tool_invocation import active_tool_call_id
+from src.sandbox_runtime.errors import ExportRefused
 
 # Default to a bounded guest command window when a tool does not supply one.
 _OWNED_SANDBOX_COMMAND_TIMEOUT_SECONDS = 120
@@ -52,6 +53,27 @@ def _log_failure(operation: str, error: Exception) -> None:
     logger.warning('sandbox operation=%s error=%s code=%s frames=%s', operation, type(error).__name__,
                    error if isinstance(error, GenerationError) else None,
                    [(frame.name, frame.lineno) for frame in frames])
+
+
+# What to do about a file that would fail the same way if sent again.
+_EXPORT_REFUSALS = {
+    'not_found': '沙盒里没有这个文件，先确认路径。',
+    'not_a_file': '这不是普通文件（是文件夹或链接），打包成 zip 或换成真实路径再发。',
+    'empty': '文件是空的（0 字节），先看生成它的那一步。',
+    'source_artifact_limit': '这一轮发的文件已经到数量上限，剩下的打包成一个 zip，等下一条消息再发。',
+    'source_artifact_bytes_limit': '这一轮发的文件总大小已经到上限，剩下的等下一条消息再发。',
+}
+
+
+def _export_failure(error: Exception, *, code: str, what: str) -> str:
+    refused = error.reason if isinstance(error, ExportRefused) else str(error) if isinstance(error, GenerationError) else ''
+    advice = _EXPORT_REFUSALS.get(refused)
+    if isinstance(error, ExportRefused) and refused == 'too_large':
+        advice = (f'文件有 {error.size / 1048576:.1f} MB，这次最多能发 {error.limit / 1048576:.0f} MB；'
+                  '换小一点的版本或压缩后再发。')
+    return _json({'ok': False, 'code': refused or code,
+        'error': f'{what}尚未发送：{advice}原样重试没用。' if advice else f'{what}尚未发送，读取或校验失败，可以重试。',
+        'retryable': advice is None, 'message_accepted': False})
 
 
 @dataclass(frozen=True)
@@ -500,13 +522,7 @@ class OwnedSandboxExecutor:
             })
         except Exception as error:  # noqa: BLE001  # return a safe retryable tool result for arbitrary export failures
             _log_failure('send_image', error)
-            return _json({
-                'ok': False,
-                'code': str(error) if isinstance(error, GenerationError) else 'image_export_failed',
-                'error': '图片尚未发送，读取或校验失败，请检查路径后重试。',
-                'retryable': True,
-                'message_accepted': False,
-            })
+            return _export_failure(error, code='image_export_failed', what='图片')
         return await self.send_file_content(
             exported.content, exported.filename, provenance=exported, logical_request_key=logical,
         )
@@ -743,8 +759,7 @@ class OwnedSandboxExecutor:
                 exported = await self.export_file(sid, path, arguments.get('filename') or PurePosixPath(path).name)
         except Exception as error:  # noqa: BLE001  # return a safe retryable tool result for arbitrary export failures
             _log_failure(name, error)
-            return _json({'ok': False, 'code': str(error) if isinstance(error, GenerationError) else 'file_export_failed',
-                'error': '文件尚未发送，读取或校验失败，可以重试。', 'retryable': True, 'message_accepted': False})
+            return _export_failure(error, code='file_export_failed', what='文件')
         return await self.send_file_content(exported.content, exported.filename,
             provenance=exported, logical_request_key=logical)
 

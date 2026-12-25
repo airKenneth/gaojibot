@@ -9,6 +9,7 @@ from tests.qq_official_outbox_fixture import OutboxFixture
 from tests.qq_official_file_http_fixture import FileMediaFake
 from src.plugins.ai_chat.adapters.qq_official.file_services import FileServices,FileServiceConfig
 from src.sandbox_runtime.artifact_export import EXPORT_FILE_SCRIPT, STAGE_FILE_SCRIPT, bounded_regular_file, stage_regular_file
+from src.sandbox_runtime.errors import ExportRefused
 from src.plugins.ai_chat.container_sandbox import ContainerSandboxManager
 
 
@@ -212,9 +213,10 @@ class VMLargeExportTests(unittest.IsolatedAsyncioTestCase):
 
             async def fake_guest_exec_raw(sandbox_id, path, args, *, timeout=60, input_bytes=None):
                 if path == '/usr/bin/python3' and args[:2] == ['-I', '-c']:
-                    staged = map_staged(args[5])
-                    size = stage_regular_file(str(work), args[3], int(args[4]), str(staged))
-                    return 0, f'{size}\n'.encode(), b''
+                    script = args[2].replace("'/workspace'", repr(str(work)))
+                    proc = await asyncio.to_thread(subprocess.run,
+                        [sys.executable, '-I', '-c', script, *args[3:5], str(map_staged(args[5]))], capture_output=True, check=False)
+                    return proc.returncode, proc.stdout, proc.stderr
                 if path == '/usr/bin/stat' and args[:1] == ['-c']:
                     target = map_staged(args[2])
                     return 0, f'regular file:{target.stat().st_size}\n'.encode(), b''
@@ -236,6 +238,15 @@ class VMLargeExportTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(is_dir)
             self.assertEqual(hashlib.sha256(exported).hexdigest(), expected_sha)
             self.assertEqual(list(guest_root.iterdir()), [])
+
+            (work / 'empty.txt').touch()
+            (work / 'folder').mkdir()
+            for path, reason, size in (('big.mp4', 'too_large', len(payload)), ('missing.mp4', 'not_found', 0),
+                                       ('folder', 'not_a_file', 0), ('empty.txt', 'empty', 0)):
+                with self.subTest(path=path), self.assertRaises(ExportRefused) as refused:
+                    await manager.export_artifact('qqo:conversation:TEST', 's123456', path, file_only=True, max_bytes=1024)
+                self.assertEqual((refused.exception.reason, refused.exception.size, refused.exception.limit,
+                    list(guest_root.iterdir())), (reason, size, 1024, []))
 
     def test_staging_rejects_the_same_unsafe_sources_and_preserves_existing_output(self):
         import tempfile

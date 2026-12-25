@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -26,6 +27,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .application.gateway_router import LifecyclePort, LifecycleEvent
+
+from src.sandbox_runtime.errors import ExportRefused
 
 from .sandbox import (
     SANDBOX_ID_PATTERN,
@@ -680,11 +683,13 @@ class WorkspaceSandboxManager:
                 target = self._workspace_path(path).removeprefix("/workspace/")
                 staged = "/root/gaoji-export-" + secrets.token_hex(12)
                 try:
-                    code, _, _ = await self._guest_exec(
+                    code, _, error = await self._guest_exec(
                         sandbox_id, "/usr/bin/python3",
                         ["-I", "-c", STAGE_FILE_SCRIPT, target, str(limit), staged], timeout=BOUNDED_ARTIFACT_EXPORT_TIMEOUT_SECONDS,
                     )
                     if code:
+                        if refused := re.fullmatch(rb"(not_found|not_a_file|empty|too_large)(?: ([0-9]{1,15}))?", error.strip()):
+                            raise ExportRefused(refused[1].decode(), int(refused[2] or 0), limit)
                         raise SandboxError("Bounded regular-file export failed")
                     content = await self._read_guest_file(sandbox_id, staged, max_bytes=limit)
                 finally:

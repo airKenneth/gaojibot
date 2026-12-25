@@ -10,7 +10,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 import zipfile
 
 from pathlib import Path
@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 from src.plugins.ai_chat.application.owned_sandbox import (OwnedSandboxExecutor, GenerationLimits, GenerationError,
     ArtifactAvailability, ArtifactRegistration)
 from src.plugins.ai_chat.tools.owned_sandbox import HANDLERS
+from src.sandbox_runtime.errors import ExportRefused
 from src.plugins.ai_chat.execution_control import LeaseLost
 from src.plugins.ai_chat.platform_types import AccountKey, ActorKey, EndpointKey, InboundMessage, PlatformFeatures
 from src.plugins.ai_chat.message_ir import MessageBody, TextNode
@@ -290,6 +291,22 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         finally:
             active_tool_call_id.reset(token)
         self.assertTrue(retry['stored'])
+
+    async def test_a_file_that_cannot_be_sent_says_why_instead_of_asking_for_a_retry(self):
+        sid = await self.produce()
+        for reason, size, expected in (('too_large', 115 * 1048576, ('115.0 MB', '100 MB')), ('not_found', 0, ('没有这个文件',)),
+                                       ('not_a_file', 0, ('zip',)), ('empty', 0, ('0 字节',))):
+            with self.subTest(reason=reason), patch.object(self.manager, 'export_artifact', autospec=True,
+                    side_effect=ExportRefused(reason, size, 100 * 1048576)), self.assertLogs(level='WARNING'):
+                result = await self.send(sid)
+                self.assertEqual((result['code'], result['retryable'], result['message_accepted']), (reason, False, False))
+                for words in expected:
+                    self.assertIn(words, result['error'])
+        self.executor._exports = dict.fromkeys(range(self.executor.limits.max_artifacts))
+        with self.assertLogs(level='WARNING'):
+            result = await self.send(sid)
+        self.assertEqual((result['code'], result['retryable']), ('source_artifact_limit', False))
+        self.assertIn('zip', result['error'])
 
     async def test_pdf_bytes_hash_size_are_exported_and_only_registered(self):
         sid = await self.produce()
