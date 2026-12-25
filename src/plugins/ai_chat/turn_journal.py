@@ -8,6 +8,7 @@ import zlib
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, fields
 from datetime import datetime
+from itertools import takewhile
 from typing import Any, Literal
 from collections.abc import Iterator, Sequence
 
@@ -197,6 +198,22 @@ class TurnJournal:
                 (turn_id, scope.key),
             ).fetchone()
         return TurnBoundary(row["status"], row["finished_at"], row["before_id"]) if row is not None else None
+
+    def broken_off_turns(self, scope: ConversationScope, actor_key: str, *,
+                         before_turn_id: int, since: int) -> list[tuple[int, int]]:
+        """This person's crashed turns since they last got an answer here, oldest first, with their triggers."""
+        with self._transaction() as cursor:
+            rows = cursor.execute(
+                """SELECT t.turn_id, t.trigger_canonical_message_id, t.status
+                FROM agent_turns AS t JOIN turn_visibility AS v ON v.scope_key = t.scope_key
+                JOIN messages AS m ON m.canonical_message_id = t.trigger_canonical_message_id
+                WHERE t.scope_key = %s AND m.sender_actor_key = %s AND t.turn_id < %s AND t.started_at >= %s
+                  AND t.turn_ordinal >= v.min_turn_ordinal AND t.status <> 'silence'
+                ORDER BY t.turn_ordinal DESC LIMIT 5""",
+                (scope.key, actor_key, before_turn_id, since),
+            ).fetchall()
+        crashed = takewhile(lambda row: row["status"] == "crashed", rows)
+        return [(int(row["turn_id"]), int(row["trigger_canonical_message_id"])) for row in crashed][::-1]
 
     def sent_by(self, turn_ids: Sequence[int], message_ids: Sequence[int]) -> frozenset[int]:
         """Which of these messages those turns sent."""

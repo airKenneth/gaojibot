@@ -11,6 +11,7 @@ from src.bot_storage import DatabaseError
 from . import ChatFailure
 from .turn_carry import CarriedTurn, TurnCarry, model_key
 from .turn_context import BOT_DISPLAY_SUFFIX, record_loop_event, speaker, turn_window
+from .unfinished_turn import finished_steps, unfinished_work
 from ..execution_control import assert_job_owned
 from ..agent_loop import (
     AgentPrompt, AgentTrace, ModelRun, ToolLoopCallbacks, ToolLoopCheckpoint,
@@ -238,6 +239,9 @@ class PlatformChatService:
             turn_window, self.context, inbound, selected_profile, journal_turn_id=journal_turn_id)
         context_parts = [quoted] if quoted else []
         input_images, image_warnings = await media_session.input_images() if media_session is not None else ((), '')
+        if continuable and (unfinished := await self.context.db_call(
+                unfinished_work, self.context, inbound, journal_turn_id)):
+            context_parts.append(unfinished)
         if image_warnings:
             context_parts.append(quote_evidence(image_warnings, 'image_load_status'))
         if turn_context:
@@ -399,10 +403,11 @@ class PlatformChatService:
                     "ok": False, "code": "tool_unavailable", "error": "当前会话不能使用此工具。",
                 }, ensure_ascii=False)
 
+            transcript: list[dict] = []
+            carried = None
             try:
                 checkpoint = (_TurnCheckpoint(turn, media_session, turn_trace, checkpoint_sink, checkpoint_state)
                               if checkpoint_sink is not None else None)
-                transcript: list[dict] = []
                 prompt, retry_prompt, carried = await self._build_prompts(
                     inbound, user_text, selected_profile, journal_turn_id,
                     turn_context, media_session, turn,
@@ -475,7 +480,10 @@ class PlatformChatService:
             except DatabaseError as exc:
                 raise ChatFailure("我读取聊天上下文时遇到数据库问题，等会儿再试。", code="database") from exc
             except RuntimeError as exc:
-                raise ChatFailure(f"{selected_profile.provider} 暂时没回上来，等会儿再试。", code="model_request") from exc
+                kept = carried is not None and finished_steps(transcript)
+                raise ChatFailure(
+                    f"{selected_profile.provider} 这边断了，先停在这。做完的部分我留着，说声“继续”就接着弄。" if kept
+                    else f"{selected_profile.provider} 暂时没回上来，等会儿再试。", code="model_request") from exc
             except Exception as exc:
                 raise ChatFailure("我这边处理消息时出错了。", code="internal") from exc
             return await self._finish_answer(

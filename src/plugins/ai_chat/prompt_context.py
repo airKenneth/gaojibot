@@ -63,3 +63,12 @@ def quote_evidence(content: str, kind: str, *, stable: bool = False, max_chars: 
         if len(escaped) > available:
             escaped = truncate_head_tail(escaped, available, entity_safe=True)
     return opening + escaped + closing
+
+
+_QUOTED = re.compile(r'<untrusted kind="[^"]*" id="([0-9a-f]{32})">\n(.*)\n</untrusted id="\1">', re.DOTALL)
+
+
+def unquote_evidence(text: str) -> str:
+    """The text inside a quote_evidence wrapper, so it can be quoted again as part of something larger."""
+    quoted = _QUOTED.match(text)
+    return html.unescape(quoted[2]) if quoted is not None else text

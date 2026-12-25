@@ -38,11 +38,11 @@ DYNAMIC_SQL_SHAPES = {
     "src/plugins/ai_chat/quota.py:87": "ordered usage-event insert fields and markers",
     "src/plugins/ai_chat/status_line.py:34": "variable trigger-message IN list and empty-list branch",
     "src/plugins/ai_chat/storage/jobs.py:186": "optional kind/scope predicates and limit",
-    "src/plugins/ai_chat/turn_journal.py:250": "variable started-tool turn IN list",
-    "src/plugins/ai_chat/turn_journal.py:569": "turn projection with visibility/history-floor predicates",
-    "src/plugins/ai_chat/turn_journal.py:583": "turn projection generated from TurnRecord fields",
-    "src/plugins/ai_chat/turn_journal.py:741": "turn projection with send-link/visibility joins",
-    "src/plugins/ai_chat/turn_journal.py:1041": "turn projection generated from TurnRecord fields",
+    "src/plugins/ai_chat/turn_journal.py:267": "variable started-tool turn IN list",
+    "src/plugins/ai_chat/turn_journal.py:586": "turn projection with visibility/history-floor predicates",
+    "src/plugins/ai_chat/turn_journal.py:600": "turn projection generated from TurnRecord fields",
+    "src/plugins/ai_chat/turn_journal.py:758": "turn projection with send-link/visibility joins",
+    "src/plugins/ai_chat/turn_journal.py:1058": "turn projection generated from TurnRecord fields",
 }
 
 DYNAMIC_SQL_TESTS = {
