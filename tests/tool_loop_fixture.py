@@ -32,6 +32,7 @@ def loop_inputs(**values):
         max_calls_per_round=values.pop('max_calls_per_round', None),
         max_total_calls=values.pop('max_total_calls', None),
         foreground_quiet_calls=values.pop('foreground_quiet_calls', 0),
+        deadline=values.pop('deadline', None),
     )
     callbacks = ToolLoopCallbacks(
         event_sink=values.pop('event_sink', None),
@@ -45,6 +46,7 @@ def loop_inputs(**values):
         after_tool_round=values.pop('after_tool_round', None),
         tool_batch_sink=values.pop('tool_batch_sink', None),
         final_feedback=values.pop('final_feedback', None),
+        outage_notice=values.pop('outage_notice', None),
     )
     checkpoint = ToolLoopCheckpoint(
         state=values.pop('checkpoint_state', None),

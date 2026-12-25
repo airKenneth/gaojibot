@@ -18,7 +18,10 @@ from .config import settings
 from .llm_gateway import (
     LLMConfigError,
     LLMEmptyResponseError,
+    LLMError,
     LLMGateway,
+    LLMRateLimitError,
+    is_outage,
     thinking_extra_body,
 )
 from .model_catalog import ModelCatalog, ModelProfile
@@ -174,6 +177,8 @@ class ToolLoopLimits:
     max_calls_per_round: int | None = None
     max_total_calls: int | None = None
     foreground_quiet_calls: int = 0
+    # When the turn itself is cut off, on the monotonic clock.
+    deadline: float | None = None
 
 
 @dataclass
@@ -193,6 +198,14 @@ ToolCompensator = Callable[
 
 # A silent model call may be stopped for new messages this many times in a row.
 _MAX_RETRACTIONS = 3
+# While the provider is down the same model is asked again after these pauses, the last one
+# repeating: the person chose this model, so there is no other one to move to.
+_OUTAGE_PAUSES = (5, 10, 20, 30, 60)
+_OUTAGE_WAIT_SECONDS = 300
+# Whoever is waiting is told once the wait gets this long.
+_OUTAGE_NOTICE_SECONDS = 20
+# What must be left of the turn's own time limit for another try to be worth it.
+_OUTAGE_TURN_MARGIN_SECONDS = 30
 
 
 class TurnInterrupt:
@@ -233,6 +246,7 @@ class ToolLoopCallbacks:
     after_tool_round: Callable[[], None] | None = None
     tool_batch_sink: Callable[[tuple[str, ...]], None] | None = None
     final_feedback: Callable[[str], str | None] | None = None
+    outage_notice: Callable[[], Awaitable[Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -743,6 +757,9 @@ class _ToolLoopRun:
         self.tool_chars = max(0, 4 * _context_limits(self.profile)[0])
         self.unknown_stop_reason = "之前的工具执行结果未知；已停止后续工具调用。"
         self.retractions = 0
+        self.outage_since: float | None = None
+        self.outage_failures = 0
+        self.outage_announced = False
         self.state = _restore_tool_loop_state(self.saved, tool_choice)
         if self.saved is None and not self.tools:
             self.state.next_tool_choice = "none"
@@ -830,17 +847,6 @@ class _ToolLoopRun:
     ) -> tuple[Any, str] | None:
         """One model call, or None when a new message stopped it before it said anything."""
         interrupt = self.callbacks.interrupt or TurnInterrupt()
-        sink = self.callbacks.final_text_sink
-
-        class Speech:
-            # The sink still decides how much of the text may go out.
-            ready_prefix = staticmethod(getattr(type(sink), "ready_prefix", ready_stream_prefix))
-
-            async def __call__(self, text: str) -> None:
-                interrupt.close()
-                assert sink is not None
-                await sink(text)
-
         started = time.monotonic()
         call = asyncio.timeout(None)
         try:
@@ -848,10 +854,8 @@ class _ToolLoopRun:
                 if not self.state.closing and self.retractions < _MAX_RETRACTIONS:
                     interrupt.open(call)
                 try:
-                    completion = await _completion_with_optional_stream(
-                        Speech() if sink is not None else None,
-                        self.profile,
-                        trace=self.trace,
+                    completion = await self._complete(
+                        interrupt,
                         **request,
                         tools=offered,
                         tool_choice="auto" if self.state.closing else self.state.next_tool_choice,
@@ -867,6 +871,61 @@ class _ToolLoopRun:
             return None
         self.retractions = 0
         return completion
+
+    async def _complete(self, interrupt: TurnInterrupt, **request: Any) -> tuple[Any, str]:
+        """One model call, made again while the provider is briefly down and nothing was said."""
+        sink = self.callbacks.final_text_sink
+        spoke = False
+
+        class Speech:
+            # The sink still decides how much of the text may go out.
+            ready_prefix = staticmethod(getattr(type(sink), "ready_prefix", ready_stream_prefix))
+
+            async def __call__(self, text: str) -> None:
+                nonlocal spoke
+                spoke = True
+                interrupt.close()
+                assert sink is not None
+                await sink(text)
+
+        while True:
+            try:
+                completion = await _completion_with_optional_stream(
+                    Speech() if sink is not None else None, self.profile, trace=self.trace, **request,
+                )
+            except LLMError as error:
+                if spoke or not await self._wait_out_outage(error):
+                    raise
+            else:
+                self.outage_since = None
+                return completion
+
+    async def _wait_out_outage(self, error: LLMError) -> bool:
+        """Pause before the next try, or say no when there should be none.
+
+        A rate limit is only waited out for the time the provider itself named.
+        A new message ends the pause like it ends a silent call: the round is asked again at
+        once with that message, and the wait so far still counts.
+        """
+        named = error.retry_after if isinstance(error, LLMRateLimitError) else None
+        if named is None and not is_outage(error):
+            return False
+        now = time.monotonic()
+        if self.outage_since is None:
+            self.outage_since, self.outage_failures = now, 0
+        pause = max(_OUTAGE_PAUSES[min(self.outage_failures, len(_OUTAGE_PAUSES) - 1)], named or 0)
+        waited = now - self.outage_since + pause
+        deadline = self.limits.deadline
+        if waited > _OUTAGE_WAIT_SECONDS or (
+                deadline is not None and now + pause + _OUTAGE_TURN_MARGIN_SECONDS > deadline):
+            return False
+        self.outage_failures += 1
+        if waited >= _OUTAGE_NOTICE_SECONDS and not self.outage_announced and self.callbacks.outage_notice is not None:
+            await self.callbacks.outage_notice()
+            self.outage_announced = True
+        _logger.info("Model %s is unavailable; try %d in %.0fs.", self.profile.name, self.outage_failures + 1, pause)
+        await asyncio.sleep(pause)
+        return True
 
     async def _handle_tool_loop_model_reply(
         self,
@@ -1379,9 +1438,7 @@ class _ToolLoopRun:
                 self.trace.messages.append(final_message)
             await self.save_final(answer)
             return answer
-        response, emitted = await _completion_with_optional_stream(
-            self.callbacks.final_text_sink, self.profile, trace=self.trace, **request
-        )
+        response, emitted = await self._complete(TurnInterrupt(), **request)
         if self.trace is not None:
             _configure_trace(self.trace, _actual_profile(self.profile))
             self.trace.add_usage(response)

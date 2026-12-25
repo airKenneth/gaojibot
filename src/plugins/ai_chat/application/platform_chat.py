@@ -52,6 +52,7 @@ FILE_DELIVERY_TIMEOUT_SECONDS = 310
 
 _MUST_REPLY_NOTE = "\n\n[宿主提示] 这条是直接 @ 你或私聊你的，必须回复，不能 [silence]。查不到就直说没查到，一两句也行。"
 _MUST_REPLY_FALLBACK = "这条我没弄出结果，换个说法或者说具体点再问我一次？"
+_OUTAGE_NOTICE = "模型那边暂时连不上，我等它恢复接着弄，不用重发。"
 _SHUSH = re.compile(r"闭嘴|别说话|别说了|别回|不用回|安静点|shut\s*up", re.IGNORECASE)
 
 
@@ -334,7 +335,7 @@ class PlatformChatService:
         selected_profile_override: ModelProfile | None = None,
         feedback_provider=None, final_stream_sink=None, final_stream_state=None,
         checkpoint_state=None, checkpoint_sink=None, idempotency_key_prefix="",
-        simple_chat_profile: str = "", mid_turn_ids=frozenset(), interrupt=None,
+        simple_chat_profile: str = "", mid_turn_ids=frozenset(), interrupt=None, deadline=None,
     ) -> str:
         """Prepare a structured text turn for the same context and agent core."""
         if platform.account != inbound.endpoint.account:
@@ -365,6 +366,7 @@ class PlatformChatService:
             capabilities.add("context")
         if self.context.settings.search_enabled and (force_search or self.context.settings.search_auto_enabled):
             capabilities.add("web")
+        progress = platform.progress
         context = ToolContext(
             self.services, capabilities=frozenset(capabilities),
             journal_turn_id=journal_turn_id, inbound=inbound, platform=platform,
@@ -427,7 +429,7 @@ class PlatformChatService:
                     tool_choice=force_tool(WEB_SEARCH_TOOL_NAME) if force_search else "auto",
                     limits=ToolLoopLimits(
                         max_rounds=40, max_calls_per_round=24, max_total_calls=160,
-                        foreground_quiet_calls=12,
+                        foreground_quiet_calls=12, deadline=deadline,
                     ),
                     callbacks=ToolLoopCallbacks(
                         feedback_provider=feedback_provider,
@@ -439,6 +441,8 @@ class PlatformChatService:
                                          if final_stream_sink is not None else None),
                         final_stream_state=final_stream_state,
                         transcript_sink=lambda items: transcript.__setitem__(slice(None), items),
+                        outage_notice=(lambda: progress.say(_OUTAGE_NOTICE))
+                        if progress is not None and _must_reply(inbound, user_text) else None,
                     ),
                     checkpoint=ToolLoopCheckpoint(
                         state=checkpoint_state,

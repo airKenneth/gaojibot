@@ -247,7 +247,7 @@ class TurnConsumer:
             seconds = min(self.model_timeout_seconds, max(0, handle.deadline_at - self.clock()))
             async with asyncio.timeout(seconds):
                 await self.orchestrator.run(
-                    inbound, platform, text, durable_lifecycle=life,
+                    inbound, platform, text, durable_lifecycle=life, deadline=time.monotonic() + seconds,
                     **extra_kwargs,
                 )
         return {"status": life.delivery_outcome}

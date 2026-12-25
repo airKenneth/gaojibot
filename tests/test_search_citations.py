@@ -75,7 +75,7 @@ class CitationStreamingTests(unittest.IsolatedAsyncioTestCase):
         actor = ActorKey(account, "c2c_user", "", "TEST_USER")
         inbound = InboundMessage(endpoint, actor, None, "TEST_MESSAGE", "TEST_USER", "",
                                  MessageBody(()), False, None, 1, None)
-        platform = SimpleNamespace(account=account)
+        platform = SimpleNamespace(account=account, progress=None)
         profile = SimpleNamespace(provider="test", name="TEST_PROFILE", efforts=())
         sink = _Sink()
         state = FinalStreamState()

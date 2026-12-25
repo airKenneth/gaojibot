@@ -57,7 +57,10 @@ class LLMConfigError(LLMError):
 
 
 class LLMRateLimitError(LLMError):
-    pass
+    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        # Seconds the provider asked to be left alone, when it said.
+        self.retry_after = retry_after
 
 
 class LLMConnectionError(LLMError):
@@ -180,9 +183,18 @@ class ModelHealthRegistry:
         return result
 
 
+def _retry_after(value: str | None) -> float | None:
+    try:
+        seconds = float(value or "")
+    except ValueError:
+        return None
+    return seconds if 0 <= seconds < float("inf") else None
+
+
 def _completion_error(profile: ModelProfile, exc: Exception) -> Exception:
     if isinstance(exc, RateLimitError):
-        return LLMRateLimitError(f"{profile.provider} rate limit reached")
+        return LLMRateLimitError(f"{profile.provider} rate limit reached",
+                                 retry_after=_retry_after(exc.response.headers.get("retry-after")))
     if isinstance(exc, (APIConnectionError, httpx.TransportError, TimeoutError)):
         cause = exc.__cause__ if isinstance(exc, APIConnectionError) else exc
         if isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
@@ -967,6 +979,16 @@ def classify_llm_failure(exc: BaseException) -> ClassifiedFailure:
     return ClassifiedFailure(LLMFailureKind.PROVIDER, retryable=False)
 
 
+def is_outage(exc: BaseException) -> bool:
+    """Whether the provider never took this request and may take it in a moment.
+
+    A request it may have worked on is left out, and so is a rate limit: sending those again
+    unasked spends the account's quota twice and can get a subscription account suspended.
+    """
+    failure = classify_llm_failure(exc)
+    return failure.retryable and failure.kind in {LLMFailureKind.NETWORK, LLMFailureKind.PROVIDER}
+
+
 def thinking_extra_body(profile: ModelProfile) -> dict[str, object] | None:
     return thinking_body(profile.provider, profile.protocol, profile.thinking)
 
@@ -1297,7 +1319,7 @@ def _raise_for_anthropic_status(
     detail = _anthropic_error_detail(response)
     if response.status_code == 429:
         raise LLMRateLimitError(
-            f"{profile.provider} rate limit reached"
+            f"{profile.provider} rate limit reached", retry_after=_retry_after(response.headers.get("retry-after"))
         )
     raise LLMProviderError(profile.provider, response.status_code, detail)
 
