@@ -17,6 +17,8 @@ from ..platform_types import EndpointKey
 
 # Attachment fetches are bounded while the cache is populated.
 ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS = 120
+# A dropped connection is retried inside that same bound; a refusal or an oversized file is not.
+_RETRY_DELAYS_SECONDS = (1, 4)
 # Foreground turns wait only briefly for durable attachment preparation.
 ATTACHMENT_PREPARATION_WAIT_TIMEOUT_SECONDS = 15
 # Polling keeps the preparation wait responsive without changing its cadence.
@@ -73,13 +75,29 @@ class AttachmentCache:
                     or current.lease_until <= time.time()):
                 raise MediaDenied('attachment_lease_unavailable')
 
-        downloaded = await self.reader.fetch(source, resolver=SimpleNamespace(require=require))
+        downloaded = await self._download(source, SimpleNamespace(require=require))
         digest = hashlib.sha256(downloaded.content).hexdigest()
         await require(source)
         await self.calls(self._save, endpoint, digest, downloaded.content)
         await require(source)
         return {'sha256': digest, 'bytes': len(downloaded.content),
                 'mime': downloaded.declared_mime}
+
+    async def _download(self, source, resolver):
+        """Nothing else fetches this link before it expires, so one dropped connection must not lose the file."""
+        delays = iter(_RETRY_DELAYS_SECONDS)
+        try:
+            async with asyncio.timeout(ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS):
+                while True:
+                    try:
+                        return await self.reader.fetch(source, resolver=resolver)
+                    except MediaDenied as error:
+                        delay = next(delays, None)
+                        if str(error) != 'download_unavailable' or delay is None:
+                            raise
+                        await asyncio.sleep(delay)
+        except TimeoutError:
+            raise MediaDenied('download_unavailable') from None
 
     def _path(self, endpoint, digest):
         if not isinstance(digest, str) or re.fullmatch('[a-f0-9]{64}', digest) is None:

@@ -1,4 +1,5 @@
 """Attachment cache tests use only in-memory jobs and local temporary files."""
+import asyncio
 from contextlib import contextmanager
 from dataclasses import replace
 import hashlib
@@ -8,7 +9,7 @@ from tempfile import TemporaryDirectory
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from src.plugins.ai_chat.application.attachment_cache import AttachmentCache, CachedReader
 from src.plugins.ai_chat.media.content_reader import DownloadedContent
@@ -158,7 +159,36 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
             await self.cache.execute(job)
         self.assertFalse(list(Path(self.directory.name).rglob('*')))
 
-    async def test_failure_pending_wait_and_corruption_are_explicit_without_retries(self):
+    async def test_a_dropped_connection_is_retried_but_a_refusal_is_not(self):
+        dropped, saved = MediaDenied('download_unavailable'), DownloadedContent(b'TEST_BYTES', '')
+        with patch('src.plugins.ai_chat.application.attachment_cache._RETRY_DELAYS_SECONDS', (0, 0)):
+            self.reader.fetch.side_effect = [dropped, dropped, saved]
+            job, _ = self.enqueue()[0]
+            await self.run_job(job)
+            self.assertEqual(job.status, 'succeeded')
+            self.assertEqual(await self.cache.read(self.source), b'TEST_BYTES')
+            self.reader.fetch.reset_mock(side_effect=True)
+            self.reader.fetch.side_effect = MediaDenied('download_http_rejected', http_status=404)
+            job, _ = self.enqueue(canonical=2)[0]
+            with self.assertLogs('TEST_CACHE', level='WARNING'):
+                await self.run_job(job)
+            self.assertEqual((job.status, job.last_error), ('failed', 'download_http_rejected'))
+            self.assertEqual(self.reader.fetch.await_count, 1)
+
+    async def test_retries_stay_inside_one_download_bound(self):
+        async def hang(source, *, resolver):
+            await asyncio.sleep(0.05)
+            raise MediaDenied('download_unavailable')
+        self.reader.fetch.side_effect = hang
+        cache = 'src.plugins.ai_chat.application.attachment_cache.'
+        with (patch(cache + '_RETRY_DELAYS_SECONDS', (0,) * 100),
+              patch(cache + 'ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS', 0.12),
+              self.assertRaisesRegex(MediaDenied, 'download_unavailable')):
+            await self.cache._download(self.source, None)
+        self.assertLessEqual(self.reader.fetch.await_count, 3)
+
+    @patch('src.plugins.ai_chat.application.attachment_cache._RETRY_DELAYS_SECONDS', ())
+    async def test_failure_pending_wait_and_corruption_are_explicit(self):
         job, _ = self.enqueue()[0]
         with self.assertRaisesRegex(MediaDenied, 'pending'):
             await self.cache.wait_for_message(ENDPOINT, 1, timeout=0.01)
