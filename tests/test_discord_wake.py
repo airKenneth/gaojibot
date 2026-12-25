@@ -188,6 +188,7 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
             return model_response('TEST_SCHEDULE_REPLY', [], kwargs)
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=completion):
             await service.schedules.tick()
+            await asyncio.gather(*service.schedules.turns.values())
         self.assertEqual(len(requests), 1, self.app.logger.warning.call_args_list)
         self.assertIn('TEST_SCHEDULE', str(requests[0]['messages']))
         self.assertIn(NOTES, requests[0]['messages'][0]['content'])

@@ -392,6 +392,7 @@ class BackgroundAgents:
                 self.results[row['job_id']] = asyncio.create_task(present(self, row))  # noqa: TID251  # reconcile observes task results; close cancels/gathers all retained deliveries
 
     async def close(self):
+        await self.schedules.close()
         if self.vm_lifecycle is not None:
             await self.vm_lifecycle.close()
         self.app.gateway_router.unregister_agent(self.token.account_key, self)

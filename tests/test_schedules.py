@@ -1,9 +1,12 @@
+import asyncio
 from dataclasses import replace
+from contextlib import nullcontext
 from datetime import datetime
 import logging
 from pathlib import Path
 from types import SimpleNamespace
 from src.plugins.ai_chat.application.accounts import AccountServices
+from src.plugins.ai_chat.application.schedules import ScheduleRuntime
 import unittest
 from unittest.mock import patch
 
@@ -184,6 +187,7 @@ class ScheduledTurnTests(unittest.IsolatedAsyncioTestCase):
 
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=completion):
             await service.schedules.tick()
+            await asyncio.gather(*service.schedules.turns.values())
         self.assertEqual(len(requests), 1)
         expected = (Path(__file__).parent / 'fixtures/qq_official/system_prompt.txt').read_text('utf-8')
         self.assertEqual([m for m in requests[0]['messages'] if m['role'] == 'system'],
@@ -194,3 +198,39 @@ class ScheduledTurnTests(unittest.IsolatedAsyncioTestCase):
         updated = f.query('SELECT next_at, last_error FROM schedules WHERE id=%s', (daily['id'],))[0]
         self.assertGreater(updated['next_at'], due)
         self.assertEqual(updated['last_error'], '')
+
+    async def test_running_turn_holds_up_neither_the_scan_nor_reminders(self):
+        now, scans = 1_000_000, []
+        fired = {1: ('TEST_ENDPOINT', 1, 'TEST patrol'), 2: None}
+        release, finished = asyncio.Event(), []
+
+        async def slow_wake(endpoint, text, *, unit=''):
+            await release.wait()
+            finished.append(unit)
+
+        async def calls(fn, *args):
+            return fn(*args)
+
+        cursor = SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchall=lambda: [{'id': 1}, {'id': 2}]))
+        agents = SimpleNamespace(clock=lambda: now, calls=calls, container_wake=slow_wake,
+            token=SimpleNamespace(account_key='TEST_ACCOUNT'), app=SimpleNamespace(logger=logging.getLogger(__name__)),
+            runtime=SimpleNamespace(sender=None, store=SimpleNamespace(transaction=lambda: nullcontext(cursor))))
+        schedules = ScheduleRuntime(agents)
+
+        def fire(identifier, _):
+            scans.append(identifier)
+            return fired[identifier]
+        schedules.fire = fire
+        for _ in range(2):
+            schedules.next_scan = 0
+            await asyncio.wait_for(schedules.tick(), 1)
+        self.assertEqual(scans, [1, 2, 2])  # The patrol is not started twice; the reminder still goes out.
+        release.set()
+        await asyncio.gather(*schedules.turns.values())
+        self.assertEqual((finished, schedules.turns), (['schedule-1'], {}))
+
+        release.clear()
+        schedules.next_scan = 0
+        await schedules.tick()
+        await schedules.close()
+        self.assertEqual((finished, schedules.turns), (['schedule-1'], {}))

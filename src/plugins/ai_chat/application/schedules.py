@@ -1,4 +1,5 @@
 """Commit each due reminder or background job together with its next occurrence."""
+import asyncio
 import json
 
 from ..message_ir import MessageBody, MentionNode, TextNode
@@ -14,6 +15,7 @@ class ScheduleRuntime:
         self.agents, self.runtime = agents, agents.runtime
         self.store = Schedules(self.runtime.store.transaction, clock=agents.clock)
         self.next_scan = 0
+        self.turns: dict[int, asyncio.Task] = {}
 
     async def control(self, turn, name, args):
         inbound, life = turn.context.inbound, turn.context.platform.execution
@@ -43,6 +45,8 @@ class ScheduleRuntime:
                     AND source_json::jsonb->>'account_key'=%s ORDER BY next_at LIMIT 100''',
                     (now, self.agents.token.account_key)).fetchall()
             for row in rows:
+                if row['id'] in self.turns:
+                    continue  # Still running from last time; it stays due and fires once that ends.
                 try:
                     woken = self.fire(row['id'], now)
                     if woken is not None:
@@ -54,18 +58,29 @@ class ScheduleRuntime:
                         if isinstance(error, PermissionError):
                             cursor.execute('UPDATE schedules SET cancelled_at=%s WHERE id=%s', (now, row['id']))
             return wakes
-        wakes = await self.agents.calls(scan)
-        for endpoint, sched_id, sched_text in wakes:
-            try:
-                await self.agents.container_wake(
-                    endpoint,
-                    f"[定时任务 #{sched_id} 到点触发]\n任务要求：{sched_text}",
-                    unit=f"schedule-{sched_id}",
-                )
-            except Exception as error:  # noqa: BLE001  # report arbitrary wake failures while continuing other schedules
-                self.agents.app.logger.warning('Schedule %s turn wake failed: %s', sched_id, error)
+        for endpoint, sched_id, sched_text in await self.agents.calls(scan):
+            # A turn can take minutes, and the account's maintenance loop is waiting for this scan.
+            task = asyncio.create_task(self.run_turn(endpoint, sched_id, sched_text))  # noqa: TID251  # turns owns this task; close cancels and gathers it
+            self.turns[sched_id] = task
+            task.add_done_callback(lambda _, sched_id=sched_id: self.turns.pop(sched_id, None))
         if self.runtime.sender is not None:
             self.runtime.sender.wake()
+
+    async def run_turn(self, endpoint, sched_id, text):
+        try:
+            await self.agents.container_wake(
+                endpoint,
+                f"[定时任务 #{sched_id} 到点触发]\n任务要求：{text}",
+                unit=f"schedule-{sched_id}",
+            )
+        except Exception as error:  # noqa: BLE001  # report arbitrary wake failures; no caller awaits this turn
+            self.agents.app.logger.warning('Schedule %s turn wake failed: %s', sched_id, error)
+
+    async def close(self):
+        turns = tuple(self.turns.values())
+        for task in turns:
+            task.cancel()
+        await asyncio.gather(*turns, return_exceptions=True)
 
     def fire(self, identifier, now):
         with self.store.transaction() as cursor:
