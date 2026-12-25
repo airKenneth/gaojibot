@@ -23,4 +23,5 @@
 - 在仓库根目录运行 `tools/dev/check.sh` 作为唯一提交前检查入口；完整运行包含静态检查和全套测试，`tools/dev/check.sh --static` 只跑静态检查。
 - 测试环境：`source tools/dev/testenv.sh <库名_test>`，然后 `env -u AI_POSTGRES_DSN -u AI_POSTGRES_SCHEMA tools/dev/check.sh`（不清掉继承的生产库变量，测试会连错库）。
 - 全套测试由 `tools/dev/run_tests.py` 按模块并行跑（默认 CPU 数、最多 8 个进程，`-j` 可改）：每个进程从测试库 `CREATE DATABASE … TEMPLATE` 复制一个独立库，跑完删除，所以测试库用户要有建库权限，跑的时候不能有别的连接连着测试库。单个模块直接 `python -m unittest tests.test_xxx`。
+- 改了提示词、工具说明或技能，部署前由 owner 跑一遍考题：`tools/dev/prompt_eval.sh root@<gaoji 所在主机>`。它用当前目录的代码（没提交的也算）和线上的人设、模型去答 `tools/dev/prompt_cases.py` 里的虚构对话，工具结果是假的，不往群里发消息，也不连数据库。一遍约花一百万输入 token；修了一个新毛病，就顺手加一题。
 - 删代码后检查按文件路径读取的 `.py` 文件（例如 `nix/guest/tools.nix` 会打包 `sandbox_pdf.py`）。

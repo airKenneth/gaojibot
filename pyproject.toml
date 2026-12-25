@@ -341,6 +341,9 @@ type = "forbidden"
 source_modules = ["src.plugins.ai_chat.agent_loop"]
 forbidden_modules = ["src.plugins.ai_chat.adapters", "src.qq_official", "src.discord_api"]
 
+[tool.deptry]
+known_first_party = ["tools"]
+
 [tool.deptry.per_rule_ignores]
 # These imports belong to tools copied into the guest image; nix/guest/tools.nix
 # installs their libraries separately from the host application's dependencies.
