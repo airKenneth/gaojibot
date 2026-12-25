@@ -22,7 +22,8 @@ QQ、Matrix 和 iMessage 的消息编号、引用、图片和用户身份并不�
 ## 实现位置
 
 - `message_ir.py`：内部消息节点及规范编码。
-- `onebot_codec.py`、`bridges.py`：平台解码、来源去重与桥接。
+- `adapters/qq_official/codec.py`、`adapters/discord/codec.py`：平台解码。
+- `platform_delivery/inbox.py`：来源去重并写入消息账本。
 - `ledger.py`、`conversation_scope.py`：消息事实和真实会话范围。
 - `adapters/qq_official/turn_platform.py`、`adapters/qq_official/sender.py`：QQ 端点能力查询和实际发送。
 
