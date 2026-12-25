@@ -82,6 +82,7 @@
     "sandbox_webread.py"
     "sandbox_webvideo.py"
     "sandbox_transcribe.py"
+    "sandbox_alerts.py"
     "sandbox_video.py"
     "sandbox_pdf.py"
     "sandbox_gaoji.py"
@@ -137,6 +138,7 @@
     (wrapper "gaoji-video" "${share}/share/gaoji/sandbox_video.py")
     (wrapper "gaoji-transcribe" "${share}/share/gaoji/sandbox_transcribe.py")
     (wrapper "gaoji-pdf" "${share}/share/gaoji/sandbox_pdf.py")
+    (wrapper "gaoji-alerts" "${share}/share/gaoji/sandbox_alerts.py")
     (wrapper "webread" "${share}/share/gaoji/sandbox_webread.py")
     (wrapper "webvideo" "${share}/share/gaoji/sandbox_webvideo.py")
   ];
