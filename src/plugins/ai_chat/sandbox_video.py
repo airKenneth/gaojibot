@@ -14,16 +14,18 @@ WORK_ROOT = Path('/work')
 _FFPROBE_TIMEOUT_SECONDS = 20
 # ffmpeg may process a ten-minute source, so preparation gets a longer bounded window.
 _FFMPEG_PREPARATION_TIMEOUT_SECONDS = 180
+_SKIP_FRAMES_FROM_RATE = 24
 
 
 class VideoError(ValueError):
     pass
 
 
-def probe_duration(path):
+def probe(path):
+    """Seconds and frames per second."""
     response = subprocess.run(['ffprobe','-v','error','-protocol_whitelist','file,pipe',
         '-select_streams','v:0','-read_intervals','%+#1','-count_packets',
-        '-show_entries','format=duration:stream=nb_read_packets',
+        '-show_entries','format=duration:stream=nb_read_packets,avg_frame_rate',
         '-of','json',str(path)],capture_output=True,check=True,timeout=_FFPROBE_TIMEOUT_SECONDS)
     info = json.loads(response.stdout)
     seconds = float(info.get('format',{}).get('duration',0))
@@ -31,7 +33,8 @@ def probe_duration(path):
         raise VideoError('video_duration_limit_600_seconds')
     if not info.get('streams') or not int(info['streams'][0].get('nb_read_packets',0)):
         raise VideoError('video_stream_has_no_packets')
-    return seconds
+    frames, per = map(int, info['streams'][0].get('avg_frame_rate', '0/0').split('/'))
+    return seconds, frames / per if per else 0
 
 
 def prepare(path, output=None):
@@ -42,7 +45,9 @@ def prepare(path, output=None):
     source = source.resolve(strict=True)
     if not source.is_relative_to(root) or not source.is_file():
         raise VideoError('video_source_must_be_under_work')
-    probe_duration(source)
+    _, frame_rate = probe(source)
+    # The same rule as watchVideo in sandbox_runner.js.
+    skip = ('-skip_frame','noref') if frame_rate >= _SKIP_FRAMES_FROM_RATE else ()
     destination = Path(output) if output else root / '.gaoji/video' / (uuid.uuid4().hex+'.mp4')
     if not destination.is_absolute():
         destination = root / destination
@@ -53,7 +58,7 @@ def prepare(path, output=None):
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         temporary = Path(directory)/'video.mp4'
         temporary.touch(mode=0o600)
-        subprocess.run(['ffmpeg','-v','error','-nostdin','-protocol_whitelist','file,pipe','-i',str(source),
+        subprocess.run(['ffmpeg','-v','error','-nostdin','-protocol_whitelist','file,pipe',*skip,'-i',str(source),
             '-map','0:v:0','-map','0:a:0?','-vf',
             "fps=1:eof_action=pass,scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
             '-c:v','libx264','-preset','veryfast','-crf','28','-bf','0','-pix_fmt','yuv420p',
@@ -62,7 +67,7 @@ def prepare(path, output=None):
         size = temporary.stat().st_size
         if not 0 < size <= MAX_BYTES:
             raise VideoError('prepared_video_exceeds_32_mib')
-        seconds = probe_duration(temporary)
+        seconds, _ = probe(temporary)
         temporary.replace(destination)
         return {'path':str(destination),'seconds':seconds,'byte_size':size}
 

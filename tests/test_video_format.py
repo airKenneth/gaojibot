@@ -39,6 +39,25 @@ class VideoFormatTests(unittest.TestCase):
             dict(work=str(root),path='/work/'+source.name,**arguments))],capture_output=True,timeout=30)
         return response.returncode, json.loads(response.stdout)
 
+    def test_a_slideshow_keeps_every_picture_and_normal_video_skips_frames(self):
+        with TemporaryDirectory() as temporary, patch.object(sandbox_video,'WORK_ROOT',Path(temporary)):
+            root = Path(temporary)
+            for rate, pictures in ((1,8), (30,8)):
+                source = root / f'TEST_{rate}.mp4'
+                subprocess.run(['ffmpeg','-v','error','-nostdin','-f','lavfi','-i',f'testsrc=size=64x48:rate={rate}:duration=8',
+                    '-c:v','libx264','-bf','3','-pix_fmt','yuv420p',str(source)],check=True,capture_output=True,timeout=30)
+                code, result = self.runner(root,source)
+                self.assertEqual(code,0,result)
+                with patch.object(sandbox_video.subprocess,'run',wraps=subprocess.run) as run:
+                    prepared = sandbox_video.prepare(source)['path']
+                self.assertEqual(any('noref' in call.args[0] for call in run.call_args_list), rate == 30)
+                for output in (root/result['value']['path'].removeprefix('/work/'), prepared):
+                    with self.subTest(rate=rate,output=str(output)):
+                        hashes = subprocess.run(['ffmpeg','-v','error','-i',str(output),'-map','0:v','-f','framemd5','-'],
+                            capture_output=True,check=True,timeout=20,text=True).stdout
+                        seen = {line.split(',')[-1] for line in hashes.splitlines() if not line.startswith('#')}
+                        self.assertEqual(len(seen),pictures)
+
     def test_real_clips_keep_video_packets_and_sound_in_both_guest_tools(self):
         cases = [('normal','1280x720:r=15:d=3',True), ('short','32x32:r=25:d=0.08',False),
                  ('short_audio','32x32:r=25:d=0.08',True), ('one_pixel','2x2:r=1:d=1,format=rgb24,crop=1:1',False)]

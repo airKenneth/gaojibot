@@ -17,6 +17,7 @@ const MAX_VIDEO_BYTES = 32 * 1024 * 1024;
 const VIDEO_SCALE = "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2";
 // Bound ffprobe metadata reads before preparing a local video clip.
 const VIDEO_METADATA_PROBE_TIMEOUT_MILLISECONDS = 30_000;
+const SKIP_FRAMES_FROM_RATE = 24;
 // Bound ffmpeg transcoding of the selected video clip.
 const VIDEO_TRANSCODE_TIMEOUT_MILLISECONDS = 180_000;
 // Bound verification that the prepared clip contains video packets.
@@ -103,11 +104,16 @@ async function watchVideo(work, path, { start, end } = {}) {
   }
   const local = resolveLocalPath(work, path);
   let duration;
+  let frameRate;
   try {
     const { stdout } = await execFileAsync("ffprobe", [
-      "-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration", "-of", "csv=p=0", local,
+      "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
+      "-show_entries", "format=duration:stream=avg_frame_rate", "-of", "json", local,
     ], { timeout: VIDEO_METADATA_PROBE_TIMEOUT_MILLISECONDS });
-    duration = Number(stdout.trim());
+    const info = JSON.parse(stdout);
+    duration = Number(info.format?.duration);
+    const [frames, per] = (info.streams?.[0]?.avg_frame_rate ?? "0/0").split("/").map(Number);
+    frameRate = per ? frames / per : 0;
   } catch {
     return failed("not_a_video", "Cannot read local video metadata; check the file and ffprobe installation.");
   }
@@ -128,10 +134,13 @@ async function watchVideo(work, path, { start, end } = {}) {
   const [written, workPath] = await makeScratch(work, ".mp4");
   const clipSec = Number.isFinite(stop) ? Math.min(stop - begin, MAX_VIDEO_SECONDS) : MAX_VIDEO_SECONDS;
   const cut = ["-ss", String(begin), "-t", String(clipSec)];
+  // Only one frame a second is kept, so frames no other frame needs aren't worth decoding (4K takes
+  // half the time). A slow slideshow keeps them all: there each frame may be a picture of its own.
+  const skip = frameRate >= SKIP_FRAMES_FROM_RATE ? ["-skip_frame", "noref"] : [];
   try {
     await execFileAsync("ffmpeg", [
       "-nostdin", "-y", "-v", "error",
-      "-protocol_whitelist", "file,pipe", ...cut, "-i", local,
+      "-protocol_whitelist", "file,pipe", ...skip, ...cut, "-i", local,
       "-map", "0:v:0", "-map", "0:a:0?",
       "-vf", `fps=1:eof_action=pass,${VIDEO_SCALE}`,
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-bf", "0", "-pix_fmt", "yuv420p",
