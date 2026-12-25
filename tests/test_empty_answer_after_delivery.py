@@ -103,7 +103,7 @@ class EmptyAnswerAfterDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_delivery_empty_answer_raises_empty_response(self) -> None:
         async def llm(*_args, **kwargs) -> str:
-            self.assertEqual((kwargs['limits'].max_rounds, kwargs['limits'].foreground_quiet_calls), (40, 12))
+            self.assertEqual((kwargs['limits'].max_rounds, kwargs['limits'].foreground), (40, True))
             return ""
 
         service = self._service(llm=llm)

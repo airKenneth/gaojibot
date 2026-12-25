@@ -91,10 +91,9 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         async def interrupted(*_):
             raise asyncio.CancelledError()
         args = dict(user_text='x', system_prompt='TEST', tools=[tool('shell'), tool('other')],
-                    execute_tool=interrupted, checkpoint_sink=store.save, idempotency_key_prefix='turn-2', foreground_quiet_calls=1)
+                    execute_tool=interrupted, checkpoint_sink=store.save, idempotency_key_prefix='turn-2', foreground=True)
         await self.interrupted(args, batch('shell', 'other'), asyncio.CancelledError)
         self.assertEqual(store.state['phase'], 'inflight')
-        del store.state['last_progress_call']  # In-flight snapshot from before the quiet reminder.
         execute = AsyncMock()
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final('unknown'))) as model:
             answer = await run_tool_loop(**loop_inputs(**{**args, 'execute_tool': execute, 'checkpoint_state': store.state}))
@@ -121,7 +120,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         feedback = AsyncMock(side_effect=[['remember this'], []])
         execute = AsyncMock(return_value='ok')
         args = dict(user_text='x', system_prompt='TEST', tools=[tool('one'), tool('two')], execute_tool=execute,
-                    max_total_calls=1, feedback_provider=feedback, checkpoint_sink=store.save, idempotency_key_prefix='turn-3', foreground_quiet_calls=2)
+                    max_total_calls=1, feedback_provider=feedback, checkpoint_sink=store.save, idempotency_key_prefix='turn-3', foreground=True)
         await self.interrupted(args, batch('one', 'two'))
         store.stop = None
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final())) as model:
@@ -175,35 +174,28 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('重复', str(model.await_args.kwargs['messages']))
         self.assertIn('tools', model.await_args.kwargs)
 
-    async def test_parallel_quiet_calls_remind_once_after_resume(self):
-        names = tuple(f'tool-{index}' for index in range(13))
-        store = Store(lambda state: state['phase'] == 'batch' and state['next_index'] == 11)
-        execute = AsyncMock(side_effect=['ok'] * 12 + ['<&' * 12_000])
-        args = dict(user_text='x', system_prompt='TEST', tools=[tool(name) for name in names],
-                    execute_tool=execute, max_calls_per_round=24, foreground_quiet_calls=12,
-                    checkpoint_sink=store.save, idempotency_key_prefix='turn-quiet')
-        await self.interrupted(args, batch(*names))
-        self.assertEqual(store.state['total_tool_calls'], 11)
+    async def test_a_long_silence_is_pointed_out_outside_the_tool_text(self):
+        store = Store()
+        execute = AsyncMock(side_effect=['ok', '<&' * 12_000])
+        args = dict(user_text='x', system_prompt='TEST', tools=[tool('one'), tool('two')], execute_tool=execute,
+                    max_calls_per_round=24, foreground=True, checkpoint_sink=store.save, idempotency_key_prefix='turn-quiet')
         store.stop = lambda state: state['phase'] == 'between'
-        with self.assertRaises(Stop):
-            await run_tool_loop(**loop_inputs(**{**args, 'checkpoint_state': store.state}))
-        self.assertEqual(sum(msg.get('quiet_notice', False) for msg in store.state['messages']), 1)
+        with patch('src.plugins.ai_chat.agent_loop._FIRST_WORD_SECONDS', 0):
+            await self.interrupted(args, batch('one', 'two'))
+        self.assertEqual([bool(m.get('quiet_notice')) for m in store.state['messages'] if m['role'] == 'tool'], [False, True])
         store.stop = None
-        with patch('src.plugins.ai_chat.agent_loop._create_completion',
-                   new=AsyncMock(return_value=final())) as model:
+        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=final())) as model:
             await run_tool_loop(**loop_inputs(**{**args, 'checkpoint_state': store.state}))
-        tool_results = [message['content'] for message in model.await_args.kwargs['messages']
-                        if message['role'] == 'tool']
-        self.assertEqual(execute.await_count, 13)
-        self.assertEqual(sum('[进度提醒]' in result for result in tool_results), 1)
-        self.assertIn('[进度提醒]', tool_results[-1].split('</untrusted id=', 1)[1])
+        first, last = [m['content'] for m in model.await_args.kwargs['messages'] if m['role'] == 'tool']
+        self.assertNotIn('[进度提醒]', first)
+        self.assertIn('[进度提醒]', last.split('</untrusted id=', 1)[1])
 
     async def test_receipt_warns_once_across_restart_and_unoffered_tool_cannot_run(self):
         profile = ModelProfile('TEST', 'test', 'openai-chat', 'TEST', '', max_input_tokens=20_000, max_output_tokens=10_000)
         store = Store(lambda s: s['phase'] == 'model' and s['tool_round'] == 2)
         execute = AsyncMock(return_value='ok')
         args = dict(user_text='x', system_prompt='TEST', profile=profile, execute_tool=execute,
-                    tools=[tool('lookup'), tool('say')], foreground_quiet_calls=12, max_tool_rounds=40,
+                    tools=[tool('lookup'), tool('say')], foreground=True, max_tool_rounds=40,
                     checkpoint_sink=store.save, idempotency_key_prefix='TEST_WRAP')
         response = batch('lookup')
         response.usage = {'prompt_tokens': 8100}  # 90% of (20k - 10k output - 1k margin).
@@ -224,7 +216,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
                 execute = AsyncMock()
                 await run_tool_loop(**loop_inputs(
                     user_text='测' * size, tools=[tool('say')], execute_tool=execute,
-                    system_prompt='TEST', profile=profile, foreground_quiet_calls=12, max_tool_rounds=40,
+                    system_prompt='TEST', profile=profile, foreground=True, max_tool_rounds=40,
                 ))
                 execute.assert_not_called()
                 self.assertEqual(model.await_count, expected_calls)
@@ -273,24 +265,21 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(side_effect=[*(batch(n) for n in names), final()])) as model:
             await run_tool_loop(**loop_inputs(
                 user_text='x', tools=[tool(n) for n in names], execute_tool=execute,
-                system_prompt='TEST', foreground_quiet_calls=12, max_tool_rounds=40,
+                system_prompt='TEST', foreground=True, max_tool_rounds=40,
             ))
         self.assertEqual(execute.await_count, 18)
         self.assertNotIn('[前台收尾]', str(model.await_args.kwargs['messages']))
 
-    async def test_only_successful_say_resets_quiet_calls(self):
-        names = [f'tool-{index}' for index in range(11)]
-        for status in ('enqueued', 'already_reported', 'suppressed'):
-            ok = status != 'suppressed'
-            execute = AsyncMock(side_effect=['ok'] * 11 + [json.dumps({'ok': ok, 'status': status})])
-            replies = [batch(*names), batch('say', start=11), final()]
-            with self.subTest(status=status), patch('src.plugins.ai_chat.agent_loop._create_completion',
-                    new=AsyncMock(side_effect=replies)) as model:
+    async def test_quick_work_and_work_that_was_announced_get_no_reminder(self):
+        said, unsaid = '{"ok":true,"status":"enqueued"}', '{"ok":false,"status":"suppressed"}'
+        for name, result, first_word, reminders in (
+                ('say', said, 0, 0), ('send_image', '{"ok":true}', 0, 0), ('say', unsaid, 0, 1), ('lookup', 'ok', 0, 1), ('lookup', 'ok', 20, 0)):
+            with self.subTest(name=name, result=result, first_word=first_word), \
+                    patch('src.plugins.ai_chat.agent_loop._FIRST_WORD_SECONDS', first_word), \
+                    patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(side_effect=[batch(name), final()])) as model:
                 await run_tool_loop(**loop_inputs(
-                    user_text='x', tools=[tool(n) for n in [*names, 'say']], execute_tool=execute,
-                    system_prompt='TEST', max_calls_per_round=24, foreground_quiet_calls=12,
-                ))
-                self.assertEqual(str(model.await_args.kwargs['messages']).count('[进度提醒]'), int(not ok))
+                    user_text='x', tools=[tool(name)], execute_tool=AsyncMock(return_value=result), system_prompt='TEST', foreground=True))
+                self.assertEqual(str(model.await_args.kwargs['messages']).count('[进度提醒]'), reminders)
 
     async def test_unsafe_assistant_and_final_are_not_resumable(self):
         store = Store(lambda s: s['phase'] == 'batch')

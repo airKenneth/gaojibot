@@ -31,7 +31,7 @@ def loop_inputs(**values):
         max_rounds=values.pop('max_tool_rounds', 3),
         max_calls_per_round=values.pop('max_calls_per_round', None),
         max_total_calls=values.pop('max_total_calls', None),
-        foreground_quiet_calls=values.pop('foreground_quiet_calls', 0),
+        foreground=values.pop('foreground', False),
         deadline=values.pop('deadline', None),
     )
     callbacks = ToolLoopCallbacks(

@@ -146,7 +146,7 @@ class TurnInterruptTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.01)
             return final('TEST wrapped up')
 
-        answer = await self.ask(completion, tools=[tool('say')], max_tool_rounds=1, foreground_quiet_calls=1)
+        answer = await self.ask(completion, tools=[tool('say')], max_tool_rounds=1, foreground=True)
         self.assertEqual(answer, 'TEST wrapped up')
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(len(self.queued), 1)

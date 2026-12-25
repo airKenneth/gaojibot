@@ -434,7 +434,7 @@ class PlatformChatService:
                     tool_choice=force_tool(WEB_SEARCH_TOOL_NAME) if force_search else "auto",
                     limits=ToolLoopLimits(
                         max_rounds=40, max_calls_per_round=24, max_total_calls=160,
-                        foreground_quiet_calls=12, deadline=deadline,
+                        foreground=True, deadline=deadline,
                     ),
                     callbacks=ToolLoopCallbacks(
                         feedback_provider=feedback_provider,

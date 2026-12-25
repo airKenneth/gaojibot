@@ -176,7 +176,8 @@ class ToolLoopLimits:
     max_rounds: int | None = 3
     max_calls_per_round: int | None = None
     max_total_calls: int | None = None
-    foreground_quiet_calls: int = 0
+    # A turn that people in a chat are waiting for: it has to speak up and wrap up in time.
+    foreground: bool = False
     # When the turn itself is cut off, on the monotonic clock.
     deadline: float | None = None
 
@@ -274,7 +275,6 @@ class ToolLoopState:
     next_index: int = 0
     batch_images: bool = False
     budget_exhausted: bool = False
-    last_progress_call: int = 0
     prompt_overhead: int = 0
     closing: bool = False
 
@@ -299,7 +299,6 @@ def _restore_tool_loop_state(
         next_index=saved["next_index"],
         batch_images=saved["batch_images"],
         budget_exhausted=saved["budget_exhausted"],
-        last_progress_call=saved.get("last_progress_call", total_tool_calls),
         prompt_overhead=saved.get("prompt_overhead", 0),
         closing=saved.get("closing", False),
     )
@@ -328,7 +327,6 @@ def _tool_loop_checkpoint_snapshot(
         "next_index": index,
         "batch_images": state.batch_images,
         "budget_exhausted": state.budget_exhausted,
-        "last_progress_call": state.last_progress_call,
         "prompt_overhead": state.prompt_overhead,
         "closing": state.closing,
     }
@@ -458,11 +456,17 @@ async def _invoke_completion(
         _active_profile.reset(token)
 
 
-_QUIET_REMINDER = "\n\n[进度提醒] 请先用 say 说明当前进度、预计还要多久；如果剩余工作较多，交给后台 agent。"
+# The model cannot tell how long it has been at work, so the host does: until the chat has
+# seen a first word, and then at a slower pace.
+_FIRST_WORD_SECONDS = 20
+_NEXT_WORD_SECONDS = 120
+_QUIET_REMINDER = ("\n\n[进度提醒] 群里已经 %d 秒没看到你说话了。下一步就能答完就直接答；还要接着查、接着做，"
+                   "就在下一批工具的同一轮先调 say，说一句弄到哪了、还要多久；剩下的活多就交给后台 agent。")
 
 _WRAP_UP = ('[前台收尾] 请在群里说明已经做到哪、查到了什么、还剩什么。可再用一次 agent 或 say；'
             '把已知结果、证据、剩余工作和验收条件写进交接任务。只有拿到回执才能说已启动。')
 _CLOSING_TOOLS = {'agent', SAY_TOOL_NAME}
+_SEEN_IN_CHAT = {SAY_TOOL_NAME, 'send_image', 'send_file', 'send_file_from_sandbox'}
 
 
 def _context_limits(profile):
@@ -490,7 +494,8 @@ def _completion_kwargs(
         item = dict(message)
         if item.get("role") == "tool":
             limit = min(settings.tool_max_result_chars, remaining)
-            note = _QUIET_REMINDER if item.pop('quiet_notice', False) and limit > len(_QUIET_REMINDER) else ''
+            quiet = item.pop('quiet_notice', 0)
+            note = _QUIET_REMINDER % quiet if quiet and limit > len(_QUIET_REMINDER) + 5 else ''
             item["content"] = quote_evidence(str(item.get("content") or ""), "tool_result",
                 stable=True, max_chars=limit - len(note)) + note
             remaining -= len(item["content"])
@@ -760,6 +765,8 @@ class _ToolLoopRun:
         self.outage_since: float | None = None
         self.outage_failures = 0
         self.outage_announced = False
+        self.last_word, self.quiet_limit = time.monotonic(), _FIRST_WORD_SECONDS
+        self.remind_at = self.last_word + self.quiet_limit
         self.state = _restore_tool_loop_state(self.saved, tool_choice)
         if self.saved is None and not self.tools:
             self.state.next_tool_choice = "none"
@@ -796,14 +803,13 @@ class _ToolLoopRun:
             )
         request = _completion_kwargs(self.messages, self.profile, self.tool_chars)
         offered = self.tools
-        quiet_calls = self.limits.foreground_quiet_calls
         limit, _ = _context_limits(_actual_profile(self.profile))
         estimated = _request_tokens(request, self.tools)
         used = estimated + self.state.prompt_overhead
         near_context_limit = 10 * used >= 9 * limit
-        round_limit = quiet_calls and self.state.tool_round == self.limits.max_rounds
+        round_limit = self.limits.foreground and self.state.tool_round == self.limits.max_rounds
         if not self.state.closing and (near_context_limit or round_limit):
-            if near_context_limit and not quiet_calls:
+            if near_context_limit and not self.limits.foreground:
                 self.state.stop_reason = '模型上下文即将达到限制。'
                 return None
             self.state.closing = True
@@ -1295,10 +1301,9 @@ class _ToolLoopRun:
             completion_state = "outcome-unknown"
             self.state.budget_exhausted = True
             self.state.stop_reason = self.unknown_stop_reason
-        if name == SAY_TOOL_NAME:
-            receipt = _result_fields(tool_result)
-            if receipt.get("ok") is True and receipt.get("status") in {"enqueued", "already_reported"}:
-                self.state.last_progress_call = self.state.total_tool_calls
+        if name in _SEEN_IN_CHAT and _tool_result_succeeded(tool_result):
+            self.last_word, self.quiet_limit = time.monotonic(), _NEXT_WORD_SECONDS
+            self.remind_at = self.last_word + self.quiet_limit
         # A failed local file read cannot have sent a message. Permit its
         # next attempt; successful/uncertain deliveries still cannot replay.
         if name in {"send_file_from_sandbox", "send_file", "send_image"}:
@@ -1385,14 +1390,15 @@ class _ToolLoopRun:
                 self.trace.messages.append(dict(self.messages[-1]))
             self.state.phase = "batch"
             await self.save(self.state.phase, index + 1)
-        if (self.limits.foreground_quiet_calls and not self.state.closing and not self.state.budget_exhausted
-                and self.state.total_tool_calls - self.state.last_progress_call >= self.limits.foreground_quiet_calls
+        now = time.monotonic()
+        if (self.limits.foreground and not self.state.closing and not self.state.budget_exhausted
+                and now >= self.remind_at
                 and self.state.tool_context_chars + len(_QUIET_REMINDER) < self.tool_chars):
             # Mark the host decision, not the tool's text: escaping/truncation happens when building the request.
-            self.messages[-1]["quiet_notice"] = True
+            self.messages[-1]["quiet_notice"] = max(1, int(now - self.last_word))
             if self.trace is not None:
-                self.trace.messages[-1]["quiet_notice"] = True
-            self.state.last_progress_call = self.state.total_tool_calls
+                self.trace.messages[-1]["quiet_notice"] = self.messages[-1]["quiet_notice"]
+            self.remind_at = now + self.quiet_limit
             self.state.tool_context_chars += len(_QUIET_REMINDER)
         if lost_batch_images:
             self.messages.append({"role": "user", "content": "[恢复时部分图片未保存，无法查看原图片。]"})
@@ -1429,7 +1435,7 @@ class _ToolLoopRun:
         if _request_tokens(request, []) + self.state.prompt_overhead > _context_limits(_actual_profile(self.profile))[1]:
             answer = (
                 '前台上下文已满，无法继续核实或整理结果。请不要把未确认的步骤当作已完成。'
-                if self.limits.foreground_quiet_calls
+                if self.limits.foreground
                 else '上下文已满，无法继续核实或整理结果。请不要把未确认的步骤当作已完成。'
             )
             final_message = {"role": "assistant", "content": answer}

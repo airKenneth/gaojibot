@@ -88,7 +88,7 @@ async def play(case: Case, model: ModelRun) -> Run:
     CLOCK.set(datetime.fromisoformat(f"2026-12-23 {case.clock}").replace(tzinfo=SHANGHAI_TZ))
     run.final = await run_tool_loop(
         prompt(case), ToolSet(tools(case.private), execute), model=model,
-        limits=ToolLoopLimits(max_rounds=10, max_calls_per_round=24, max_total_calls=40, foreground_quiet_calls=12))
+        limits=ToolLoopLimits(max_rounds=10, max_calls_per_round=24, max_total_calls=40, foreground=True))
     return run
 
 

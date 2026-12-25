@@ -143,7 +143,7 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
                 await run_tool_loop(**loop_inputs(
                     user_text='TEST request', tools=[tool('history'), DEFINITIONS[0]], execute_tool=execute,
                     system_prompt='TEST', profile=replace(profile, max_input_tokens=20_000, max_output_tokens=1000),
-                    max_tool_rounds=40, foreground_quiet_calls=12,
+                    max_tool_rounds=40, foreground=True,
                 ))
             closing = model.await_args_list[1].kwargs
             self.assertIn('TEST known finding', str(closing['messages']))
