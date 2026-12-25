@@ -18,7 +18,7 @@ export function LocalModelPanel({ plane }: { plane: ReturnType<typeof useControl
         <div title={`Bot 本次启动以来累计：${fmtTime(data.metrics_since)}；不含被健康检查跳过的请求`}><dt>千问请求数</dt><dd>{fmtNumber(data.request_count)}</dd></div>
         <div title="从发送请求到首个响应的平均耗时，流式回答不包含后续生成时间；本次 Bot 进程累计"><dt>平均首响应</dt><dd>{data.average_latency_ms == null ? '暂无数据' : `${fmtNumber(data.average_latency_ms)} ms`}</dd></div>
       </dl>
-      <div className="local-model-meta"><span>{data.reason}{data.circuit_state === 'open' ? ' · 模型请求熔断中' : ''}</span><time>探测于 {fmtTime(data.checked_at)}</time></div>
+      <div className="local-model-meta"><span>{data.reason}</span><time>探测于 {fmtTime(data.checked_at)}</time></div>
     </Section>
   )
 }

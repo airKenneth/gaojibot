@@ -37,7 +37,6 @@ class LocalModelRuntime:
             timeout=self.timeout, trust_env=False, follow_redirects=False,
         )
         self._lock = threading.RLock()
-        self._ready_generation = 0
         self._checked_monotonic = 0.0
         self._state: dict[str, Any] = {
             "state": "unknown", "ready": False, "checked_at": None,
@@ -53,7 +52,6 @@ class LocalModelRuntime:
             return {
                 **state, "profile": self.profile.name, "model": self.profile.model,
                 "probe_interval_seconds": self.interval,
-                "ready_generation": self._ready_generation,
             }
 
     def unavailable_reason(self, profile_name: str) -> tuple[str, str] | None:
@@ -84,8 +82,6 @@ class LocalModelRuntime:
             pass
         state.update(checked_at=int(time.time()), latency_ms=round((time.monotonic() - started) * 1000, 1))
         with self._lock:
-            if state["ready"] and not self.snapshot()["ready"]:
-                self._ready_generation += 1
             self._state = state
             self._checked_monotonic = time.monotonic()
 

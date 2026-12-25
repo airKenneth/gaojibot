@@ -138,7 +138,6 @@ class ModelProfile:
     max_output_tokens: int = 0
     aliases: tuple[str, ...] = ()
     capabilities: ModelCapabilities = field(default_factory=ModelCapabilities)
-    circuit_breaker_enabled: bool = True
     pricing: ModelPricing | None = None
 
     @property
@@ -538,7 +537,6 @@ def _parse_profile(
             f"{name}.max_output_tokens",
         ),
         aliases=aliases,
-        circuit_breaker_enabled=_mapping_bool(raw, "circuit_breaker_enabled", True),
         pricing=pricing,
         capabilities=ModelCapabilities.from_mapping(
             protocol,

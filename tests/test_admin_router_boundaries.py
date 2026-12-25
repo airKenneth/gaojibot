@@ -111,7 +111,7 @@ class AdminRouterBoundaryTests(unittest.IsolatedAsyncioTestCase):
     async def test_local_model_without_optional_settings_is_not_selected(self):
         app = FastAPI()
         runtime = SimpleNamespace(
-            profile=SimpleNamespace(name="TEST_PROFILE", circuit_breaker_enabled=True),
+            profile=SimpleNamespace(name="TEST_PROFILE"),
             snapshot=lambda: {"ready": False},
         )
         register_admin(

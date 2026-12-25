@@ -45,7 +45,7 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
             return "ok"
 
         self.provider.create_completion = completion
-        self.gateway = LLMGateway({"openai-chat": self.provider}, catalog=self.catalog, local_model=self.local, failure_threshold=1)
+        self.gateway = LLMGateway({"openai-chat": self.provider}, catalog=self.catalog, local_model=self.local)
 
     async def test_offline_skips_request_records_reason_and_recovers(self):
         await self.local.probe_once()
@@ -99,36 +99,8 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
 
-    async def test_ready_cache_does_not_clear_inference_circuit_on_every_request(self):
-        self.models = [{"id": QWEN.model}]
-        await self.local.probe_once()
-
-        async def fail_qwen(profile, **kwargs):
-            self.control_requests.append((profile.name, kwargs))
-            if profile.name == QWEN.name:
-                raise LLMConnectionError("offline")
-            return "ok"
-
-        self.provider.create_completion = fail_qwen
-        with self.assertRaises(LLMConnectionError):
-            await self.gateway.create_completion_with_profile(QWEN, messages=[])
-        await self.local.probe_once()
-        routes = []
-        with self.assertRaises(LLMUnavailableError):
-            await self.gateway.create_completion_with_profile(QWEN, route_sink=routes.append, messages=[])
-        self.assertEqual(routes[0]["reason_code"], "circuit_open")
-        self.assertEqual([p for p, _ in self.control_requests].count(QWEN.name), 1)
-        self.models = []
-        await self.local.probe_once()
-        self.models = [{"id": QWEN.model}]
-        await self.local.probe_once()
-        with self.assertRaises(LLMConnectionError):
-            await self.gateway.create_completion_with_profile(QWEN, messages=[])
-        self.assertEqual([p for p, _ in self.control_requests].count(QWEN.name), 2)
-
-    async def test_disabled_qwen_circuit_keeps_retrying_the_same_model(self):
-        qwen = replace(QWEN, circuit_breaker_enabled=False)
-        self.local.profile = qwen
+    async def test_failing_qwen_is_asked_again_until_its_probe_says_offline(self):
+        qwen = QWEN
         self.models = [{"id": qwen.model}]
         await self.local.probe_once()
         catalog = ModelCatalog(
@@ -137,7 +109,7 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
         )
         gateway = LLMGateway(
             {"openai-chat": self.provider}, catalog=catalog,
-            local_model=self.local, failure_threshold=1,
+            local_model=self.local,
         )
         failing = True
 
@@ -156,12 +128,8 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
             [qwen.name, qwen.name],
         )
         health = gateway.health_snapshot()
-        self.assertFalse(health[qwen.name]["circuit_breaker_enabled"])
-        self.assertEqual(health[qwen.name]["retry_after_seconds"], 0)
         self.assertEqual(health[qwen.name]["total_failures"], 2)
         self.assertEqual(health[qwen.name]["status"], "degraded")
-        for _, kwargs in self.control_requests:
-            self.assertNotIn("circuit_breaker_enabled", kwargs)
 
         failing = False
         result = await gateway.create_completion_with_profile(qwen, messages=[])
@@ -185,7 +153,7 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
             base_url="http://test",
         ) as client:
             status = (await client.get("/bot-admin/api/v1/local-model", headers={"X-Test-Login": "admin"})).json()
-        self.assertFalse(status["circuit_breaker_enabled"])
+        self.assertEqual(status["request_count"], 3)
 
         self.models = []
         await self.local.probe_once()

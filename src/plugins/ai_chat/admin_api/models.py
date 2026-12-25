@@ -25,9 +25,7 @@ def create_router(context: AdminRouteContext) -> APIRouter:
         return versioned("local-model", {
             **snapshot, "configured": True,
             "simple_chat_selected": selected,
-            "serving_simple_chat": bool(selected and snapshot["ready"] and health.get("status") != "open"),
-            "circuit_state": health.get("status", "unknown"),
-            "circuit_breaker_enabled": runtime.profile.circuit_breaker_enabled,
+            "serving_simple_chat": bool(selected and snapshot["ready"]),
             "request_count": health.get("request_count", 0),
             "average_latency_ms": health.get("average_latency_ms"),
             "metrics_since": services.started_at,

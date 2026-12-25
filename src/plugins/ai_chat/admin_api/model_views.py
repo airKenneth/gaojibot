@@ -30,13 +30,11 @@ def _model_overview(
                 "pricing": profile.pricing.to_mapping() if profile.pricing is not None else None,
                 "reasoning_effort": profile.reasoning_effort or None,
                 "supports_reasoning_effort": bool(profile.efforts),
-                "circuit_breaker_enabled": profile.circuit_breaker_enabled,
                 "health": health.get(
                     profile.name,
                     {
                         "status": "unknown",
                         "consecutive_failures": 0,
-                        "retry_after_seconds": 0,
                     },
                 ),
                 "capabilities": {

@@ -152,7 +152,7 @@ export function GroupsView({ plane }: { plane: Plane }) {
         <div className="model-strip">
           {profiles.map((profile) => {
             const local = plane.data.localModel?.profile === profile.name ? plane.data.localModel : null
-            const unavailable = local && (!local.ready || local.circuit_state === 'open')
+            const unavailable = local && !local.ready
             return <div className="model-item" key={profile.name}><div><strong>{profile.name}</strong><code>{profile.model}</code><small>{profile.supports_reasoning_effort ? `推理档位 · ${profile.reasoning_effort || '服务端默认'}` : '不支持推理档位'}</small></div><StatusBadge value={!profile.configured ? 'unconfigured' : unavailable ? 'warning' : 'configured'} label={!profile.configured ? '未配置' : unavailable ? '暂不可用' : '可用'} /></div>
           })}
         </div>

@@ -264,11 +264,6 @@ def _build_model_resources(
     llm_gateway = construction.own(LLMGateway(
         local_model=local_model,
         catalog=model_catalog,
-        failure_threshold=settings.model_circuit_failure_threshold,
-        cooldown_seconds=settings.model_circuit_cooldown_seconds,
-        long_cooldown_seconds=(
-            settings.model_circuit_long_cooldown_seconds
-        ),
     ))
     return model_catalog, local_model, llm_gateway
 

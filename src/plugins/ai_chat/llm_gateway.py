@@ -28,12 +28,6 @@ from .model_usage import field as _usage_field
 
 
 _logger = logging.getLogger(__name__)
-# Keep a failing provider out of rotation for two minutes by default.
-_DEFAULT_MODEL_COOLDOWN_SECONDS = 120.0
-# Keep long circuit-breaker cooldowns bounded to one hour by default.
-_DEFAULT_MODEL_LONG_COOLDOWN_SECONDS = 3600.0
-# Prevent configured provider cooldowns from creating a busy retry loop.
-_MIN_MODEL_COOLDOWN_SECONDS = 1.0
 _profile_scope: ContextVar[frozenset[str] | None] = ContextVar("completion_profile_scope", default=None)
 
 
@@ -118,18 +112,13 @@ class CompletionResult:
 class ClassifiedFailure:
     kind: LLMFailureKind
     retryable: bool
-    open_immediately: bool = False
-    long_cooldown: bool = False
 
 
 @dataclass
-class ModelCircuit:
-    circuit_breaker_enabled: bool = True
+class ModelHealth:
     consecutive_failures: int = 0
     total_failures: int = 0
     total_successes: int = 0
-    opened_until: float = 0.0
-    probe_in_flight: bool = False
     last_error_kind: str = ""
     last_error: str = ""
     last_failure_at: int = 0
@@ -139,132 +128,54 @@ class ModelCircuit:
 
 
 class ModelHealthRegistry:
-    def __init__(
-        self,
-        *,
-        failure_threshold: int = 2,
-        cooldown_seconds: float = _DEFAULT_MODEL_COOLDOWN_SECONDS,
-        long_cooldown_seconds: float = _DEFAULT_MODEL_LONG_COOLDOWN_SECONDS,
-    ) -> None:
-        self.failure_threshold = max(int(failure_threshold), 1)
-        self.cooldown_seconds = max(float(cooldown_seconds), _MIN_MODEL_COOLDOWN_SECONDS)
-        self.long_cooldown_seconds = max(float(long_cooldown_seconds), _MIN_MODEL_COOLDOWN_SECONDS)
-        self._circuits: dict[str, ModelCircuit] = {}
+    """What each model's requests came to. It only reports: a failing model is still asked."""
 
-    def acquire(
-        self,
-        profile_name: str,
-        *,
-        now: float | None = None,
-        circuit_breaker_enabled: bool = True,
-    ) -> bool:
-        current = time.monotonic() if now is None else now
-        circuit = self._circuits.setdefault(profile_name, ModelCircuit())
-        circuit.circuit_breaker_enabled = circuit_breaker_enabled
-        if not circuit_breaker_enabled:
-            circuit.opened_until = 0.0
-            circuit.probe_in_flight = False
-            return True
-        if circuit.opened_until <= 0:
-            return True
-        if circuit.opened_until > current:
-            return False
-        if circuit.probe_in_flight:
-            return False
-        circuit.probe_in_flight = True
-        return True
+    def __init__(self) -> None:
+        self._models: dict[str, ModelHealth] = {}
 
-    def record_success(
-        self,
-        profile_name: str,
-    ) -> None:
-        circuit = self._circuits.setdefault(profile_name, ModelCircuit())
-        circuit.consecutive_failures = 0
-        circuit.opened_until = 0.0
-        circuit.probe_in_flight = False
-        circuit.last_error_kind = ""
-        circuit.last_error = ""
-        circuit.last_success_at = int(time.time())
-        circuit.total_successes += 1
+    def _model(self, profile_name: str) -> ModelHealth:
+        return self._models.setdefault(profile_name, ModelHealth())
+
+    def record_success(self, profile_name: str) -> None:
+        model = self._model(profile_name)
+        model.consecutive_failures = 0
+        model.last_error_kind = ""
+        model.last_error = ""
+        model.last_success_at = int(time.time())
+        model.total_successes += 1
 
     def record_latency(self, profile_name: str, seconds: float) -> None:
-        circuit = self._circuits.setdefault(profile_name, ModelCircuit())
-        circuit.request_count += 1
-        circuit.request_seconds += max(seconds, 0.0)
+        model = self._model(profile_name)
+        model.request_count += 1
+        model.request_seconds += max(seconds, 0.0)
 
-    def release(self, profile_name: str) -> None:
-        circuit = self._circuits.get(profile_name)
-        if circuit is not None:
-            circuit.probe_in_flight = False
-
-    def readiness_recovered(self, profile_name: str) -> None:
-        circuit = self._circuits.get(profile_name)
-        if circuit is not None and circuit.last_error_kind in {"network", "model_unavailable"}:
-            circuit.opened_until = 0
-            circuit.consecutive_failures = 0
-            circuit.probe_in_flight = False
-
-    def record_failure(
-        self,
-        profile_name: str,
-        failure: ClassifiedFailure,
-        exc: BaseException,
-    ) -> None:
-        circuit = self._circuits.setdefault(profile_name, ModelCircuit())
-        circuit.probe_in_flight = False
-        circuit.total_failures += 1
-        circuit.last_error_kind = failure.kind.value
-        circuit.last_error = _safe_error_text(exc)
-        circuit.last_failure_at = int(time.time())
-        if not failure.retryable:
-            return
-        circuit.consecutive_failures += 1
-        should_open = (
-            failure.open_immediately
-            or circuit.consecutive_failures >= self.failure_threshold
-        )
-        if should_open and circuit.circuit_breaker_enabled:
-            duration = (
-                self.long_cooldown_seconds
-                if failure.long_cooldown
-                else self.cooldown_seconds
-            )
-            circuit.opened_until = time.monotonic() + duration
+    def record_failure(self, profile_name: str, failure: ClassifiedFailure, exc: BaseException) -> None:
+        model = self._model(profile_name)
+        model.total_failures += 1
+        model.last_error_kind = failure.kind.value
+        model.last_error = _safe_error_text(exc)
+        model.last_failure_at = int(time.time())
+        if failure.retryable:
+            model.consecutive_failures += 1
 
     def snapshot(self, profile_names: list[str]) -> dict[str, dict[str, object]]:
-        monotonic_now = time.monotonic()
         result: dict[str, dict[str, object]] = {}
         for name in profile_names:
-            circuit = self._circuits.get(name)
-            if circuit is None:
-                result[name] = {
-                    "status": "unknown",
-                    "consecutive_failures": 0,
-                    "retry_after_seconds": 0,
-                }
+            model = self._models.get(name)
+            if model is None:
+                result[name] = {"status": "unknown", "consecutive_failures": 0}
                 continue
-            retry_after = max(int(circuit.opened_until - monotonic_now), 0)
-            if circuit.opened_until > monotonic_now:
-                status = "open"
-            elif circuit.opened_until > 0:
-                status = "half_open"
-            elif circuit.consecutive_failures:
-                status = "degraded"
-            else:
-                status = "healthy"
             result[name] = {
-                "status": status,
-                "circuit_breaker_enabled": circuit.circuit_breaker_enabled,
-                "consecutive_failures": circuit.consecutive_failures,
-                "total_failures": circuit.total_failures,
-                "total_successes": circuit.total_successes,
-                "retry_after_seconds": retry_after,
-                "last_error_kind": circuit.last_error_kind,
-                "last_error": circuit.last_error,
-                "last_failure_at": circuit.last_failure_at,
-                "last_success_at": circuit.last_success_at,
-                "request_count": circuit.request_count,
-                "average_latency_ms": round(circuit.request_seconds * 1000 / circuit.request_count, 1) if circuit.request_count else None,
+                "status": "degraded" if model.consecutive_failures else "healthy",
+                "consecutive_failures": model.consecutive_failures,
+                "total_failures": model.total_failures,
+                "total_successes": model.total_successes,
+                "last_error_kind": model.last_error_kind,
+                "last_error": model.last_error,
+                "last_failure_at": model.last_failure_at,
+                "last_success_at": model.last_success_at,
+                "request_count": model.request_count,
+                "average_latency_ms": round(model.request_seconds * 1000 / model.request_count, 1) if model.request_count else None,
             }
         return result
 
@@ -701,9 +612,6 @@ class LLMGateway:
         providers: dict[str, CompletionProvider] | None = None,
         *,
         catalog: ModelCatalog | None = None,
-        failure_threshold: int = 2,
-        cooldown_seconds: float = _DEFAULT_MODEL_COOLDOWN_SECONDS,
-        long_cooldown_seconds: float = _DEFAULT_MODEL_LONG_COOLDOWN_SECONDS,
         local_model: LocalModelRuntime | None = None,
     ) -> None:
         self._providers: dict[str, CompletionProvider] = (
@@ -717,12 +625,7 @@ class LLMGateway:
         )
         self._catalog = catalog
         self.local_model = local_model
-        self._ready_generation = 0
-        self.health = ModelHealthRegistry(
-            failure_threshold=failure_threshold,
-            cooldown_seconds=cooldown_seconds,
-            long_cooldown_seconds=long_cooldown_seconds,
-        )
+        self.health = ModelHealthRegistry()
         self._closed = False
 
     async def create_completion(
@@ -761,29 +664,17 @@ class LLMGateway:
                 route_sink(routing)
             return routing
 
-        def unavailable(code: str, reason: str, status: str) -> LLMUnavailableError:
-            outcomes.append({"profile": profile.name, "status": "skipped", "reason_code": code, "reason": reason})
-            telemetry.observe_model(
-                requested_profile=profile.name, actual_profile=profile.name,
-                provider=profile.provider_identity, status=status, duration=0.0,
-            )
-            finish_route(None)
-            return LLMUnavailableError(f"model profile {profile.name!r} is unavailable: {reason}")
-
         if self.local_model is not None:
             local_unavailable = self.local_model.unavailable_reason(profile.name)
             if local_unavailable is not None:
-                raise unavailable(*local_unavailable, "health_skipped")
-            if profile.name == self.local_model.profile.name:
-                generation = self.local_model.snapshot()["ready_generation"]
-                if generation != self._ready_generation:
-                    self.health.readiness_recovered(profile.name)
-                    self._ready_generation = generation
-        if not self.health.acquire(
-            profile.name,
-            circuit_breaker_enabled=profile.circuit_breaker_enabled,
-        ):
-            raise unavailable("circuit_open", "模型熔断冷却中", "circuit_open")
+                code, reason = local_unavailable
+                outcomes.append({"profile": profile.name, "status": "skipped", "reason_code": code, "reason": reason})
+                telemetry.observe_model(
+                    requested_profile=profile.name, actual_profile=profile.name,
+                    provider=profile.provider_identity, status="health_skipped", duration=0.0,
+                )
+                finish_route(None)
+                raise LLMUnavailableError(f"model profile {profile.name!r} is unavailable: {reason}")
         request_started = time.monotonic()
         managed_stream = False
         raw_stream = None
@@ -819,7 +710,6 @@ class LLMGateway:
                 )
                 routing.update(finish_route(profile if exc is None else None))
             finally:
-                self.health.release(profile.name)
                 self.health.record_latency(profile.name, duration)
 
         try:
@@ -893,7 +783,6 @@ class LLMGateway:
             raise
         finally:
             if not managed_stream:
-                self.health.release(profile.name)
                 self.health.record_latency(profile.name, time.monotonic() - request_started)
                 if raw_stream is not None:
                     await _close_completion_stream(raw_stream)
@@ -996,12 +885,9 @@ class LLMGateway:
         names = (
             [profile.name for profile in self._catalog.profiles]
             if self._catalog is not None
-            else list(self.health._circuits)
+            else list(self.health._models)
         )
         snapshot = self.health.snapshot(names)
-        if self._catalog is not None:
-            for profile in self._catalog.profiles:
-                snapshot[profile.name]["circuit_breaker_enabled"] = profile.circuit_breaker_enabled
         if self.local_model is not None:
             snapshot.setdefault(self.local_model.profile.name, {})["readiness"] = self.local_model.snapshot()
         return snapshot
@@ -1041,11 +927,7 @@ def classify_llm_failure(exc: BaseException) -> ClassifiedFailure:
     if isinstance(exc, (LLMOutcomeUnknownError, TimeoutError, httpx.ReadTimeout, httpx.WriteTimeout)):
         return ClassifiedFailure(LLMFailureKind.NETWORK, retryable=False)
     if isinstance(exc, LLMRateLimitError):
-        return ClassifiedFailure(
-            LLMFailureKind.RATE_LIMIT,
-            retryable=True,
-            open_immediately=True,
-        )
+        return ClassifiedFailure(LLMFailureKind.RATE_LIMIT, retryable=True)
     if isinstance(
         exc,
         (LLMConnectionError, httpx.ConnectTimeout, httpx.PoolTimeout),
@@ -1053,43 +935,19 @@ def classify_llm_failure(exc: BaseException) -> ClassifiedFailure:
         return ClassifiedFailure(LLMFailureKind.NETWORK, retryable=True)
     if isinstance(exc, LLMConfigError):
         if "missing its API key" in str(exc):
-            return ClassifiedFailure(
-                LLMFailureKind.CONFIG,
-                retryable=True,
-                open_immediately=True,
-                long_cooldown=True,
-            )
+            return ClassifiedFailure(LLMFailureKind.CONFIG, retryable=True)
         return ClassifiedFailure(LLMFailureKind.CONFIG, retryable=False)
     if isinstance(exc, LLMProviderError):
         status = exc.status_code
         detail = exc.detail.lower()
         if status == 429:
-            return ClassifiedFailure(
-                LLMFailureKind.RATE_LIMIT,
-                retryable=True,
-                open_immediately=True,
-            )
+            return ClassifiedFailure(LLMFailureKind.RATE_LIMIT, retryable=True)
         if status in {401, 403}:
-            return ClassifiedFailure(
-                LLMFailureKind.AUTH,
-                retryable=True,
-                open_immediately=True,
-                long_cooldown=True,
-            )
+            return ClassifiedFailure(LLMFailureKind.AUTH, retryable=True)
         if status == 402:
-            return ClassifiedFailure(
-                LLMFailureKind.BILLING,
-                retryable=True,
-                open_immediately=True,
-                long_cooldown=True,
-            )
+            return ClassifiedFailure(LLMFailureKind.BILLING, retryable=True)
         if status == 404:
-            return ClassifiedFailure(
-                LLMFailureKind.MODEL_UNAVAILABLE,
-                retryable=True,
-                open_immediately=True,
-                long_cooldown=True,
-            )
+            return ClassifiedFailure(LLMFailureKind.MODEL_UNAVAILABLE, retryable=True)
         if status == 400 and any(
             marker in detail
             for marker in (
@@ -1101,10 +959,7 @@ def classify_llm_failure(exc: BaseException) -> ClassifiedFailure:
         ):
             return ClassifiedFailure(LLMFailureKind.REFUSAL, retryable=False)
         if status in {400, 404, 413, 422}:
-            return ClassifiedFailure(
-                LLMFailureKind.INVALID_REQUEST,
-                retryable=False,
-            )
+            return ClassifiedFailure(LLMFailureKind.INVALID_REQUEST, retryable=False)
         # 503: the provider did not take the request (e.g. an empty account pool).
         if status in {409, 425, 503}:
             return ClassifiedFailure(LLMFailureKind.PROVIDER, retryable=True)

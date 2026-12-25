@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -17,7 +16,6 @@ from src.plugins.ai_chat.llm_gateway import (
     LLMConnectionError,
     LLMGateway,
     LLMProviderError,
-    ModelCircuit,
     OpenAIChatProvider,
 )
 from src.plugins.ai_chat.model_budget import ModelCallBudget, model_budget_scope
@@ -49,17 +47,12 @@ class ModelLeaseFenceTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    async def test_lost_owner_never_enters_provider_and_releases_half_open_probe(self):
+    async def test_lost_owner_never_enters_provider(self):
         self.owned = False
-        self.gateway.health._circuits[self.primary.name] = ModelCircuit(
-            opened_until=time.monotonic() - 1,
-        )
         with self.assertRaises(LeaseLost):
             await self.gateway.create_completion(self.primary, messages=[])
         self.provider.create_completion.assert_not_awaited()
-        circuit = self.gateway.health._circuits[self.primary.name]
-        self.assertFalse(circuit.probe_in_flight)
-        self.assertEqual(circuit.total_failures, 0)
+        self.assertEqual(self.gateway.health_snapshot()[self.primary.name]["total_failures"], 0)
 
     async def test_lease_lost_by_provider_is_not_converted_or_retried(self):
         lost = LeaseLost("fixed test lease loss")

@@ -4,7 +4,6 @@ import asyncio
 from dataclasses import replace
 import importlib
 import json
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -21,8 +20,6 @@ from src.plugins.ai_chat.llm_gateway import (
     LLMOutcomeUnknownError,
     LLMProviderError,
     LLMRateLimitError,
-    LLMUnavailableError,
-    ModelCircuit,
     OpenAIChatProvider,
     _anthropic_request,
     classify_llm_failure,
@@ -230,23 +227,17 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
 
         provider.create_completion.assert_awaited_once()
 
-    async def test_half_open_probe_is_released_on_cancel_or_unexpected_error(self):
+    async def test_cancel_or_unexpected_error_is_not_counted_as_a_model_failure(self):
         selected = profile("primary")
         for error in (asyncio.CancelledError(), ValueError("bad request")):
             with self.subTest(error=type(error).__name__):
                 provider = RecordingProvider()
                 provider.create_completion = AsyncMock(side_effect=error)
                 gateway = LLMGateway({"openai-chat": provider})
-                gateway.health._circuits[selected.name] = ModelCircuit(
-                    opened_until=time.monotonic() - 1,
-                )
                 with self.assertRaises(type(error)):
                     await gateway.create_completion(selected, messages=[])
-                circuit = gateway.health._circuits[selected.name]
-                self.assertFalse(circuit.probe_in_flight)
-                self.assertTrue(gateway.health.acquire(selected.name))
-                self.assertEqual(circuit.total_successes, 0)
-                self.assertEqual(circuit.request_count, 1)
+                stats = gateway.health_snapshot()[selected.name]
+                self.assertEqual((stats["total_successes"], stats["total_failures"], stats["request_count"]), (0, 0, 1))
 
     async def test_stream_success_is_recorded_after_consumption_once(self):
         selected = profile("primary")
@@ -254,26 +245,21 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         provider = RecordingProvider()
         provider.create_completion = AsyncMock(return_value=raw)
         gateway = LLMGateway({"openai-chat": provider})
-        gateway.health._circuits[selected.name] = ModelCircuit(opened_until=time.monotonic() - 1)
         routes = []
         with patch("src.plugins.ai_chat.llm_gateway.telemetry.observe_model") as observe:
             result = await gateway.create_completion_with_profile(
                 selected, messages=[], stream=True, route_sink=routes.append,
             )
-            circuit = gateway.health._circuits[selected.name]
-            self.assertEqual(circuit.total_successes, 0)
-            self.assertEqual(circuit.request_count, 0)
-            self.assertTrue(circuit.probe_in_flight)
+            self.assertEqual(gateway.health_snapshot(), {})
             self.assertFalse(routes)
             observe.assert_not_called()
             await asyncio.sleep(0.01)
             chunks = [chunk async for chunk in result.response]
             await result.response.close()
             self.assertEqual(len(chunks), 2)
-            self.assertEqual(circuit.total_successes, 1)
-            self.assertEqual(circuit.request_count, 1)
-            self.assertGreaterEqual(circuit.request_seconds, 0.01)
-            self.assertFalse(circuit.probe_in_flight)
+            stats = gateway.health_snapshot()[selected.name]
+            self.assertEqual((stats["total_successes"], stats["request_count"]), (1, 1))
+            self.assertGreaterEqual(stats["average_latency_ms"], 10)
             self.assertEqual(raw.close_count, 1)
             self.assertEqual(len(routes), 1)
             self.assertEqual(result.routing["outcomes"][-1]["status"], "succeeded")
@@ -286,7 +272,7 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         broken = FakeStream(stream_chunk(), httpx.ReadError("disconnected"))
         provider = RecordingProvider()
         provider.create_completion = AsyncMock(return_value=broken)
-        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog, failure_threshold=1)
+        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog)
         with self.assertRaises(LLMOutcomeUnknownError):
             await gateway.create_completion_with_profile(primary, messages=[], stream=True)
         self.assertEqual(broken.close_count, 1)
@@ -307,8 +293,8 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(LLMConnectionError):
             await anext(result.response)
         await result.response.close()
-        circuit = gateway.health._circuits[primary.name]
-        self.assertEqual((circuit.total_successes, circuit.total_failures, circuit.request_count), (0, 1, 1))
+        stats = gateway.health_snapshot()[primary.name]
+        self.assertEqual((stats["total_successes"], stats["total_failures"], stats["request_count"]), (0, 1, 1))
         provider.create_completion.assert_awaited_once()
         self.assertEqual(raw.close_count, 1)
         self.assertEqual(routes[0]["outcomes"][-1]["reason_code"], "network")
@@ -321,10 +307,10 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         stream = await gateway.create_completion(selected, messages=[], stream=True)
         with self.assertRaises(LLMOutcomeUnknownError):
             _ = [chunk async for chunk in stream]
-        self.assertEqual(gateway.health._circuits[selected.name].total_successes, 0)
-        self.assertEqual(gateway.health._circuits[selected.name].total_failures, 1)
+        stats = gateway.health_snapshot()[selected.name]
+        self.assertEqual((stats["total_successes"], stats["total_failures"]), (0, 1))
 
-    async def test_stream_cancellation_and_early_close_release_probe(self):
+    async def test_stream_cancellation_and_early_close_are_not_failures(self):
         selected = profile("primary")
         for cancel in (False, True):
             with self.subTest(cancel=cancel):
@@ -332,17 +318,14 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
                 provider = RecordingProvider()
                 provider.create_completion = AsyncMock(return_value=raw)
                 gateway = LLMGateway({"openai-chat": provider})
-                gateway.health._circuits[selected.name] = ModelCircuit(opened_until=time.monotonic() - 1)
                 stream = await gateway.create_completion(selected, messages=[], stream=True)
                 if cancel:
                     await anext(stream)
                     with self.assertRaises(asyncio.CancelledError):
                         await anext(stream)
                 await stream.close()
-                circuit = gateway.health._circuits[selected.name]
-                self.assertFalse(circuit.probe_in_flight)
-                self.assertEqual((circuit.total_successes, circuit.total_failures), (0, 0))
-                self.assertEqual(circuit.request_count, 1)
+                stats = gateway.health_snapshot()[selected.name]
+                self.assertEqual((stats["total_successes"], stats["total_failures"], stats["request_count"]), (0, 0, 1))
                 self.assertEqual(raw.close_count, 1)
 
     async def test_cancellation_while_waiting_for_first_content_closes_stream(self):
@@ -358,13 +341,11 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         provider = RecordingProvider()
         provider.create_completion = AsyncMock(return_value=raw)
         gateway = LLMGateway({"openai-chat": provider})
-        gateway.health._circuits[selected.name] = ModelCircuit(opened_until=time.monotonic() - 1)
         task = asyncio.create_task(gateway.create_completion(selected, messages=[], stream=True))
         await asyncio.wait_for(waiting.wait(), timeout=1)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
-        self.assertTrue(gateway.health.acquire(selected.name))
         self.assertEqual(raw.close_count, 1)
 
     def test_qwen_thinking_uses_native_switch(self) -> None:
@@ -418,7 +399,7 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(request["reasoning_effort"], "high")
 
-    async def test_retryable_failure_is_raised_without_trying_another_model(self) -> None:
+    async def test_failed_model_is_asked_again_and_never_replaced(self) -> None:
         primary = profile("primary", provider="same-provider")
         backup = profile("backup", provider="same-provider")
         catalog = ModelCatalog(
@@ -427,17 +408,21 @@ class LLMGatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         provider = RecordingProvider()
         provider.create_completion = AsyncMock(side_effect=LLMConnectionError("temporary network failure"))
-        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog, failure_threshold=1)
+        gateway = LLMGateway({"openai-chat": provider}, catalog=catalog)
         routes = []
 
         with self.assertRaises(LLMConnectionError):
             await gateway.create_completion_with_profile(primary, route_sink=routes.append, messages=[])
-        with self.assertRaisesRegex(LLMUnavailableError, "primary"):
+        with self.assertRaises(LLMConnectionError):
             await gateway.create_completion_with_profile(primary, messages=[])
+        self.assertEqual(gateway.health_snapshot()["primary"]["consecutive_failures"], 2)
+        provider.create_completion.side_effect = None
+        provider.create_completion.return_value = "ok"
+        await gateway.create_completion_with_profile(primary, messages=[])
 
-        self.assertEqual([call.args[0].name for call in provider.create_completion.await_args_list], ["primary"])
+        self.assertEqual([call.args[0].name for call in provider.create_completion.await_args_list], ["primary"] * 3)
         self.assertEqual(routes[0]["actual_profile"], "")
-        self.assertEqual(gateway.health_snapshot()["primary"]["status"], "open")
+        self.assertEqual(gateway.health_snapshot()["primary"]["status"], "healthy")
 
     async def test_content_policy_failure_does_not_try_another_model(self) -> None:
         primary = profile("primary")
