@@ -63,7 +63,7 @@ class OfficialTurnFixture:
             }}), default_profile="test", environ={}),
             message_ledger=ledger, turn_journal=journal, conversations=projection, usage_store=usage,
             model_billing=None, sandbox_manager=SimpleNamespace(backend='oci'), self_files=None,
-            skill_registry=SkillRegistry(Path(temporary.name) / "skills"),
+            skill_registry=SkillRegistry(Path(temporary.name) / "skills"), state_dir=Path(temporary.name),
         )
         fake_gateway(app)
         return app

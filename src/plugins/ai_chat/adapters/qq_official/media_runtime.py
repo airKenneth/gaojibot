@@ -1,4 +1,5 @@
 """QQ media configuration, native voice/forward policy and verified uploads."""
+from ...application.attachment_cache import CachedReader
 from ...application.media_runtime import MediaService as SharedMediaService, MediaSession as SharedMediaSession
 
 from dataclasses import dataclass
@@ -60,6 +61,10 @@ class OfficialMediaService(SharedMediaService):
             raise MediaDenied('media_runtime_unavailable')
         super().__init__(runtime, token, app, config, session_type=MediaSession,
             verify_sticker=_verified_sticker, media_prefix='official-media:turn:')
+        # QQ attachment links stop working after about an hour; the saved copy does not.
+        self.fetcher, self.file_fetcher, self.image_fetcher = (
+            CachedReader(runtime.cache, reader.max_bytes, direct=reader)
+            for reader in (self.fetcher, self.file_fetcher, self.image_fetcher))
 
 
 class MediaSession(SharedMediaSession):

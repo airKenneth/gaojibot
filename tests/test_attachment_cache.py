@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
 
-from src.plugins.ai_chat.application.attachment_cache import AttachmentCache
+from src.plugins.ai_chat.application.attachment_cache import AttachmentCache, CachedReader
 from src.plugins.ai_chat.media.content_reader import DownloadedContent
 from src.plugins.ai_chat.media.types import MediaDenied, MediaRef, MediaSource
 from src.plugins.ai_chat.message_ir import MediaNode, MessageBody, body_to_json
@@ -183,3 +183,26 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(MediaDenied, 'unavailable'):
             await self.cache.read(self.source)
         self.assertFalse(list(Path(self.directory.name).rglob('*.tmp')))
+
+    async def test_reader_uses_the_original_link_only_when_nothing_was_saved(self):
+        resolver = SimpleNamespace(require=AsyncMock())
+        direct = SimpleNamespace(fetch=AsyncMock(return_value=DownloadedContent(b'TEST_LINK', '')))
+        saved_first, saved_only = CachedReader(self.cache, 100, direct=direct), CachedReader(self.cache, 100)
+        with self.assertRaisesRegex(MediaDenied, 'missing'):
+            await saved_only.fetch(self.source, resolver=resolver)
+        self.assertEqual((await saved_first.fetch(self.source, resolver=resolver)).content, b'TEST_LINK')
+        job, _ = self.enqueue()[0]
+        self.assertEqual((await saved_first.fetch(self.source, resolver=resolver)).content, b'TEST_LINK')
+        await self.run_job(job)
+        self.assertEqual((await saved_first.fetch(self.source, resolver=resolver)).content, b'TEST_BYTES')
+        self.assertEqual(direct.fetch.await_count, 2)
+        with self.assertRaisesRegex(MediaDenied, 'size_limit'):
+            await CachedReader(self.cache, 3, direct=direct).fetch(self.source, resolver=resolver)
+        # A changed source or lost permission is a refusal, not a missing copy.
+        changed = replace(self.source, node=replace(self.node, source=URL + 'changed'))
+        with self.assertRaisesRegex(MediaDenied, 'source_changed'):
+            await saved_first.fetch(changed, resolver=resolver)
+        self.assertEqual(direct.fetch.await_count, 2)
+        # Voice transcription asks for the platform's WAV link, which is not what was saved.
+        await saved_first.fetch(self.source, resolver=resolver, audio=True)
+        self.assertEqual(direct.fetch.await_count, 3)

@@ -1,9 +1,9 @@
 """Cached Discord attachments through the shared ledger resolver/media session."""
 from dataclasses import dataclass
 
+from ...application.attachment_cache import CachedReader
 from ...application.media_refs import LedgerMediaResolver
 from ...application.media_runtime import MediaService, MediaSession as SharedSession
-from ...media.types import MediaDenied
 from ...tools.media import media_registry
 
 
@@ -14,17 +14,6 @@ class MediaConfig:
     timeout_seconds: int = 45
     max_download_bytes: int = 100 * 1024 * 1024
     model_max_tokens: int = 65536
-
-
-class CachedReader:
-    def __init__(self, cache, max_bytes):
-        self.cache, self.max_bytes = cache, max_bytes
-
-    async def fetch(self, source, *, resolver, audio=False):
-        downloaded = await self.cache.fetch(source, resolver=resolver, audio=audio)
-        if len(downloaded.content) > self.max_bytes:
-            raise MediaDenied('download_size_limit')
-        return downloaded
 
 
 class DiscordMedia(MediaService):

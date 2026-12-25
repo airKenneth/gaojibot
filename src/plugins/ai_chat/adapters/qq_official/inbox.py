@@ -102,7 +102,7 @@ def _allow_reply(cursor, endpoint, decoded, now):
 def _write_to_ledger(
     cursor: StoreCursor, *, inbox_id: str, account: AccountKey, endpoint: EndpointKey,
     endpoint_row, decoded: DecodedMessage, input_text: str, input_version: int,
-    trigger_requested: bool, ledger: MessageLedger, now: int, owner_authority=None,
+    trigger_requested: bool, ledger: MessageLedger, now: int, owner_authority=None, cache=None,
 ) -> shared_inbox.IngestResult:
     return shared_inbox.write_to_ledger(
         cursor, inbox_id=inbox_id, account=account, endpoint=endpoint, endpoint_row=endpoint_row,
@@ -110,6 +110,7 @@ def _write_to_ledger(
         trigger_requested=trigger_requested, ledger=ledger, now=now,
         ledger_values=_ledger_values, record_index=_record_index,
         control=partial(ingest_control, authority=owner_authority), allow_reply=_allow_reply,
+        cache=cache,
     )
 
 
@@ -137,14 +138,14 @@ def _prepare_pending(dispatch, endpoint):
 
 def record_pending_inbox(
     cursor: StoreCursor, *, inbox_id: str, lease_token: LeaseToken, ledger: MessageLedger,
-    epoch_guard=assert_epoch, admission=None, now: int | None = None, owner_authority=None,
+    epoch_guard=assert_epoch, admission=None, now: int | None = None, owner_authority=None, cache=None,
 ) -> shared_inbox.IngestResult:
     """Bind QQ decoding, privacy and evidence to the shared TxB on this cursor."""
     return shared_inbox.record_pending_inbox(
         cursor, inbox_id=inbox_id, lease_token=lease_token, ledger=ledger,
         epoch_guard=epoch_guard, admission=admission, now=now,
         decode=_decode_pending, prepare_input=_prepare_pending,
-        write=partial(_write_to_ledger, owner_authority=owner_authority),
+        write=partial(_write_to_ledger, owner_authority=owner_authority, cache=cache),
     )
 
 
@@ -161,7 +162,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
     def __init__(self, database, *, binding: BindingReducer, jobs=None,
                  authority: OwnerAuthority | None = None, private_policy: str = "owner_only",
                  private_allowed_openids: tuple[str, ...] = (), payload_retention_hours: int = 24,
-                 ledger: MessageLedger | None = None, clock=time.time, epoch_guard=assert_epoch):
+                 ledger: MessageLedger | None = None, cache=None, clock=time.time, epoch_guard=assert_epoch):
         if private_policy not in {"owner_only", "allowlist", "public"}:
             raise ValueError("Invalid official private admission policy")
         if not 1 <= payload_retention_hours <= 168:
@@ -172,7 +173,7 @@ class OfficialInboxStore(shared_inbox.InboxStore):
         self.private_policy = private_policy
         self.private_allowed_openids = frozenset(private_allowed_openids)
         self.payload_retention_seconds = payload_retention_hours * 3600
-        self.ledger = ledger
+        self.ledger, self.cache = ledger, cache
         self.source_authority = None
 
     def apply_configuration(self, token):
@@ -300,14 +301,14 @@ class OfficialInboxStore(shared_inbox.InboxStore):
                         cursor, inbox_id=result.inbox_id, account=account, endpoint=endpoint,
                         endpoint_row=endpoint_row, decoded=decoded, input_text=prepared_input.input_text,
                         input_version=prepared_input.version, trigger_requested=decoded.mentions_bot,
-                        ledger=active_ledger, now=now, owner_authority=self.authority,
+                        ledger=active_ledger, now=now, owner_authority=self.authority, cache=self.cache,
                     )
                 else:
                     ingested = shared_inbox.record_existing_inbox(
                         cursor, inbox_id=result.inbox_id,
                         record_pending=partial(record_pending_inbox, lease_token=token, ledger=active_ledger,
                             epoch_guard=self.epoch_guard, admission=self.admitted, now=now,
-                            owner_authority=self.authority),
+                            owner_authority=self.authority, cache=self.cache),
                     )
                 result = replace(result, ingested=ingested)
             cursor.execute("""UPDATE platform_accounts SET session_id=%s,durable_seq=%s,gateway_state='active',updated_at=%s

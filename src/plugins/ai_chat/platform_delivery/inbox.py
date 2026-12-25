@@ -64,7 +64,7 @@ def write_to_ledger(
     cursor: StoreCursor, *, inbox_id: str, account: AccountKey, endpoint: EndpointKey,
     endpoint_row, decoded, input_text: str, input_version: int,
     trigger_requested: bool, ledger: MessageLedger, now: int,
-    ledger_values, record_index, control, allow_reply,
+    ledger_values, record_index, control, allow_reply, cache=None,
 ) -> IngestResult:
     scope_key = str(endpoint_row["canonical_scope_key"])
     reply_target, indexes, values = ledger_values(cursor, decoded, scope_key)
@@ -77,6 +77,8 @@ def write_to_ledger(
     )
     ingest_captions(cursor, recorded, now)
     canonical = recorded.canonical_message_id
+    if cache is not None:
+        cache.enqueue(cursor, endpoint, canonical, decoded.body, now)
     cursor.execute("""INSERT INTO platform_messages
         (message_id,account_key,endpoint_key,native_message_id,canonical_message_id,
          direction,msg_idx,ref_msg_idx,inbox_id,created_at)

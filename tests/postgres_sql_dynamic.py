@@ -2,9 +2,9 @@
 
 DYNAMIC_SQL_SHAPES = {
     "src/bot_storage/database.py:448": "schema-qualified revision lookup via Identifier",
-    "src/plugins/ai_chat/adapters/qq_official/inbox.py:474": "conditional owner-link revocation predicates",
+    "src/plugins/ai_chat/adapters/qq_official/inbox.py:475": "conditional owner-link revocation predicates",
     "src/plugins/ai_chat/adapters/qq_official/observability.py:150": "fixed table/column identifiers in grouped counts",
-    "src/plugins/ai_chat/adapters/qq_official/runtime.py:572": "variable IN list and empty-list branch",
+    "src/plugins/ai_chat/adapters/qq_official/runtime.py:580": "variable IN list and empty-list branch",
     "src/plugins/ai_chat/admin_api/conversations.py:29": "variable scope IN list and empty-list branch",
     "src/plugins/ai_chat/application/attachment_cache.py:50": "optional cache identity predicate",
     "src/plugins/ai_chat/application/background_agents.py:258": "read/write lock-clause alternatives",

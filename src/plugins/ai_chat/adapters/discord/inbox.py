@@ -137,9 +137,8 @@ class DiscordInbox(InboxStore):
             endpoint_row=row, decoded=decoded, input_text=render_prompt_text(decoded.body), input_version=1,
             trigger_requested=decoded.mentions_bot, ledger=self.ledger, now=now,
             ledger_values=self._ledger_values, record_index=lambda *args: None,
-            control=partial(ingest_control, authority=self.identity), allow_reply=_allow_reply)
-        if self.cache is not None:
-            self.cache.enqueue(cursor, endpoint, ingested.canonical_message_id, decoded.body, now)
+            control=partial(ingest_control, authority=self.identity), allow_reply=_allow_reply,
+            cache=self.cache)
         if ingested.reply_requested:
             self.jobs.enqueue(kind=account_job_kind('turn', account.key),
                 idempotency_key='discord-turn:' + inbox_id, scope_key=endpoint.key,

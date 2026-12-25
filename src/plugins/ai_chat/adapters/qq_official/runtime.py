@@ -9,6 +9,7 @@ from functools import partial
 import inspect
 import hashlib
 import logging
+from pathlib import Path
 import re
 import traceback
 from types import SimpleNamespace
@@ -31,6 +32,7 @@ from src.qq_official.token import TokenManager
 
 from ...agent_loop import TurnInterrupt
 from ...application.accounts import AccountServices
+from ...application.attachment_cache import AttachmentCache
 from .authority import OwnerAuthority
 from .binding import BindingReducer
 from .config import OfficialConfig
@@ -186,6 +188,7 @@ class OfficialRuntime:
         self.loaded = None
         self.store = None
         self.jobs = None
+        self.cache = self.cache_worker = None
         self._calls = DatabaseCalls()
         self._lease_calls = DatabaseCalls(concurrency=1)
         self._lifecycle_lock = asyncio.Lock()
@@ -244,10 +247,15 @@ class OfficialRuntime:
             if self.journal is None:
                 self.journal = await self._calls(TurnJournal, self.database)
             authority = OwnerAuthority(account=self.loaded.account, owner_c2c_ids=self.loaded.owner_openids)
+            if self.application is not None:
+                self.cache = AttachmentCache(self.jobs, Path(self.application.state_dir) / 'qq-attachments', self._calls)
+                self.cache_worker = DurableJobWorker(self.jobs, logger=self.logger, concurrency=4,
+                    database_calls=self._calls, poll_seconds=_OFFICIAL_DURABLE_JOB_POLL_INTERVAL_SECONDS)
+                self.cache_worker.register(account_job_kind('attachment', authority.account.key), self.cache.execute)
             binding = BindingReducer(self.loaded.binding_pepper, epoch_guard=assert_epoch, authority=authority)
             self.store = await self._calls(OfficialInboxStore, self.database, binding=binding,
                 private_policy=self.loaded.private_policy, private_allowed_openids=self.loaded.private_allowed_openids,
-                payload_retention_hours=self.loaded.payload_retention_hours, ledger=self.ledger)
+                payload_retention_hours=self.loaded.payload_retention_hours, ledger=self.ledger, cache=self.cache)
             await self._calls(self.store.ensure_account, self.loaded.account)
             from .tool_authority import host_owner, group_login_allowed
             self.services.host_owner = partial(host_owner, self.store)
@@ -747,6 +755,8 @@ class OfficialRuntime:
                 tasks.append(asyncio.create_task(self.sender.run()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if agent_worker is not None:
                 tasks.append(asyncio.create_task(agent_worker.run_forever()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
+            if self.cache_worker is not None:
+                tasks.append(asyncio.create_task(self.cache_worker.run_forever()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             if vector_worker is not None:
                 tasks.append(asyncio.create_task(vector_worker.run()))  # noqa: TID251  # _run cancels and gathers the complete account-loop group in finally
             try:

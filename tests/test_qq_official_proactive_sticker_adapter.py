@@ -25,7 +25,7 @@ class StickerAdapterTests(unittest.IsolatedAsyncioTestCase):
             return fn(*args)
         library = SimpleNamespace(find_stickers=lambda query, limit: [
             SimpleNamespace(handle='media#1'), SimpleNamespace(handle='media#2')])
-        runtime = SimpleNamespace(_token=token, _stopping=False, services=AccountServices(file_service=object()), _calls=calls)
+        runtime = SimpleNamespace(_token=token, _stopping=False, cache=None, services=AccountServices(file_service=object()), _calls=calls)
         service = OfficialMediaService(runtime, token,
             SimpleNamespace(media_library=library, vision_worker=None,
                 settings=SimpleNamespace(media_max_vision_bytes=100, sandbox_backend='container')),

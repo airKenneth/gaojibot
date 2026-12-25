@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
 import httpx2
@@ -21,8 +21,10 @@ from src.plugins.ai_chat.media.content_reader import PinnedContentReader, Pinned
 from src.plugins.ai_chat.adapters.qq_official.media_runtime import MediaSession
 from src.plugins.ai_chat.adapters.qq_official.native_background_factory import ProactiveConfiguration, background_factory
 from src.plugins.ai_chat.conversation_config import change
+from src.plugins.ai_chat.conversation_keys import account_job_kind
 from src.plugins.ai_chat.delivery import DeliveryStore
 from src.plugins.ai_chat.llm_gateway import LLMGateway
+from src.plugins.ai_chat.media.types import MediaDenied
 from src.plugins.ai_chat.media_library import MediaLibrary
 from src.plugins.ai_chat.model_catalog import ModelCapabilities, ModelProfile, ModelCatalog
 from src.plugins.ai_chat.model_billing import ModelBilling
@@ -124,9 +126,12 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
             if request.url.path.endswith('/doc'):
                 return httpx2.Response(200,content=b'TEST external document',headers={'content-type':'text/plain'})
             return httpx2.Response(200,content=png(),headers={'content-type':'image/png'})
-        self.runtime_instance.services.media_service.fetcher=PinnedContentReader(transport_factory=lambda url:
+        media=self.runtime_instance.services.media_service
+        self.composed_image_fetcher=media.image_fetcher
+        media.fetcher=PinnedContentReader(transport_factory=lambda url:
             PinnedMediaTransport(url,resolver=dns,transport=httpx2.MockTransport(fetch)))
-        self.runtime_instance.services.media_service.image_fetcher = self.runtime_instance.services.media_service.fetcher
+        media.image_fetcher=media.fetcher
+        self.runtime_instance.cache.reader=SimpleNamespace(fetch=AsyncMock(side_effect=MediaDenied('download_unavailable')))
         return self.runtime_instance
 
     async def emit(self,fake,native,**extra):
@@ -302,6 +307,36 @@ class MediaPipelineTests(turn_fixture.OfficialTurnFixture, unittest.IsolatedAsyn
                 self.assertNotIn('TEST_SECRET', str(self.model_calls))
                 self.assertEqual(len(self.vision_calls), 0)
                 self.assertEqual(len(self.downloads), 1)
+                await runtime.stop()
+
+    async def test_an_image_is_still_readable_after_its_qq_link_expires(self):
+        complete = self.completion([])
+        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=complete):
+            async with platform() as fake:
+                runtime = await self.start(fake, flags=dict(ocr=True), frontend_vision=True)
+                media, live = runtime.services.media_service, runtime.services.media_service.fetcher
+                # The composed reader, not the plain one other tests install.
+                media.image_fetcher = self.composed_image_fetcher
+                media.image_fetcher.direct = live
+                runtime.cache.reader = live
+                await self.emit(fake, 'TEST_KEPT_IMAGE', attachments=[
+                    {'url': 'https://example.invalid/image?rkey=TEST_KEY', 'content_type': 'image/png'}])
+                await self.complete('TEST_KEPT_IMAGE')
+                await self.wait_db("SELECT job_id FROM durable_jobs WHERE kind=%s AND status='succeeded'",
+                    (account_job_kind('attachment', runtime.loaded.account.key),))
+                expired = SimpleNamespace(fetch=AsyncMock(
+                    side_effect=MediaDenied('download_http_rejected', http_status=400)))
+                media.image_fetcher.direct = runtime.cache.reader = expired
+                message = self.query("SELECT canonical_message_id FROM messages WHERE native_message_id='TEST_KEPT_IMAGE'")
+                handle = f"msg#{message[0]['canonical_message_id']}"
+                with patch('src.plugins.ai_chat.agent_loop._create_completion',
+                           new=self.completion([('view_image', {'message_handle': handle})])):
+                    await self.emit(fake, 'TEST_LATER_QUESTION', content='TEST 之前那张图是啥')
+                    await self.complete('TEST_LATER_QUESTION')
+                last = self.model_calls[-1]['messages'][-1]['content']
+                self.assertNotIn('download_http_rejected', str(self.model_calls[-1]['messages']))
+                self.assertEqual(sum(p['type'] == 'image_url' for p in last), 1)
+                expired.fetch.assert_not_awaited()
                 await runtime.stop()
 
     async def seed_sticker(self):

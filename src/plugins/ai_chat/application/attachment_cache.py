@@ -159,3 +159,28 @@ class AttachmentCache:
         downloaded = await self._read(source)
         await resolver.require(source)
         return downloaded
+
+
+# Nothing was saved (an older message, a failed save) or the save is still running.
+_NO_SAVED_COPY = frozenset({'attachment_cache_missing', 'attachment_cache_pending',
+    'attachment_cache_failed', 'attachment_cache_cancelled', 'attachment_blob_unavailable'})
+
+
+class CachedReader:
+    """Reads the saved copy; with a direct reader, falls back to the original link."""
+    def __init__(self, cache, max_bytes, *, direct=None):
+        self.cache, self.max_bytes, self.direct = cache, max_bytes, direct
+
+    async def fetch(self, source, *, resolver, audio=False):
+        # Voice and link reads use another URL than the saved attachment.
+        if self.direct is not None and (audio or not isinstance(source.node, MediaNode)):
+            return await self.direct.fetch(source, resolver=resolver, audio=audio)
+        try:
+            downloaded = await self.cache.fetch(source, resolver=resolver, audio=audio)
+        except MediaDenied as error:
+            if self.direct is None or str(error) not in _NO_SAVED_COPY:
+                raise
+            return await self.direct.fetch(source, resolver=resolver, audio=audio)
+        if len(downloaded.content) > self.max_bytes:
+            raise MediaDenied('download_size_limit')
+        return downloaded
