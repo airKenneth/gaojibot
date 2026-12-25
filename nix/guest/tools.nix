@@ -80,6 +80,7 @@
     "sandbox_browser_actions.py"
     "sandbox_browser_state.py"
     "sandbox_webread.py"
+    "sandbox_webvideo.py"
     "sandbox_transcribe.py"
     "sandbox_video.py"
     "sandbox_pdf.py"
@@ -137,6 +138,7 @@
     (wrapper "gaoji-transcribe" "${share}/share/gaoji/sandbox_transcribe.py")
     (wrapper "gaoji-pdf" "${share}/share/gaoji/sandbox_pdf.py")
     (wrapper "webread" "${share}/share/gaoji/sandbox_webread.py")
+    (wrapper "webvideo" "${share}/share/gaoji/sandbox_webvideo.py")
   ];
   packages =
     (with pkgs; [

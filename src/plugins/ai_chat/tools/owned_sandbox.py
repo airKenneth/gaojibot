@@ -61,7 +61,7 @@ _SHELL_TOOL = {
     "function": {
         "name": "shell",
         "description": (
-            "在本会话的持久化 Linux 容器（/work）里直接执行 bash 命令（可联网，预装 python3/node/ffmpeg/yt-dlp/poppler/reportlab/gaoji）。"
+            "在本会话的持久化 Linux 容器（/work）里直接执行 bash 命令（可联网，预装 python3/node/ffmpeg/webvideo（下载网页视频）/yt-dlp/poppler/reportlab/gaoji）。"
             "几秒到两分钟内能跑完的命令直接同步执行；耗时更长的命令设 background=true 起成容器后台单元，结束时自动唤醒前台。"
         ),
         "parameters": {
