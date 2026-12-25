@@ -83,7 +83,7 @@ class GenerationLimits:
     max_read_bytes: int = 64 * 1024
     max_seconds: int = _OWNED_SANDBOX_EXECUTION_LIMIT_SECONDS
     max_sandboxes: int = 2
-    max_artifacts: int = 4
+    max_artifacts: int = 10
     max_total_artifact_bytes: int = 64 * 1024 * 1024
     max_output_chars: int = 16000
     max_zip_entries: int = 1000
