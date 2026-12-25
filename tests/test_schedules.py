@@ -35,6 +35,16 @@ class ScheduleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             next_time(cron='*/30 * * * *', now=now)
 
+    def test_checks_may_run_every_five_minutes_but_no_closer(self):
+        now = int(datetime(2026, 1, 1, 8, tzinfo=ZONE).timestamp())
+        self.assertEqual(next_time(cron='*/5 * * * *', now=now, minutes_apart=5), now + 300)
+        for cron in ('* * * * *', '*/4 * * * *', '2,58 * * * *'):
+            with self.subTest(cron=cron), self.assertRaisesRegex(ValueError, '5 分钟'):
+                next_time(cron=cron, now=now, minutes_apart=5)
+        for extra in ({'kind': 'routine', 'cron': '0 * * * *'}, {'kind': 'turn', 'at': '2030-01-01T09:00:00'}):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, 'kind=turn'):
+                Schedules(None).create(None, {}, text='TEST', check='true', **extra)
+
     def test_due_reminder_is_atomic_and_routine_creates_one_background_job(self):
         f = ExecutionFixture('runTest')
         f.setUp()
@@ -201,7 +211,7 @@ class ScheduledTurnTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_running_turn_holds_up_neither_the_scan_nor_reminders(self):
         now, scans = 1_000_000, []
-        fired = {1: ('TEST_ENDPOINT', 1, 'TEST patrol'), 2: None}
+        fired = {1: ('TEST_ENDPOINT', 1, 'TEST patrol', ''), 2: None}
         release, finished = asyncio.Event(), []
 
         async def slow_wake(endpoint, text, *, unit=''):

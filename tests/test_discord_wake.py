@@ -198,6 +198,47 @@ class DiscordWakeTests(InboxFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.rows('SELECT endpoint_key FROM delivery_plans'), [{'endpoint_key': self.endpoint.key}])
         await self.assert_sent_to_channel('TEST_SCHEDULE_REPLY')
 
+    async def test_check_wakes_the_model_only_for_output_and_reports_a_breakage_once(self):
+        runtime = self.service.runtime
+        runtime.jobs, runtime._calls = self.jobs, self.calls
+        service = background_agents(runtime, self.token, self.app)
+        route = self.rows('SELECT generation,route_epoch FROM platform_endpoints WHERE endpoint_key=%s', (self.endpoint.key,))[0]
+        source = {'account_key': self.account.key, 'endpoint_key': self.endpoint.key,
+                  'actor_key': self.accepted.ingested.sender_actor_key, 'scope_key': self.endpoint.scope.key,
+                  'canonical_message_id': self.accepted.ingested.canonical_message_id, 'profile': 'test',
+                  'endpoint_generation': route['generation'], 'route_epoch': route['route_epoch']}
+        with self.store.transaction() as cursor:
+            row = service.schedules.store.create(cursor, source, kind='turn', text='TEST_PATROL', cron='*/5 * * * *',
+                                                 check='TEST_CHECK')
+        self.assertEqual(row['check'], 'TEST_CHECK')
+        manager = SimpleNamespace(_conversation_locks={}, ensure_default=AsyncMock(return_value={'sandbox_id': 'TEST_VM'}),
+                                  run_container_command=AsyncMock())
+        self.app.sandbox_manager, service.container_wake = manager, AsyncMock()
+
+        async def run(stdout='', stderr='', returncode=0):
+            service.container_wake.reset_mock()
+            manager.run_container_command.return_value = SimpleNamespace(stdout=stdout, stderr=stderr, returncode=returncode)
+            state = self.rows('SELECT next_at FROM schedules WHERE id=%s', (row['id'],))[0]
+            service.clock, service.schedules.next_scan = lambda: state['next_at'], 0
+            await service.schedules.tick()
+            await asyncio.gather(*service.schedules.turns.values())
+            after = self.rows('SELECT next_at,last_error FROM schedules WHERE id=%s', (row['id'],))[0]
+            self.assertEqual(after['next_at'], state['next_at'] + 300)
+            woken = [call.args[1] for call in service.container_wake.await_args_list]
+            return woken, after['last_error']
+
+        self.assertEqual(await run(' \n'), ([], ''))
+        (notice,), _ = await run('TEST_NEW_ALERT')
+        self.assertIn('TEST_PATROL', notice)
+        self.assertIn('TEST_NEW_ALERT', notice)
+        (notice,), error = await run(stderr='TEST_BROKEN', returncode=1)
+        self.assertIn('TEST_BROKEN', notice)
+        self.assertIn('TEST_BROKEN', error)
+        self.assertEqual((await run(stderr='TEST_STILL_BROKEN', returncode=1))[0], [])
+        self.assertEqual(await run(), ([], ''))
+        self.assertEqual(len((await run(returncode=1))[0]), 1)
+        self.assertFalse(manager.run_container_command.await_args.kwargs['counts_as_use'])
+
     async def test_background_question_uses_real_source_and_discord_notes(self):
         from src.discord_api.events import parse_dispatch
         import json

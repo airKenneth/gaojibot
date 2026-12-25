@@ -17,9 +17,12 @@ DEFINITIONS = (
         'schedule_set',
         '设置提醒、定时完整回复（如每日群日报、定时巡检播报）或例行后台任务，时间按北京时间 Asia/Shanghai。'
         'at 用 ISO 日期时间；cron 用五段格式，最短每小时一次。kind=reminder 到点直接发提醒文字；'
-        'kind=turn 到点唤醒你结合聊天记录和工具跑一轮完整回复；kind=routine 到点启动独立后台任务。每人最多二十个。',
+        'kind=turn 到点唤醒你结合聊天记录和工具跑一轮完整回复；kind=routine 到点启动独立后台任务。每人最多二十个。'
+        '“有变化再告诉我”这类盯着的事，用 kind=turn 加 check：到点先在本会话容器跑这条命令，'
+        '没有输出就不唤醒你，有输出才带着输出唤醒；带 check 最短每 5 分钟一次。',
         {'at': {'type': 'string'}, 'cron': {'type': 'string'}, 'text': {'type': 'string'},
-         'kind': {'type': 'string', 'enum': ['reminder', 'turn', 'routine']}},
+         'kind': {'type': 'string', 'enum': ['reminder', 'turn', 'routine']},
+         'check': {'type': 'string', 'description': '只在有新情况时才输出的 shell 命令，最多跑 60 秒；看过什么自己记在 /work 下'}},
         ('text', 'kind'),
     ),
     definition('schedule_list', '查看自己在本会话创建的提醒和例行任务。', {}),

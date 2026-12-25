@@ -389,14 +389,15 @@ class WorkspaceSandboxManager:
             return {**item, "status": "running", "toolset": "vm"}
         return await self.create(owner, runtime, purpose="shell")
 
-    async def _owned_running(self, owner: str, sandbox_id: str) -> dict[str, object]:
+    async def _owned_running(self, owner: str, sandbox_id: str, *, counts_as_use: bool = True) -> dict[str, object]:
         metadata = await self._metadata(owner, sandbox_id)
         if not await self._running(sandbox_id):
             raise SandboxError("沙盒没有运行。")
         if owner.startswith("qqo:conversation:"):
             self._conversation_guests.add(sandbox_id)
-            metadata["last_used"] = int(time.time())
-            self._save_metadata(sandbox_id, metadata)
+            if counts_as_use:
+                metadata["last_used"] = int(time.time())
+                self._save_metadata(sandbox_id, metadata)
         return metadata
 
     async def exec(
@@ -487,6 +488,7 @@ class WorkspaceSandboxManager:
         timeout_seconds: int | None = None,
         input_bytes: bytes | None = None,
         max_output_chars: int | None = None,
+        counts_as_use: bool = True,
     ) -> SandboxResult:
         """Run a foreground command inside the conversation container without holding io_lock.
 
@@ -495,11 +497,12 @@ class WorkspaceSandboxManager:
         inside run_code or shell) to acquire io_lock without deadlocking.
 
         max_output_chars replaces the default cut for callers that parse stdout.
+        counts_as_use=False lets the container still go idle: only a restart gives it a newly deployed image.
         """
         output_chars = max_output_chars or self.max_output_chars
         if not command.strip():
             raise SandboxError("命令不能为空。")
-        await self._owned_running(owner, sandbox_id)
+        await self._owned_running(owner, sandbox_id, counts_as_use=counts_as_use)
         raw_wd = (workdir or "/work").strip()
         if raw_wd in {"/work", "/workspace"}:
             wd = "/work"
