@@ -37,6 +37,7 @@ class PiCoreTests(unittest.IsolatedAsyncioTestCase):
             'HOME=/work',
             'PI_OFFLINE=1',
             'KillSignal=SIGUSR2',
+            '--slice=gaoji-jobs.slice',
         ):
             self.assertIn(item, script)
         self.assertNotIn('sandbox_agent_bridge.py', script)

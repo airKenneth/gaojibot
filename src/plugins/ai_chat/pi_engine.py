@@ -387,7 +387,7 @@ chmod 700 {conf}/run.sh
 if command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl stop {unit}.service 2>/dev/null || true
   systemctl reset-failed {unit}.service 2>/dev/null || true
-  systemd-run --unit={unit} --collect --quiet --no-block \\
+  systemd-run --unit={unit} --slice=gaoji-jobs.slice --collect --quiet --no-block \\
     --service-type=exec \\
     --property=RuntimeMaxSec={limit_val} \\
     --property=KillSignal=SIGUSR2 \\

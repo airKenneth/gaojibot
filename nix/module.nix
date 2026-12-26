@@ -880,6 +880,9 @@ in {
     # One root script starts every conversation container. The root is
     # recreated each start (stateless system); /workspace persists and is
     # idmapped so the container's sandbox user (1000) owns it.
+    # Background work (gaoji.slice) gets three quarters of the CPU limit: a
+    # wide encode otherwise spends it all at once, and every other command
+    # in the container waits.
     start = pkgs.writeShellScript "gaoji-ct-start" ''
       set -euo pipefail
       id=$1 mode=$2
@@ -901,6 +904,7 @@ in {
         --directory="$base/root" --private-users=pick --private-users-ownership=auto \
         --link-journal=no --resolv-conf=off --timezone=off --bind-ro=/nix/store \
         --bind="$base/work:/workspace:idmap" --bind="$base/work:/work:idmap" \
+        --set-credential='systemd.unit-dropin.gaoji.slice:[Slice]\nCPUQuota=${toString (cfg.sandbox.cpus * 75)}%\n' \
         --bind-ro="$resolv:/etc/resolv.conf" "$net" ''${agent:+"$agent"} \
         ${cfg.sandbox.containerSystem}/init
     '';
