@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from src.storage_admission import require_capacity
 from ..conversation_keys import account_job_kind
-from ..media.content_reader import DownloadedContent, PinnedContentReader
+from ..media.content_reader import DownloadedContent, MAX_ATTACHMENT_BYTES, PinnedContentReader
 from ..media.types import MediaDenied, MediaRef
 from ..message_ir import MediaNode
 from ..platform_types import EndpointKey
@@ -33,7 +33,7 @@ def _key(endpoint, canonical_id, segment_index):
 class AttachmentCache:
     def __init__(self, jobs, root, calls, reader=None):
         self.jobs, self.root, self.calls = jobs, Path(root).resolve(), calls
-        self.reader = reader or PinnedContentReader(max_bytes=100 * 1024 * 1024, timeout=ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS)
+        self.reader = reader or PinnedContentReader(max_bytes=MAX_ATTACHMENT_BYTES, timeout=ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS)
 
     def enqueue(self, cursor, endpoint, canonical_id, body, now):
         """Call inside the ledger/inbox transaction; returns (job, created) pairs."""

@@ -21,9 +21,9 @@ import stat
 
 from .forward_render import forward_text, render_forward
 
-from ...media.image_formats import detect_image, ImageFormatError
+from ...media.image_formats import detect_image, ImageFormatError, MAX_IMAGE_BYTES
 
-from .image_formats import IMAGE_MIMES, MAX_IMAGE_BYTES
+from .image_formats import IMAGE_MIMES
 
 
 from ...media.types import MediaDenied

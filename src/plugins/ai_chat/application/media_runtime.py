@@ -6,7 +6,7 @@ import re
 
 from src.plugins.ai_chat.message_ir import CardNode, ForwardNode, MediaNode, TextNode
 from src.plugins.ai_chat.model_budget import ModelCallBudget, active_model_budget, model_budget_scope
-from ..media.content_reader import PinnedContentReader, read_text_document
+from ..media.content_reader import MAX_ATTACHMENT_BYTES, PinnedContentReader, read_text_document
 from ..media.local_asr import LocalASR, LocalASRConfig
 from ..media.types import MediaRef, MediaDenied, text_link
 from .media_budget import OCRUsage
@@ -25,7 +25,7 @@ class MediaService:
         self.closed = False
         self.fetcher = PinnedContentReader(max_bytes=config.max_download_bytes,
                                           timeout=min(config.timeout_seconds, _MEDIA_DOWNLOAD_TIMEOUT_CAP_SECONDS))
-        self.file_fetcher = PinnedContentReader(max_bytes=100*1024*1024, timeout=_MEDIA_FILE_FETCH_TIMEOUT_SECONDS)
+        self.file_fetcher = PinnedContentReader(max_bytes=MAX_ATTACHMENT_BYTES, timeout=_MEDIA_FILE_FETCH_TIMEOUT_SECONDS)
         self.image_fetcher = PinnedContentReader(max_bytes=min(app.settings.media_max_vision_bytes, 100*1024*1024),
                                                 timeout=min(config.timeout_seconds, _MEDIA_DOWNLOAD_TIMEOUT_CAP_SECONDS))
         worker = app.vision_worker

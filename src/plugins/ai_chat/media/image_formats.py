@@ -17,7 +17,8 @@ import zlib
 import unicodedata
 
 
-MAX_IMAGE_BYTES = 10 * 1024 * 1024
+# QQ shows a larger picture as a file card.
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 32_000_000
 MAX_IMAGE_DECODED_BYTES = 128_000_000
 

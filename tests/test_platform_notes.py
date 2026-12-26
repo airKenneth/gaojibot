@@ -26,7 +26,7 @@ class PlatformNotesTests(unittest.TestCase):
         for line in NOTES.splitlines():
             if line:
                 self.assertNotIn(line, text)
-        for phrase in ('QQ', '2 分钟', 'recall_message', '上限 10 MB', '上限 200 MB', '主动发言权限'):
+        for phrase in ('QQ', '2 分钟', 'recall_message', '上限 20 MB', '上限 200 MB', '主动发言权限'):
             self.assertNotIn(phrase, text)
 
 
