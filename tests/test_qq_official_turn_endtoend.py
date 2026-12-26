@@ -174,15 +174,14 @@ class OfficialTurnEndToEndTests(OfficialTurnFixture, unittest.IsolatedAsyncioTes
                 app.settings = replace(app.settings, search_enabled=True)
                 runtime = await self.open_runtime(fake, app)
                 sent = []
-                for native in ('TEST_CITE_FIRST', 'TEST_CITE_SECOND'):
+                for turn, native in enumerate(('TEST_CITE_FIRST', 'TEST_CITE_SECOND'), 1):
                     before = len(fake.received)
                     await self.emit(fake, native=native, content=native)
                     await self.complete(native)
-                    # The source list goes out as its own message after the answer.
-                    for _ in range(250):
-                        if '来源' in str(fake.received[before:]):
-                            break
-                        await asyncio.sleep(0.02)
+                    # The source list goes out as its own message after the answer; the next turn
+                    # reads it from the ledger, which records it a moment after it is sent.
+                    await self.wait_db("""SELECT 1 FROM turn_send_links JOIN messages USING (canonical_message_id)
+                        WHERE rendered_text LIKE %s""", ('%来源%',), lambda rows, turn=turn: len(rows) == turn)
                     sent.append(json.dumps([item['payload'] for item in fake.received[before:]], ensure_ascii=False))
                 first, second = sent
                 self.assertIn('1. TEST first b', first)
