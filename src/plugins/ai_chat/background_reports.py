@@ -4,11 +4,13 @@ import re
 
 _START = '[纯文本报告 v1]'
 _END = '[/纯文本报告]'
+# QQ gets at most four messages of 2,000 characters for one result; the rest is for the receipts line.
+_NOTICE_CHARS = 7000
 _ITEM = re.compile(r'^(结论|证据) ([1-9][0-9]*): (\S.*)$')
 
 
 def text_report(report):
-    if not isinstance(report, str) or len(report) > 2000 or '\r' in report or '\x00' in report:
+    if not isinstance(report, str) or '\r' in report or '\x00' in report:
         return None
     # Models often put a blank line between findings; blank lines carry nothing.
     lines = [line for line in report.split('\n') if line.strip()]
@@ -16,8 +18,6 @@ def text_report(report):
             or lines[1] != _START or lines[-1] != _END or (len(lines) - 3) % 2):
         return None
     count = (len(lines) - 3) // 2
-    if count > 12:
-        return None
     conclusions, evidence = [], []
     for index in range(count):
         conclusion = _ITEM.fullmatch(lines[2 + index * 2])
@@ -36,5 +36,13 @@ def report_notice(job_id, raw):
     parsed = text_report(raw)
     if parsed is None:
         return f'job#{job_id} 的纯文本报告格式不完整，未提取结论；原报告已保留。'
+    shown, used = [], 0
+    for line in parsed['conclusions']:
+        used += len(line) + 1
+        if used > _NOTICE_CHARS:
+            break
+        shown.append(line)
+    left = len(parsed['conclusions']) - len(shown)
+    more = f'还有 {left} 条结论太长没放下，可问我要。\n' if left else ''
     return (f"job#{job_id} 后台报告原文（不代表文件发送回执）\n{parsed['outcome']}\n"
-            + '\n'.join(parsed['conclusions']) + f'\n可问我展开 job#{job_id} 的来源。')
+            + ''.join(line + '\n' for line in shown) + more + f'可问我展开 job#{job_id} 的来源。')
