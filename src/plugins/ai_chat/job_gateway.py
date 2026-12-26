@@ -58,6 +58,8 @@ MODEL_400_MARKERS = (
     'unsupported',
     'not supported',
 )
+# agy takes neither every field pi sends nor a history another model wrote.
+AGY_REFUSALS = (b'reasoning.encrypted_content', b'unsupported Responses field')
 TRANSIENT_ERROR_MARKERS = (
     'high demand',
     'overloaded',
@@ -112,6 +114,11 @@ def _response_payload_for_model(payload, model_id, native, effort):
     return attempt_payload
 
 
+def _has_reasoning(payload) -> bool:
+    items = payload.get('input')
+    return isinstance(items, list) and any(item.get('type') == 'reasoning' for item in items)
+
+
 def _record_stream_failure(channel, candidate, next_model):
     if not channel.revoked:
         channel.stream_failures += 1
@@ -162,6 +169,8 @@ class Channel(RequestScope):
         self.model_index = 0
         self.last_model = None
         self.stream_failures = 0
+        # Set once a model has refused the thinking records another model left in this history.
+        self.drop_reasoning = False
         self.fallbacks: list[tuple[str, str, str]] = []
 
 
@@ -439,7 +448,10 @@ class JobGateway:
         start_idx = min(channel.model_index, len(chain) - 1)
         last_reason = ''
         compact = request.url.path.endswith('/compact')
-        for idx in range(start_idx, len(chain)):
+        drop_reasoning = channel.drop_reasoning
+        pending = list(range(start_idx, len(chain)))
+        while pending:
+            idx = pending.pop(0)
             if channel.current is not None:
                 await channel.current()
             candidate = chain[idx]
@@ -453,6 +465,8 @@ class JobGateway:
             base_url, key = target.base_url, target.api_key
             model_id = routed.model if routed is not None else candidate
             attempt_payload = _response_payload_for_model(payload, model_id, native, effort)
+            if drop_reasoning and not native:
+                attempt_payload['input'] = [item for item in attempt_payload['input'] if item.get('type') != 'reasoning']
             priced = routed if routed is not None else profile.with_model(candidate)
             receipt = context.request(priced) if context is not None else None
             # Publish ownership before awaiting start: a cancelled DB insert can
@@ -481,6 +495,12 @@ class JobGateway:
                 if upstream.status_code >= 400:
                     content = await upstream.aread()
                     should_fallback = _should_fallback_status(upstream.status_code, content)
+                    if upstream.status_code == 400 and not should_fallback:
+                        if native:
+                            should_fallback = any(marker in content for marker in AGY_REFUSALS)
+                        elif not drop_reasoning and _has_reasoning(payload):
+                            drop_reasoning = should_fallback = True
+                            pending.insert(0, idx)
                     if key:
                         content = content.replace(key.encode(), b'[REDACTED]')
             except (httpx.HTTPError, TimeoutError, OSError) as exc:
@@ -508,7 +528,8 @@ class JobGateway:
                         await receipt.finish()
                         request.state.model_receipt = None
                     last_reason = f'HTTP {upstream.status_code}: {content[:120].decode(errors="replace")}'
-                    self.logger.warning('Background model %s failed (%s), falling back', candidate, upstream.status_code)
+                    self.logger.warning('Background model %s failed (%s), %s', candidate, upstream.status_code,
+                                        'retrying without thinking records' if idx in pending else 'falling back')
                     continue
                 self.logger.warning('Background model request failed: %s %s', upstream.status_code, content[:300])
                 self.failures[token] = f'模型端点返回 {upstream.status_code}：' + content[:200].decode(errors='replace')
@@ -520,6 +541,7 @@ class JobGateway:
                 channel.stream_failures = 0
 
             channel.last_model = candidate
+            channel.drop_reasoning = drop_reasoning
             request.state.model_receipt = receipt
             request.state.model_upstream = upstream
             observer = request.state.model_usage = ResponsesUsage(upstream.headers.get('content-type', ''))

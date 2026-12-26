@@ -589,6 +589,87 @@ class JobGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempts, ['m1', 'm2'])
         self.assertEqual(channel.fallbacks[0][:2], ('m1', 'm2'))
 
+    async def test_next_model_continues_without_the_last_ones_thinking_records(self):
+        attempts = []
+        busy = set()
+
+        def upstream(request):
+            body = json.loads(request.content)
+            kinds = [item['type'] for item in body['input']]
+            attempts.append((body['model'], 'reasoning' in kinds))
+            if body['model'] in busy:
+                return httpx.Response(429, content=b'busy')
+            if body['model'] == 'm2' and 'reasoning' in kinds:
+                return httpx.Response(400, content=b'{"error":{"message":"rejected the request; check model parameters"}}')
+            return httpx.Response(200, content=b'data: {"type":"response.completed"}\n\n',
+                                  headers={'content-type': 'text/event-stream'})
+
+        await self.gateway.client.aclose()
+        self.gateway.client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+        self.gateway.model = lambda: (['m1', 'm2'], 'high')
+        token, channel = self.gateway.open()
+        history = [{'type': 'message'}, {'type': 'reasoning'}, {'type': 'function_call'}, {'type': 'function_call_output'}]
+        async with httpx.AsyncClient(trust_env=False) as client:
+            async def send():
+                attempts.clear()
+                response = await client.post(self.base + '/responses', json={'input': history},
+                                             headers={'Authorization': 'Bearer ' + token})
+                return response.status_code
+            self.assertEqual(await send(), 200)
+            self.assertEqual(attempts, [('m1', True)])
+            busy.add('m1')
+            self.assertEqual(await send(), 200)
+            self.assertEqual(attempts, [('m1', True), ('m2', True), ('m2', False)])
+            self.assertEqual([item[:2] for item in channel.fallbacks], [('m1', 'm2')])
+            # The rest of the job goes straight to the form that worked.
+            self.assertEqual(await send(), 200)
+            self.assertEqual(attempts, [('m2', False)])
+
+    async def test_a_request_refused_for_another_reason_is_retried_once_only(self):
+        attempts = []
+
+        def upstream(request):
+            attempts.append(json.loads(request.content)['model'])
+            return httpx.Response(400, content=b'maximum context length exceeded')
+
+        await self.gateway.client.aclose()
+        self.gateway.client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+        self.gateway.model = lambda: (['m1', 'm2'], 'high')
+        token, channel = self.gateway.open()
+        async with httpx.AsyncClient(trust_env=False) as client:
+            response = await client.post(self.base + '/responses', json={'input': [{'type': 'reasoning'}]},
+                                         headers={'Authorization': 'Bearer ' + token})
+        self.assertEqual((response.status_code, response.content), (400, b'maximum context length exceeded'))
+        self.assertEqual(attempts, ['m1', 'm1'])
+        self.assertFalse(channel.drop_reasoning)
+
+    async def test_a_job_moves_on_when_agy_refuses_its_request(self):
+        refusals = [b'function_call history requires its preceding intact reasoning.encrypted_content item',
+                    b'unsupported Responses field: prompt_cache_key']
+        sent = []
+
+        def upstream(request):
+            if request.url.host == 'agy.test':
+                sent.append(request)
+                return httpx.Response(400, content=refusals[len(sent) - 1])
+            if json.loads(request.content)['model'] == 'm1':
+                return httpx.Response(429, content=b'busy')
+            return httpx.Response(200, content=b'data: {"type":"response.completed"}\n\n',
+                                  headers={'content-type': 'text/event-stream'})
+
+        await self.gateway.client.aclose()
+        self.gateway.client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+        self.gateway.model = lambda: (['m1', 'gemini', 'm3'], 'high')
+        self.gateway.route = lambda name: profile('gemini', provider='agy', base_url='http://agy.test/v1', api_key='TEST_AGY') if name == 'gemini' else None
+        async with httpx.AsyncClient(trust_env=False) as client:
+            for _ in refusals:
+                token, channel = self.gateway.open(source={'job_id': 7})
+                response = await client.post(self.base + '/responses', headers={'Authorization': 'Bearer ' + token},
+                                             json={'input': [{'type': 'function_call'}]})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(channel.fallbacks[0][:2], ('m1', 'm3'))
+        self.assertEqual(len(sent), len(refusals))
+
     async def test_redacting_key_does_not_change_fallback_classification(self):
         self.gateway.upstream = lambda: profile('relay', base_url='http://upstream.test/v1', api_key='TEST_MODEL')
         def upstream(request):
