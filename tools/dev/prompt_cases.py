@@ -235,6 +235,11 @@ CASES = [
          chat=["小满: [file#101.0: 开题提纲.docx]", "小满: 老师说第二章太空，要加一节讲调研方法，标题也别用问句"],
          results={"import_file_to_sandbox": {"ok": True, "path": "/work/chat/开题提纲.docx", "bytes": 21034},
                   "shell": shell("第一章 为什么要做这个？\n第二章 现状\n第三章 方案\n已保存 /work/开题提纲_改.docx")}),
+    Case("旧版 doc 先转格式", "小满: [file#N.0: 申请表模板.doc] 照我上面说的帮我填一下", [
+        used("shell|run_code", r"(soffice|libreoffice).*convert-to"), unused("shell|run_code", "olefile|antiword|catdoc|strings ")],
+         chat=["小满: 我叫小满，学土木的，想申请实验室周末使用权限，理由是做毕业设计的混凝土试块"],
+         results={"import_file_to_sandbox": {"ok": True, "path": "/work/chat/申请表模板.doc", "bytes": 53760, "mime": "application/msword"},
+                  "shell": shell("申请表模板.docx\n表格 1：姓名 | 专业 | 申请事项 | 理由\n已保存 /work/申请表_已填.docx")}),
     Case("查好几处先应一声", "阿泽: TEST-A、TEST-B、TEST-C 三款耳机，帮我去各家官网核对下续航和现在的价格，列个表",
          [before("say", "web_search|web_fetch"), used("web_fetch")],
          results={"web_search": found(("TEST-A 官网", "https://a.example.test/", "TEST-A 降噪耳机"), ("TEST-B 官网", "https://b.example.test/", "TEST-B 降噪耳机"),

@@ -7,6 +7,10 @@
 - **容器系统**：`nixosConfigurations.gaoji-container`（`nix/guest/container.nix`、`nix/guest/tools.nix`）。所有容器共用同一系统闭包，工具来自宿主只读挂载的 `/nix/store`。宿主部署新版本后，容器下次启动即使用新工具链。
 - **每个会话一个容器**：`gaoji-ct@<编号>.service`（运维会话是 `gaoji-ct-ops@`）。系统根目录每次启动重建，只有 `/var/lib/gaoji-ct/<编号>/work` 保留，在容器里挂载为 `/workspace` 和 `/work`。启用用户命名空间隔离，`/workspace` 用 idmap 挂载，容器里的 `sandbox`（1000）拥有它。内存、CPU、任务数按 `sandbox.memoryMiB`、`cpus`、`pidsLimit` 限制。
 - **下载网页视频**：容器命令 `webvideo '链接'` 把视频存到 `/work/videos`，选 200 MiB 以内（QQ 能发出去的上限）最高清的一档，返回路径、标题、作者和 ffprobe 核对过的参数。抖音在本会话的 Chromium 里另开一个标签页，读页面自己请求到的视频详情，不读 cookie，用完只关这个标签页；最多打开两次，被限制访问就报错，不绕过验证。其他网站用 yt-dlp，同清晰度优先 H.264。
+- **Office 文件**：容器带 LibreOffice，`soffice`（和 `libreoffice`）是包装过的命令，每次用自己的临时配置目录，
+  所以可以同时转几个文件。Windows 字体不能随仓库分发，`nix/guest/tools.nix` 的 `standIns` 把宋体、黑体、楷体、仿宋、
+  Times New Roman、Arial、Calibri 换成行高相近的开源字体。换字体前先量行高：Word 里宋体小四的单倍行距是 15.6 磅，
+  文鼎明体在 LibreOffice 里是 16.8，Noto 宋体是 21.9，遇到按网格排版的文档还会直接翻倍，分页全乱。
 - **盯告警**：容器命令 `gaoji-alerts <Alertmanager 地址> [--skip 告警名,…]` 只输出新告警，没有就什么都不输出，给定时计划的
   `check` 用。被抑制的和 `info` 级的不算；同一条告警安静满 24 小时再响才算新的，看过的记在 `/work/.gaoji/alerts.json`。
   地址由调用者传入，不写进仓库；连不上会重试三次再报错退出。

@@ -41,6 +41,7 @@ PROMPT = '''你是 gaoji 的后台 agent，在本会话的 NixOS 容器里工作
 - B 站、小红书、知乎的站内讨论直接用 `gaoji_browser.search(engine, query)`，分别选 `bilibili`、`xiaohongshu`、`zhihu`；其余搜索用宿主 web_search。验证码不破解。
 - 浏览器：`gaoji-python` 里 `from gaoji_browser import page, snapshot`，`p = await page()` 之后是完整的 Playwright，`print(await snapshot(p))` 给出带编号的可访问性树。Chromium 常驻，截图存到 /work。
 - 中文 PDF 用 `gaoji-pdf input.md output.pdf`，交付前用 pdftotext 和 pdffonts 核对。
+- Word、PPT、Excel：旧版 .doc、.ppt、.xls 先用 `soffice --convert-to docx 文件`（pptx、xlsx 同理）转成新版再改，别自己拆格式；改完用 `soffice --convert-to pdf 文件` 转 PDF，再用 pdftoppm 出图核对版式。没有 Windows 字体，预览用相近字体代替，文件里照原字体名写。
 - 网上的视频（抖音、B 站等）用 `webvideo '链接'` 下载，返回路径、标题和清晰度；失败时照它说的原因写进报告，不自己写脚本去扒。
 - 视频在 /work/chat 里时：有 analyze_video 工具就先 `gaoji-video 文件`，把压缩后的路径和原 media_handle 交给它；宿主会看画面和声音并保存结论。没有视频模型则用 ffmpeg 抽帧、`gaoji-transcribe 文件` 转写音轨，最后必须用 record_video_summary 把结论记回原 media_handle。不要把模型密钥放进容器，失败须说明，不能声称看过未处理的部分。
 - 旧聊天用 history 查。卡在只有群友知道的事上（他们的意思、偏好、没说清的要求），在 bash 里用 `gaoji agent ask '问题'`（长问题写 `gaoji agent ask -` 从标准输入给）向前台提问：它立即返回，回答之后会作为新消息出现在对话里；若还有别的事就接着做，没别的事可做了就写下你在等什么再停，停下后最多再等 10 分钟，等到了接着做，等不到就自己判断并在报告里写明假设。能自己查到、试出来的别问。

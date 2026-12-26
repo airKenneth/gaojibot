@@ -108,7 +108,35 @@
       '')
       scripts}
   '';
-  fontConfig = pkgs.makeFontsConf {fontDirectories = [pkgs.wqy_microhei];};
+  # Office files name Windows fonts, which cannot be shipped. Their stand-ins are chosen by
+  # line height: Noto's Chinese fonts are 40% taller than SimSun and break the pages differently.
+  standIns = {
+    "AR PL UMing CN" = ["宋体" "SimSun" "新宋体" "NSimSun" "华文宋体" "STSong" "华文中宋" "STZhongsong"];
+    "WenQuanYi Micro Hei" = ["黑体" "SimHei" "微软雅黑" "Microsoft YaHei" "等线" "DengXian" "华文细黑" "STXihei"];
+    "LXGW WenKai" = ["楷体" "KaiTi" "楷体_GB2312" "KaiTi_GB2312" "华文楷体" "STKaiti"];
+    "FandolFang R" = ["仿宋" "FangSong" "仿宋_GB2312" "FangSong_GB2312" "华文仿宋" "STFangsong"];
+    "Liberation Serif" = ["Times New Roman"];
+    "Liberation Sans" = ["Arial"];
+    "Carlito" = ["Calibri"];
+  };
+  fontConfig = pkgs.writeText "gaoji-fonts.conf" ''
+    <?xml version="1.0"?>
+    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+    <fontconfig>
+      <include>${pkgs.makeFontsConf {
+      fontDirectories =
+        (with pkgs; [wqy_microhei arphic-uming lxgw-wenkai liberation_ttf carlito])
+        ++ [pkgs.texlivePackages.fandol];
+    }}</include>
+      ${lib.concatStrings (lib.concatLists (lib.mapAttrsToList (font:
+      map (name: ''
+        <match target="pattern"><test name="family" qual="any"><string>${name}</string></test><edit name="family" mode="assign" binding="same"><string>${font}</string></edit></match>
+      ''))
+    standIns))}
+      <!-- Anything else, and characters a font lacks, as before these fonts were added. -->
+      <match target="pattern"><edit name="family" mode="append_last"><string>WenQuanYi Micro Hei</string></edit></match>
+    </fontconfig>
+  '';
   variables = {
     GAOJI_COMMIT = gaojiCommit;
     GAOJI_LIVE_SOURCE = "/run/gaoji/source";
@@ -141,7 +169,16 @@
     (wrapper "gaoji-alerts" "${share}/share/gaoji/sandbox_alerts.py")
     (wrapper "webread" "${share}/share/gaoji/sandbox_webread.py")
     (wrapper "webvideo" "${share}/share/gaoji/sandbox_webvideo.py")
+    (office "soffice")
+    (office "libreoffice")
   ];
+  # Each run gets a profile of its own: of two that share one, the second fails.
+  office = name:
+    pkgs.writeShellScriptBin name ''
+      profile=$(mktemp -d)
+      trap 'rm -rf "$profile"' EXIT
+      ${pkgs.libreoffice}/bin/soffice "-env:UserInstallation=file://$profile" --headless "$@"
+    '';
   packages =
     (with pkgs; [
       nix
