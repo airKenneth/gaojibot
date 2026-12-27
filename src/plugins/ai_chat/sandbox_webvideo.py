@@ -57,21 +57,30 @@ async def _read_answer(responses):
 async def douyin_detail(url):
     """Read the detail the page loads for itself. No cookies are read, and only our own tab is touched."""
     from gaoji_browser import page
+    from playwright.async_api import Error as BrowserError
     tab = await (await page()).context.new_page()
     responses = asyncio.Queue()
     tab.on('response', lambda response: responses.put_nowait(response)
            if '/aweme/v1/web/aweme/detail/' in response.url else None)
     # After enough refusals the page shows "not found" even for a video that exists, so open it again.
     tab.on('framenavigated', lambda frame: responses.put_nowait(None) if 'web_video_404_link' in frame.url else None)
+    opened, failure = False, f'{_DETAIL_TIMEOUT_SECONDS} 秒没有响应'
     try:
         for _ in range(_DETAIL_ATTEMPTS):
             while not responses.empty():
                 responses.get_nowait()
             with suppress(TimeoutError):
                 async with asyncio.timeout(_DETAIL_TIMEOUT_SECONDS):
-                    await tab.goto(url, wait_until='commit', timeout=0)
+                    try:
+                        await tab.goto(url, wait_until='commit', timeout=0)
+                    except BrowserError as error:
+                        failure = str(error).splitlines()[0]
+                        continue
+                    opened = True
                     if detail := await _read_answer(responses):
                         return detail
+        if not opened:
+            raise VideoError(f'抖音网页 {_DETAIL_ATTEMPTS} 次都没打开（{failure}），是网络没连上，还没到抖音检查访问那一步')
         raise VideoError(f'打开 {_DETAIL_ATTEMPTS} 次都没拿到视频信息，抖音可能在限制访问或要求人工验证，过一会儿再试')
     finally:
         with suppress(TimeoutError):

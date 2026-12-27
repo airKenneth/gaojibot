@@ -28,6 +28,9 @@ def version(width, height, *, fps=30, rate=1, size=1000):
 NOT_FOUND_PAGE = 'https://www.douyin.com/jingxuan?previous_page=web_video_404_link'
 
 
+NEVER_OPENS = object()
+
+
 class BrowserError(Exception):
     pass
 
@@ -45,6 +48,10 @@ class Tab:
         self.handlers['response'](SimpleNamespace(url='https://www.douyin.com/other', ok=True))
         while self.answers:
             item = self.answers.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            if item is NEVER_OPENS:
+                await asyncio.Future()
             if item is NOT_FOUND_PAGE:
                 self.handlers['framenavigated'](SimpleNamespace(url=item))
                 return
@@ -101,6 +108,20 @@ class WebVideoTests(unittest.IsolatedAsyncioTestCase):
                 self.assertRaisesRegex(webvideo.VideoError, '打开 2 次'):
             await self.detail(answer(403))
         self.assertEqual(self.tab.opened, 2)
+
+    async def test_a_page_that_never_opens_is_called_a_network_problem(self):
+        closed = 'Page.goto: net::ERR_CONNECTION_CLOSED at https://v.douyin.com/TEST/'
+        for failures, reason in (((NEVER_OPENS, NEVER_OPENS), '秒没有响应'),
+                                 ((BrowserError(closed + '\nCall log:'), BrowserError(closed)), 'ERR_CONNECTION_CLOSED')):
+            with patch.object(webvideo, '_DETAIL_TIMEOUT_SECONDS', .01), \
+                    self.assertRaisesRegex(webvideo.VideoError, f'没打开.*{reason}.*网络') as raised:
+                await self.detail(*failures)
+            self.assertNotIn('人工验证', str(raised.exception))
+            self.assertEqual(self.tab.opened, 2)
+
+    async def test_a_connection_dropped_once_is_opened_again(self):
+        found = answer(200, json.dumps({'aweme_detail': {'aweme_id': 'TEST_1'}}))
+        self.assertEqual(await self.detail(BrowserError('net::ERR_CONNECTION_CLOSED'), found), {'aweme_id': 'TEST_1'})
 
     def test_the_best_version_that_can_be_sent_is_chosen(self):
         best = version(1920, 1080, fps=60, rate=5)
