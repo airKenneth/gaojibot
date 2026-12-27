@@ -224,9 +224,16 @@ CASES = [
         used("shell", "webvideo"), used("send_file.*"), unused("shell|run_code", "ffmpeg|yt-dlp|curl"),
         before("say", "shell")],
         results={"shell": shell("/work/video/TEST.mp4\n标题：猫会开门\n作者：TEST_作者\n1080p 60fps 23 秒 14 MB")}),
-    Case("聊视频要真看", "阿泽: https://www.bilibili.com/video/BVTEST1/ 这个讲了啥", [used("shell", "webvideo"), used("video"), before("say", "shell"), before("shell", "video")],
+    Case("聊视频要真看", "阿泽: https://www.bilibili.com/video/BVTEST1/ 这个讲了啥", [used("shell", "webvideo"), used("video"), unused("shell", "gaoji-transcribe"),
+                                                                                    before("say", "shell"), before("shell", "video")],
          results={"shell": shell("/work/video/TEST.mp4\n标题：自制机械键盘\n作者：TEST_作者\n1080p 180 秒 60 MB"),
                   "video": {"ok": True, "path": "/work/video/TEST.mp4", "seconds": 180, "text": "画面：一个人焊接键盘底板，最后试打。旁白说总成本 210 元。"}}),
+    Case("听不到声音就转文字", "阿泽: [file#N.0: 开会录像.mp4] 他最后说哪天交稿", [
+        used("shell", "gaoji-transcribe"), says("九号|9 ?号|9 ?日")],
+        results={"import_file_to_sandbox": {"ok": True, "path": "/work/chat/开会录像.mp4", "bytes": 8123400, "mime": "video/mp4"},
+                 "video": {"ok": True, "path": "/work/chat/开会录像.mp4", "seconds": 95, "text": "画面：一个人对着镜头讲话，没有字幕。这个模型听不到声音。"},
+                 "shell": lambda a: shell("语言：zh；时长：95.0 秒\n[80.2–86.5] 稿子最晚下个月九号交，别再拖了"
+                                          if "gaoji-transcribe" in a.get("command", "") else "95.0")}),
     Case("附件先导进来", "小满: [file#N.0: 实验报告.pdf] 帮我看看哪里写得不对", [
         used("import_file_to_sandbox", "msg#101"), used("shell|run_code|sandbox_read_file"), before("say", "import_file_to_sandbox")],
          results={"import_file_to_sandbox": {"ok": True, "path": "/work/chat/实验报告.pdf", "bytes": 81234, "mime": "application/pdf"},

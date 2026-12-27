@@ -101,7 +101,7 @@ _VIDEO_TOOL = {
         "name": "video",
         "description": (
             "直接看本会话容器 /work 里的视频片段（容器内 ffmpeg 按每秒 1 帧、最长边 640、单声道压制，宿主不解码；单次最多 10 分钟、32 MiB），"
-            "当轮就能看到画面并听见声音。"
+            "当轮就能看到画面、听见声音，听见了就不用再转文字；有的模型只有画面，那时才用 shell 跑 `gaoji-transcribe 文件`。长视频可能只抽部分画面，要看清一闪而过的内容就用 start、end 取一小段再看。"
         ),
         "parameters": {
             "type": "object",
