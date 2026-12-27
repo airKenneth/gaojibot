@@ -411,6 +411,10 @@ class OwnedSandboxExecutor:
             and model_profile.capabilities.video
         )
 
+    @staticmethod
+    def _deaf(model_profile) -> bool:
+        return model_profile is not None and not model_profile.capabilities.video_sound
+
     async def _execute_shell(self, arguments: dict) -> str:
         command = _text(arguments.get('command'), maximum=32768)
         raw_wd = arguments.get('workdir')
@@ -574,7 +578,7 @@ class OwnedSandboxExecutor:
             'seconds': val.get('seconds'),
             'bytes': len(data),
             # Beside the clip: from the tool's description alone it still said a talking video was about nothing.
-            **({} if model_profile.capabilities.video_sound else {'note': _NO_SOUND}),
+            **({'note': _NO_SOUND} if self._deaf(model_profile) else {}),
         })
         b64 = base64.b64encode(data).decode('ascii')
         return ToolImage(meta, f'data:video/mp4;base64,{b64}')
@@ -639,7 +643,7 @@ class OwnedSandboxExecutor:
                         sid, spath, max_bytes=32 * 1024 * 1024, delete_after=True,
                     )
                     media_urls.append(f"data:video/mp4;base64,{base64.b64encode(raw_vid).decode('ascii')}")
-                    if not model_profile.capabilities.video_sound:
+                    if self._deaf(model_profile):
                         warnings.append(f'{spath}: {_NO_SOUND}')
             except Exception as exc:  # noqa: BLE001  # report this attachment warning and continue rendering the tool result
                 warnings.append(f'{spath}: {exc}')
