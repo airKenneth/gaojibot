@@ -41,6 +41,7 @@ _OWNED_SANDBOX_FILE_EXPORT_TIMEOUT_SECONDS = 300
 _OWNED_SANDBOX_EXECUTION_LIMIT_SECONDS = 300
 # Cap one video artifact conversion while preserving the enclosing job deadline.
 _OWNED_SANDBOX_VIDEO_COMMAND_TIMEOUT_CAP_SECONDS = 240
+_NO_SOUND = '你只收到画面，听不到声音。先用 shell 跑 gaoji-transcribe 这个文件，再说它讲了什么。'
 
 
 class GenerationError(ValueError):
@@ -572,6 +573,8 @@ class OwnedSandboxExecutor:
             'path': '/work/' + rel_path,
             'seconds': val.get('seconds'),
             'bytes': len(data),
+            # Beside the clip: from the tool's description alone it still said a talking video was about nothing.
+            **({} if model_profile.capabilities.video_sound else {'note': _NO_SOUND}),
         })
         b64 = base64.b64encode(data).decode('ascii')
         return ToolImage(meta, f'data:video/mp4;base64,{b64}')
@@ -636,6 +639,8 @@ class OwnedSandboxExecutor:
                         sid, spath, max_bytes=32 * 1024 * 1024, delete_after=True,
                     )
                     media_urls.append(f"data:video/mp4;base64,{base64.b64encode(raw_vid).decode('ascii')}")
+                    if not model_profile.capabilities.video_sound:
+                        warnings.append(f'{spath}: {_NO_SOUND}')
             except Exception as exc:  # noqa: BLE001  # report this attachment warning and continue rendering the tool result
                 warnings.append(f'{spath}: {exc}')
         body: dict[str, object] = {'ok': bool(envelope.get('ok'))}

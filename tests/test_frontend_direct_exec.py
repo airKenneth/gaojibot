@@ -408,6 +408,15 @@ class OwnedSandboxDirectToolsTests(unittest.IsolatedAsyncioTestCase):
         parts = out.parts()
         self.assertEqual(parts[1]["type"], "video_url")
         self.assertTrue(parts[1]["video_url"]["url"].startswith("data:video/mp4;base64,"))
+        self.assertNotIn("gaoji-transcribe", parts[0]["text"])
+
+    async def test_a_model_that_cannot_hear_is_told_to_transcribe_the_video(self):
+        capabilities = ModelCapabilities.from_mapping("openai-chat", {"video": True, "video_sound": False})
+        profile = replace(self.gemini_profile, capabilities=capabilities)
+        turn = TurnState(context=self.context, model_profile=profile)
+        out = await self.registry.execute(turn, "video", {"path": "/work/chat/a.mp4"})
+        self.assertIn("听不到声音", out.parts()[0]["text"])
+        self.assertIn("gaoji-transcribe", out.parts()[0]["text"])
 
     async def test_run_code_attaches_shown_images_and_marks_delivered(self):
         turn = TurnState(context=self.context, model_profile=self.gemini_profile)

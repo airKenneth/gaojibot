@@ -40,6 +40,8 @@ class ModelCapabilities:
     model_listing: bool = True
     vision: bool = False
     video: bool = False
+    # Kimi takes a video's pictures and drops its sound without a word.
+    video_sound: bool = True
     # Some gateways (agy) reject system messages after the first non-system one.
     mid_system: bool = True
 
@@ -90,6 +92,7 @@ class ModelCapabilities:
             "model_listing",
             "vision",
             "video",
+            "video_sound",
             "mid_system",
         }
         unknown = sorted(str(key) for key in raw if str(key) not in supported)
@@ -113,6 +116,7 @@ class ModelCapabilities:
             ),
             vision=_mapping_bool(raw, "vision", defaults.vision),
             video=_mapping_bool(raw, "video", defaults.video),
+            video_sound=_mapping_bool(raw, "video_sound", defaults.video_sound),
             mid_system=_mapping_bool(raw, "mid_system", defaults.mid_system),
         )
 
