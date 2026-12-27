@@ -14,12 +14,17 @@
   # The default wait is five seconds per lookup and record type, so one silent server made every page time out.
   resolvConf = name: servers:
     pkgs.writeText "${name}-resolv.conf" (lib.concatMapStrings (server: "nameserver ${server}\n") servers + "options timeout:1 attempts:2\n");
-  interestResolver = resolvConf "gaoji-interest" cfg.sandbox.containerDns;
+  publicDns = ["223.5.5.5" "8.8.8.8"];
+  # The collection may not reach any private address, so it never uses the LAN's resolver.
+  interestResolver = resolvConf "gaoji-interest" publicDns;
   interestNss = pkgs.writeText "gaoji-interest-nsswitch.conf" "hosts: files dns\n";
   defaultPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
   sandboxCt = cfg.runBot && cfg.sandbox.enable && cfg.sandbox.backend == "container";
   ctBroker = "/run/gaoji-ct/broker.sock";
   snapshotDir = "/data/services/gaoji/backups/work";
+  # A resolver on the LAN sits behind the private-address reject; open its DNS port and nothing else.
+  allowDns = match: servers:
+    lib.optionalString (servers != []) "${match} ip daddr { ${lib.concatStringsSep ", " servers} } meta l4proto { tcp, udp } th dport 53 accept";
   ctBridge = "vz-gaoji";
   ctResolver = resolvConf "gaoji-ct" cfg.sandbox.containerDns;
   # Each operations container has its own loopback. Only its router and
@@ -340,8 +345,9 @@ in {
 
     sandbox.containerDns = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = ["223.5.5.5" "8.8.8.8"];
-      description = "Public resolvers for ordinary conversation containers and the interest collection.";
+      default = publicDns;
+      defaultText = lib.literalExpression ''["223.5.5.5" "8.8.8.8"]'';
+      description = "IPv4 resolvers for ordinary conversation containers. One on the LAN is allowed: containers then reach its port 53, and nothing else there.";
     };
 
     sandbox.vmRoot = lib.mkOption {
@@ -392,15 +398,16 @@ in {
       };
       dns = lib.mkOption {
         type = lib.types.listOf lib.types.str;
-        default = ["223.5.5.5" "8.8.8.8"];
-        description = "Public resolvers the node uses for names outside the tailnet.";
+        default = publicDns;
+        defaultText = lib.literalExpression ''["223.5.5.5" "8.8.8.8"]'';
+        description = "IPv4 resolvers the node uses for names outside the tailnet. One on the LAN is allowed, as with containerDns.";
       };
     };
 
     sandbox.vmHostPorts = lib.mkOption {
       type = lib.types.nonEmptyListOf lib.types.port;
       default = [18640 18641];
-      description = "Host loopback TCP ports a VM may reach at 10.0.2.2: the background-agent model relay and app-server tunnel. Every other host, LAN, tailnet and link-local address is rejected for VM traffic.";
+      description = "Host loopback TCP ports a VM may reach at 10.0.2.2: the background-agent model relay and app-server tunnel. Every other host, LAN, tailnet and link-local address is rejected for VM traffic, except port 53 of the configured resolvers.";
     };
 
     voiceAsr = {
@@ -757,6 +764,7 @@ in {
           iifname "${opsUplink}" ct state { established, related } accept
           iifname "${opsUplink}" meta nfproto ipv6 counter drop
           iifname "${opsUplink}" ip saddr != ${opsPeer} counter drop
+          ${allowDns ''iifname "${opsUplink}"'' ops.dns}
           iifname "${opsUplink}" ip daddr @non_public_v4 counter reject with icmpx type admin-prohibited
           oifname "${opsUplink}" ct state != { established, related } counter drop
         }
@@ -1067,6 +1075,7 @@ in {
         chain forward {
           type filter hook forward priority -10; policy accept;
           iifname "${ctBridge}" meta nfproto ipv6 counter drop
+          ${allowDns ''iifname "${ctBridge}"'' cfg.sandbox.containerDns}
           iifname "${ctBridge}" ip daddr @non_public_v4 counter reject with icmpx type admin-prohibited
           oifname "${ctBridge}" ct state != { established, related } counter drop
         }

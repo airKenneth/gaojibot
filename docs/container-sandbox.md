@@ -15,8 +15,8 @@
   `check` 用。被抑制的和 `info` 级的不算；同一条告警安静满 24 小时再响才算新的，看过的记在 `/work/.gaoji/alerts.json`。
   地址由调用者传入，不写进仓库；连不上会重试三次再报错退出。
 - **代理**：`gaoji-ct-broker`（root）是机器人唯一的特权入口，只做启动、停止、状态查询、在容器里执行命令（`systemd-run --machine`）、删除已停止容器的数据。套接字 `/run/gaoji-ct/broker.sock` 只有机器人的运行用户可连。
-- **网络**：每个容器有自己的网络命名空间，`127.0.0.1:9222` 只连到本会话的浏览器。普通容器接 `vz-gaoji`，只放行公网、DHCP 和宿主中继 `10.0.2.2:18640/18641`。运维容器接 `vz-gaoji-ops`，也使用 DHCP 和相同的宿主中继。两个桥都禁止容器端口互通。
-- **域名解析**：普通容器和每日兴趣采集用 `sandbox.containerDns`，运维节点用 `sandbox.operations.dns`；每个服务器只等 1 秒就换下一个，坏一个不会拖垮网页。
+- **网络**：每个容器有自己的网络命名空间，`127.0.0.1:9222` 只连到本会话的浏览器。普通容器接 `vz-gaoji`，只放行公网、DHCP、宿主中继 `10.0.2.2:18640/18641` 和指定域名服务器的 53 端口。运维容器接 `vz-gaoji-ops`，也使用 DHCP 和相同的宿主中继。两个桥都禁止容器端口互通。
+- **域名解析**：普通容器用 `sandbox.containerDns`，运维节点用 `sandbox.operations.dns`；每个服务器只等 1 秒就换下一个，坏一个不会拖垮网页。公共服务器给出假地址的网络里，可以把局域网的域名服务器写在最前面：防火墙只放行它的 53 端口，局域网其他地址和端口照样拒绝。每日兴趣采集碰不到局域网，固定用公共服务器。
 - **运维路由**：默认运维网段是 `10.237.0.16/28`，网关 `.17`。宿主 networkd 将来自运维桥的流量送入表 237，经 `gaoji-uplink` 到 `gaoji-ops` 路由命名空间。它通过 `tailscale0` 访问机群，通过原有上联访问公网；容器共享一个 `gaojiops` 出口身份，不共享浏览器。MagicDNS 和 `ssh <主机>` 的客体配置不变。若运维会话还要访问宿主自身，请将 `services.gaoji.sandbox.operations.hostAddress` 设为宿主 `tailscale ip -4` 的值。这样连接宿主也经过 `gaojiops` 和 tailnet ACL，而不是从桥上直连宿主服务；默认 `null` 不启用。
 - **运维节点登录**：`gaojiops` 第一次登录用 `authKeyFile`，或者手工登录，之后每次启动都复用状态。每次启动的 `tailscale up` 都必须带上登录时的全部标签，否则会拒绝执行，运维容器也就起不来。用带标签的 auth key 登录的话，把这些标签写进 `services.gaoji.sandbox.operations.advertiseTags`。
 - **运维密钥**：机群的 SSH 密钥只在宿主上，`/var/lib/gaoji-ops-ssh/id_ed25519` 首次启动时生成，由 `gaoji-ops-ssh-agent` 持有。容器 root 在宿主上是非特权 uid，ssh-agent 会拒绝，所以 `gaoji-ops-ssh-relay` 用 socat 在 `/run/gaoji-ops-ssh/agent.sock` 转发，这个目录只读挂进运维容器，客体 ssh 配置用 `IdentityAgent` 指向它。容器能用这把钥匙登录，但读不到私钥。把 `id_ed25519.pub` 加上 `from="<gaojiops 的 tailnet 地址>"` 放到各台机器的 `gaoji` 账户；容器里执行 `ssh-add -D` 会清空 agent，重启 `gaoji-ops-ssh-agent` 即可恢复。
