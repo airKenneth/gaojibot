@@ -11,14 +11,17 @@
   interestName = "gaoji-interest";
   interestStateDirectory = "${cfg.stateDirectory}-interest";
   interestStatePath = "/var/lib/${interestStateDirectory}";
-  interestResolver = pkgs.writeText "gaoji-interest-resolv.conf" "nameserver 1.1.1.1\n";
+  # The default wait is five seconds per lookup and record type, so one silent server made every page time out.
+  resolvConf = name: servers:
+    pkgs.writeText "${name}-resolv.conf" (lib.concatMapStrings (server: "nameserver ${server}\n") servers + "options timeout:1 attempts:2\n");
+  interestResolver = resolvConf "gaoji-interest" cfg.sandbox.containerDns;
   interestNss = pkgs.writeText "gaoji-interest-nsswitch.conf" "hosts: files dns\n";
   defaultPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
   sandboxCt = cfg.runBot && cfg.sandbox.enable && cfg.sandbox.backend == "container";
   ctBroker = "/run/gaoji-ct/broker.sock";
   snapshotDir = "/data/services/gaoji/backups/work";
   ctBridge = "vz-gaoji";
-  ctResolver = pkgs.writeText "gaoji-ct-resolv.conf" (lib.concatMapStrings (server: "nameserver ${server}\n") cfg.sandbox.containerDns);
+  ctResolver = resolvConf "gaoji-ct" cfg.sandbox.containerDns;
   # Each operations container has its own loopback. Only its router and
   # tailnet identity are shared; no Tailscale state enters a container.
   ops = cfg.sandbox.operations;
@@ -42,7 +45,7 @@
   # /etc/resolv.conf leads to resolved's stub file, which resolved replaces by rename; a file bound
   # on it falls off at the next rewrite, so the tailnet node binds the whole directory instead.
   opsResolverDir = let
-    resolver = pkgs.writeText "${opsName}-resolv.conf" (lib.concatMapStrings (server: "nameserver ${server}\n") ops.dns);
+    resolver = resolvConf opsName ops.dns;
   in
     pkgs.linkFarm "${opsName}-resolve" [
       {
@@ -55,9 +58,7 @@
       }
     ];
   # Containers on the operations network resolve fleet names via MagicDNS first, falling back to public DNS.
-  opsGuestResolver = pkgs.writeText "${opsName}-guest-resolv.conf" (
-    "nameserver 100.100.100.100\n" + lib.concatMapStrings (server: "nameserver ${server}\n") ops.dns
-  );
+  opsGuestResolver = resolvConf "${opsName}-guest" (["100.100.100.100"] ++ ops.dns);
   defaultWhisperModel = pkgs.fetchurl {
     url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";
     hash = "sha256-YO1bw90U7qhWST0zQ0m0BXgt3K8AKNS130CINF+6Lv4=";
@@ -339,8 +340,8 @@ in {
 
     sandbox.containerDns = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = ["1.1.1.1" "223.5.5.5"];
-      description = "Public resolvers for ordinary conversation containers.";
+      default = ["223.5.5.5" "8.8.8.8"];
+      description = "Public resolvers for ordinary conversation containers and the interest collection.";
     };
 
     sandbox.vmRoot = lib.mkOption {
@@ -391,7 +392,7 @@ in {
       };
       dns = lib.mkOption {
         type = lib.types.listOf lib.types.str;
-        default = ["1.1.1.1" "223.5.5.5"];
+        default = ["223.5.5.5" "8.8.8.8"];
         description = "Public resolvers the node uses for names outside the tailnet.";
       };
     };
