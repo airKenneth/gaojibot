@@ -317,7 +317,9 @@ def launch_script(
     conf = f'/run/gaoji/jobs/job-{job_id}'
     unit = f'gaoji-job-{job_id}'
     models = json.dumps(pi_models_json(port, context_window=context_window), ensure_ascii=False).encode()
-    settings = json.dumps({'steeringMode': 'all', 'retry': {'enabled': False, 'provider': {'maxRetries': 0}}}).encode()
+    # The relay ends a silent request itself; pi has to outwait every model in the chain.
+    settings = json.dumps({'steeringMode': 'all', 'httpIdleTimeoutMs': 1_800_000,
+                           'retry': {'enabled': False, 'provider': {'maxRetries': 0}}}).encode()
     web_cfg = json.dumps(pi_web_access_config(), ensure_ascii=False).encode()
     meta = json.dumps({
         'job_id': job_id,

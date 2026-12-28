@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from src.plugins.ai_chat.agent_loop import AgentTrace
+from src.plugins.ai_chat.job_gateway import _MODEL_ATTEMPT_SECONDS
 from src.plugins.ai_chat.pi_engine import DEADLINE_NOTE, PiEngine, inspect_script, launch_script, pi_models_json
 from tests.test_pi_engine import FakePiGuest
 
@@ -25,7 +26,9 @@ class PiCoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(config['compat'], {'supportsLongCacheRetention': False, 'supportsMaxOutputTokens': False})
         script = launch_script(9, 'secret token', 'high', 18640, 'private prompt', task='do research')
         settings = next(line.split()[2] for line in script.splitlines() if line.endswith('/settings.json'))
-        self.assertEqual(json.loads(base64.b64decode(settings))['retry'], {'enabled': False, 'provider': {'maxRetries': 0}})
+        settings = json.loads(base64.b64decode(settings))
+        self.assertEqual(settings['retry'], {'enabled': False, 'provider': {'maxRetries': 0}})
+        self.assertGreater(settings['httpIdleTimeoutMs'], 8 * _MODEL_ATTEMPT_SECONDS * 1000)
         for item in (
             'PI_CODING_AGENT_DIR=/run/gaoji/jobs/job-9',
             '--print',

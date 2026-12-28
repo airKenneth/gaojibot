@@ -79,22 +79,35 @@ class JobGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 413)
         self.assertEqual(self.seen, [])
 
-    async def test_lost_headers_do_not_trigger_a_second_model_post(self):
-        calls = []
+    async def test_a_silent_model_hands_the_job_to_the_next_one_once(self):
+        calls, silent = [], {'m1', 'm2'}
 
-        def upstream(request):
+        async def upstream(request):
             calls.append(json.loads(request.content)['model'])
-            raise httpx.ReadTimeout('TEST_LOST_HEADERS')
+            if calls[-1] in silent:
+                await asyncio.sleep(.5)
+                raise httpx.ReadTimeout('TEST_LOST_HEADERS')
+            return httpx.Response(200, content=b'data: {"type":"response.completed"}\n\n',
+                                  headers={'content-type': 'text/event-stream'})
 
         await self.gateway.client.aclose()
         self.gateway.client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
-        self.gateway.model = lambda: (['m1', 'm2'], 'high')
+        self.gateway.model = lambda: (['m1', 'm2', 'm3'], 'high')
         token, channel = self.gateway.open()
         async with httpx.AsyncClient(trust_env=False) as client:
-            response = await client.post(self.base + '/responses', json={}, headers={'Authorization': 'Bearer ' + token})
-        self.assertEqual(response.status_code, 502)
-        self.assertIn('远端结果未知', response.json()['error'])
-        self.assertEqual((calls, channel.fallbacks), (['m1'], []))
+            # Two waits together outlast one model's time: each model must get its own.
+            with patch('src.plugins.ai_chat.job_gateway._MODEL_ATTEMPT_SECONDS', .9):
+                async def send():
+                    return await client.post(self.base + '/responses', json={}, headers={'Authorization': 'Bearer ' + token})
+                self.assertEqual((await send()).status_code, 200)
+                self.assertEqual(calls, ['m1', 'm2', 'm3'])
+                self.assertEqual([item[:2] for item in channel.fallbacks], [('m1', 'm3')])
+                # The rest of the job does not wait for the silent ones again.
+                self.assertEqual((await send()).status_code, 200)
+                self.assertEqual(calls, ['m1', 'm2', 'm3', 'm3'])
+                silent.add('m3')
+                self.assertEqual((await send()).status_code, 503)
+        self.assertIn('后台模型链全部不可用', self.gateway.failure(token))
 
     async def test_tool_deadline_aborts_stream_and_drains_one_tool(self):
         token, channel = self.gateway.open()
@@ -625,12 +638,11 @@ class JobGatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await send(), 200)
             self.assertEqual(attempts, [('m2', False)])
 
-    async def test_a_spent_or_paused_account_hands_the_job_to_the_next_one(self):
-        lost = b'{"error":{"message":"REWIND_REQUEST_OUTCOME_UNKNOWN: stream_truncated"}}'
-        for status, content, tried in (
-            (402, b'{"error":{"code":"insufficient_quota","message":"Rewind quota exhausted"}}', ['m1', 'm2']),
-            (503, b'{"error":{"message":"auth_unavailable: no auth available"}}', ['m1', 'm2']),
-            (503, lost, ['m1']),
+    async def test_a_spent_paused_or_broken_account_hands_the_job_to_the_next_one(self):
+        for status, content in (
+            (402, b'{"error":{"code":"insufficient_quota","message":"Rewind quota exhausted"}}'),
+            (503, b'{"error":{"message":"auth_unavailable: no auth available"}}'),
+            (503, b'{"error":{"message":"REWIND_REQUEST_OUTCOME_UNKNOWN: stream_truncated"}}'),
         ):
             attempts = []
 
@@ -649,7 +661,7 @@ class JobGatewayTests(unittest.IsolatedAsyncioTestCase):
                 async with httpx.AsyncClient(trust_env=False) as client:
                     response = await client.post(self.base + '/responses', json={'input': []},
                                                  headers={'Authorization': 'Bearer ' + token})
-                self.assertEqual((response.status_code, attempts), (200 if 'm2' in tried else 503, tried))
+                self.assertEqual((response.status_code, attempts), (200, ['m1', 'm2']))
 
     async def test_a_request_refused_for_another_reason_is_retried_once_only(self):
         attempts = []

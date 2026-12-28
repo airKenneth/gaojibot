@@ -36,6 +36,8 @@ TOOL_HEARTBEAT_SECONDS = 25.0
 IDLE_SECONDS = 120
 # Bound ordinary model-relay connection and write phases independently of idle reads.
 _MODEL_RELAY_NON_READ_TIMEOUT_SECONDS = 30
+# Each model in the chain gets its own wait; the slack lets the client's own limits end it first.
+_MODEL_ATTEMPT_SECONDS = IDLE_SECONDS + 3 * _MODEL_RELAY_NON_READ_TIMEOUT_SECONDS
 # Bound the GitHub relay's connection/write phases.
 _GITHUB_RELAY_NON_READ_TIMEOUT_SECONDS = 60
 # Allow a slow GitHub response body while keeping the read bounded.
@@ -92,12 +94,9 @@ def _is_transient_or_model_error(text: str) -> bool:
 
 
 def _should_fallback_status(status: int, body: bytes) -> bool:
-    if status in FALLBACK_STATUSES:
+    if status in FALLBACK_STATUSES or status >= 500:
         return True
-    if status in {400, 422}:
-        return _is_transient_or_model_error(body.decode(errors='replace'))
-    # cliproxy pauses an account that ran out and refuses without sending; its other 503s may have run.
-    return status == 503 and b'auth_unavailable' in body
+    return status in {400, 422} and _is_transient_or_model_error(body.decode(errors='replace'))
 
 
 def _response_payload_for_model(payload, model_id, native, effort):
@@ -453,6 +452,7 @@ class JobGateway:
         pending = list(range(start_idx, len(chain)))
         while pending:
             idx = pending.pop(0)
+            request.state.deadline.reschedule(asyncio.get_running_loop().time() + _MODEL_ATTEMPT_SECONDS)
             if channel.current is not None:
                 await channel.current()
             candidate = chain[idx]
@@ -505,10 +505,8 @@ class JobGateway:
                     if key:
                         content = content.replace(key.encode(), b'[REDACTED]')
             except (httpx.HTTPError, TimeoutError, OSError) as exc:
-                if not (isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
-                        or (upstream is not None and upstream.status_code in FALLBACK_STATUSES)):
-                    self.failures[token] = '模型响应未确认，远端结果未知，不要重试'
-                    return JSONResponse({'error': self.failures[token]}, 502)
+                # A silent model may still have run, but it changed nothing here: pi runs the tools.
+                # The next model is asked instead of ending the job; the same one is never asked twice.
                 if upstream is not None:
                     await upstream.aclose()
                     request.state.model_upstream = None
