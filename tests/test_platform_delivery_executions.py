@@ -1,6 +1,7 @@
 """Adapter callbacks join the shared execution's journal/outbox transaction."""
 import unittest
 
+from src.plugins.ai_chat.message_ir import EmoteNode, MentionNode, MessageBody, TextNode, body_to_json
 from src.plugins.ai_chat.platform_delivery import executions
 from tests.qq_official_turn_fixture import ConsumerTests
 
@@ -33,6 +34,17 @@ class ExecutionSeamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(callbacks), 2)
         self.assertIs(callbacks[0], callbacks[1])
         self.assertEqual(self.f.query('SELECT * FROM platform_turn_executions'), [])
+
+    async def test_mentioned_member_and_face_reach_the_model_by_name(self):
+        body = MessageBody((TextNode(0, '你觉得'), MentionNode(1, 'TEST_MEMBER_OPENID', 'TEST_NAME', principal_id=7),
+                            TextNode(2, ' 是天才吗'), EmoteNode(3, '178', 'TEST_FACE')))
+        self.f.query('UPDATE messages SET body_json=%s WHERE canonical_message_id=%s',
+                     (body_to_json(body), self.f.message.canonical_message_id))
+        self.f.query('UPDATE platform_inbound_events SET turn_text=%s WHERE inbox_id=%s',
+                     ('你觉得<@TEST_MEMBER_OPENID> 是天才吗<faceType=1,faceId="178",ext="">', self.f.inbox))
+        _, _, text, _ = await self.calls(self.consumer._prepare, self.f.inbox, (), '', None)
+        self.assertIn('你觉得[mention#7: TEST_NAME] 是天才吗[face#178: TEST_FACE]', text)
+        self.assertNotIn('TEST_MEMBER_OPENID', text)
 
     async def test_finish_rolls_back_journal_result_and_plan_when_later_media_fails(self):
         decision, inbound, _, _ = await self.calls(self.consumer._prepare, self.f.inbox, (), '', None)

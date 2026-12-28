@@ -13,7 +13,7 @@ from ..agent_loop import FinalStreamState, TurnInterrupt
 from ..background_tools import workspace_owner
 from ..execution_control import LeaseLost as ToolLeaseLost, guarded_wait
 from ..ledger import MessageLedger
-from ..message_ir import MediaNode
+from ..message_ir import EmoteNode, MediaNode, MentionNode
 from ..platform_delivery import executions
 from ..platform_delivery.executions import ExecutionError, ExecutionFenceLost
 from ..platform_delivery.lease import LeaseLost
@@ -104,7 +104,9 @@ class TurnConsumer:
                 prepare_input=self._prepare_input)
 
     def _prepare_input(self, cursor, handle, inbound, text, kind, batch_ids, proactive_reason):
-        if kind == "chat" and (batch_ids or any(isinstance(n, MediaNode) for n in inbound.body.nodes)):
+        # QQ sends a mentioned member or a face as a bare ID; only the ledger's line names them.
+        named = EmoteNode, MediaNode, MentionNode
+        if kind == "chat" and (batch_ids or any(isinstance(n, named) for n in inbound.body.nodes)):
             lines = []
             for canonical in batch_ids or (handle.canonical_message_id,):
                 message_row = MessageLedger._message_row(cursor, canonical)
