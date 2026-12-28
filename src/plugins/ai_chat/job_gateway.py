@@ -48,7 +48,7 @@ _JOB_TOOL_TIMEOUT_SECONDS = 900
 _GITHUB_RPC_TIMEOUT_SECONDS = 600
 # Poll Uvicorn's started flag while its server task remains owned by this gateway.
 _HTTP_SERVER_START_POLL_INTERVAL_SECONDS = 0.05
-FALLBACK_STATUSES = frozenset({401, 403, 404, 409, 429})
+FALLBACK_STATUSES = frozenset({401, 402, 403, 404, 409, 429})
 MODEL_400_MARKERS = (
     'not found',
     'not_found',
@@ -96,7 +96,8 @@ def _should_fallback_status(status: int, body: bytes) -> bool:
         return True
     if status in {400, 422}:
         return _is_transient_or_model_error(body.decode(errors='replace'))
-    return False
+    # cliproxy pauses an account that ran out and refuses without sending; its other 503s may have run.
+    return status == 503 and b'auth_unavailable' in body
 
 
 def _response_payload_for_model(payload, model_id, native, effort):

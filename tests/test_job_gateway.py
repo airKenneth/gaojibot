@@ -625,6 +625,32 @@ class JobGatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await send(), 200)
             self.assertEqual(attempts, [('m2', False)])
 
+    async def test_a_spent_or_paused_account_hands_the_job_to_the_next_one(self):
+        lost = b'{"error":{"message":"REWIND_REQUEST_OUTCOME_UNKNOWN: stream_truncated"}}'
+        for status, content, tried in (
+            (402, b'{"error":{"code":"insufficient_quota","message":"Rewind quota exhausted"}}', ['m1', 'm2']),
+            (503, b'{"error":{"message":"auth_unavailable: no auth available"}}', ['m1', 'm2']),
+            (503, lost, ['m1']),
+        ):
+            attempts = []
+
+            def upstream(request, status=status, content=content, attempts=attempts):
+                attempts.append(json.loads(request.content)['model'])
+                if attempts[-1] == 'm1':
+                    return httpx.Response(status, content=content)
+                return httpx.Response(200, content=b'data: {"type":"response.completed"}\n\n',
+                                      headers={'content-type': 'text/event-stream'})
+
+            await self.gateway.client.aclose()
+            self.gateway.client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+            self.gateway.model = lambda: (['m1', 'm2'], 'high')
+            token, _ = self.gateway.open()
+            with self.subTest(content=content):
+                async with httpx.AsyncClient(trust_env=False) as client:
+                    response = await client.post(self.base + '/responses', json={'input': []},
+                                                 headers={'Authorization': 'Bearer ' + token})
+                self.assertEqual((response.status_code, attempts), (200 if 'm2' in tried else 503, tried))
+
     async def test_a_request_refused_for_another_reason_is_retried_once_only(self):
         attempts = []
 
