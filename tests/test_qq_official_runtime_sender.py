@@ -211,12 +211,12 @@ class OfficialRuntimeSenderIntegrationTests(unittest.IsolatedAsyncioTestCase):
             entered, release = threading.Event(), threading.Event()
             self.addCleanup(release.set)
             original = first.outbox.capture_receipt
-            count = 0
+            seen = set()
 
             def capture(reservation, body):
-                nonlocal count
-                count += 1
-                if count == 2:
+                # A wake during the first write records that same receipt twice, so count messages, not writes.
+                seen.add(reservation.delivery_id)
+                if len(seen) == 2:
                     entered.set()
                     if not release.wait(5):
                         raise RuntimeError("test receipt barrier timed out")
