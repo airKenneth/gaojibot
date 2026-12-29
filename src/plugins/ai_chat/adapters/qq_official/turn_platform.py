@@ -18,7 +18,7 @@ from .renderer import RenderLimits, render_plan
 class TurnDeliveryPolicy:
     markdown: bool = True
     max_chars: int = 2000
-    max_parts: int = 4
+    max_parts: int = 16
     max_bytes: int | None = None
     max_wait_seconds: int = 86400
     file_link_ttl_seconds: int = 3600
@@ -40,6 +40,10 @@ class TurnDeliveryPolicy:
 
 logger = logging.getLogger(__name__)
 
+# Short paragraphs each get their own message, up to this many; the rest of a long answer goes out in full ones.
+PARAGRAPH_PARTS = 4
+# A chat without proactive messages takes only four or five replies to one message, so the rest would never arrive.
+PASSIVE_PARTS = 4
 OVERFLOW_HEAD_CHARS = 1500
 OVERFLOW_FILENAME = "完整回答.md"
 
@@ -91,12 +95,21 @@ class OfficialTurnPlatform(TurnPlatform):
     def _parse_reply(self, cursor, text):
         return parse_mention_body(cursor, self.endpoint, text)
 
+    def _max_parts(self, cursor):
+        proactive = cursor.execute("SELECT proactive_state FROM platform_endpoints WHERE endpoint_key=%s",
+                                   (self.endpoint.key,)).fetchone()["proactive_state"]
+        # A group's permission is reported by QQ; a private chat's stays unknown until a message is refused.
+        unlimited = proactive == "allowed" or (proactive == "unknown" and self.endpoint.kind == "private")
+        return self.policy.max_parts if unlimited else min(self.policy.max_parts, PASSIVE_PARTS)
+
     def _render(self, cursor, body: MessageBody):
+        max_parts = self._max_parts(cursor)
         return render_plan(
             body, self.endpoint, markdown=self.policy.markdown,
-            limits=RenderLimits(self.policy.max_chars, self.policy.max_parts, self.policy.max_bytes),
+            limits=RenderLimits(self.policy.max_chars, max_parts, self.policy.max_bytes),
             allowed_mentions=self.outbox.mention_authority(cursor, self.endpoint),
-            paragraphs=True, paragraph_parts=1 if self.execution.handle.execution_kind == 'command' else None,
+            paragraphs=True,
+            paragraph_parts=1 if self.execution.handle.execution_kind == 'command' else min(PARAGRAPH_PARTS, max_parts),
             math_mode="dollar_delimiters",
         )
 

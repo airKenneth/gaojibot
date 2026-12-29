@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from src.bot_storage import DatabaseCalls
 from src.plugins.ai_chat.adapters.qq_official.identity_store import observe_ready
@@ -156,6 +156,38 @@ class PlatformTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await platform.fit_reply("TEST short reply"), "TEST short reply")
         self.assertEqual(platform.pending_media, [])
         files.send_bytes.assert_not_called()
+
+    async def fitted_parts(self, text):
+        platform = self.make_platform(file_provider=Mock(side_effect=AssertionError("TEST answer needs no file")))
+        self.assertEqual(await platform.fit_reply(text), text)
+        with self.f.tx() as cursor:
+            parts = platform._render(cursor, MessageBody((TextNode(0, text),))).parts
+        self.assertEqual("".join("".join(part.canonical_text for part in parts).split()), "".join(text.split()))
+        return parts
+
+    async def test_long_answer_is_sent_whole_where_proactive_messages_are_allowed(self):
+        self.f.query("UPDATE platform_endpoints SET proactive_state='allowed'")
+        opening = "TEST one\n\nTEST two\n\nTEST three\n\n"
+        parts = await self.fitted_parts(opening + self.long_reply())
+        self.assertEqual([part.canonical_text for part in parts[:3]], ["TEST one", "TEST two", "TEST three"])
+        self.assertGreater(len(parts), 4)
+        # Many short paragraphs still share the fourth message instead of flooding the chat.
+        self.assertEqual(len(await self.fitted_parts("\n\n".join(f"TEST {index}" for index in range(12)))), 4)
+
+    async def test_short_opening_paragraphs_do_not_cost_a_reply_only_group_the_rest(self):
+        for state in ("denied", "unknown"):
+            with self.subTest(state=state):
+                self.f.query("UPDATE platform_endpoints SET proactive_state=%s", (state,))
+                text = "TEST one\n\nTEST two\n\nTEST three\n\n" + "\n\n".join("长" * 160 for _ in range(18))
+                self.assertLessEqual(len(await self.fitted_parts(text)), 4)
+
+    async def test_answer_beyond_sixteen_messages_still_goes_out_as_a_file(self):
+        self.f.query("UPDATE platform_endpoints SET proactive_state='allowed'")
+        files = Mock(send_bytes=AsyncMock(return_value=object()))
+        text = "长" * 32001
+        reply = await self.make_platform(file_provider=lambda: files).fit_reply(text)
+        self.assertIn("完整回答.md", reply)
+        self.assertEqual(files.send_bytes.await_args.kwargs["content"], text.encode())
 
     async def test_command_layout_keeps_long_persona_and_domain_lists_out_of_model_summary(self):
         self.handle.execution_kind = 'command'

@@ -33,10 +33,10 @@ def _boolean(value: str, name: str) -> bool:
     raise OfficialConfigurationError(f"Invalid official {name} switch")
 
 
-def _positive_int(env: Mapping[str, str], name: str, default: int | None, *, optional: bool = False) -> int | None:
+def _positive_int[Default: int | None](env: Mapping[str, str], name: str, default: Default) -> int | Default:
     raw = env.get(f"AI_QQ_OFFICIAL_{name}", "").strip()
     if not raw:
-        return None if optional else default
+        return default
     if not re.fullmatch(r"[0-9]{1,9}", raw):
         raise OfficialConfigurationError("Invalid official delivery configuration")
     return int(raw)
@@ -47,8 +47,8 @@ def _delivery_policy(env: Mapping[str, str]) -> TurnDeliveryPolicy:
         return TurnDeliveryPolicy(
             markdown=_boolean(env.get("AI_QQ_OFFICIAL_MARKDOWN", "true"), "markdown"),
             max_chars=_positive_int(env, "MAX_TEXT_CHARS", 2000),
-            max_parts=_positive_int(env, "MAX_TEXT_PARTS", 4),
-            max_bytes=_positive_int(env, "MAX_TEXT_BYTES", None, optional=True),
+            max_parts=_positive_int(env, "MAX_TEXT_PARTS", 16),
+            max_bytes=_positive_int(env, "MAX_TEXT_BYTES", None),
         )
     except PlatformBoundaryError:
         raise OfficialConfigurationError("Invalid official delivery configuration") from None

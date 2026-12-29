@@ -546,24 +546,6 @@
                 }
             }
         ],
-        "./src/plugins/ai_chat/adapters/qq_official/config.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 22,
-                    "endColumn": 64,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 22,
-                    "endColumn": 61,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/plugins/ai_chat/adapters/qq_official/host_config.py": [
             {
                 "code": "reportArgumentType",
