@@ -382,6 +382,12 @@ def _content(units):
     return normalize_markdown(markdown), "".join(unit.text for unit in units), "".join(unit.canonical for unit in units)
 
 
+def _most_chars(units, size):
+    """An upper bound on what _content returns: normalizing Markdown never adds characters."""
+    start, end = units[0].before, units[-1].after
+    return size + (len(start.opener) if start else 0) + (len(end.marker) + 1 if end else 0)
+
+
 def _fits(text, max_chars, max_bytes):
     return len(text) <= max_chars and (max_bytes is None or len(text.encode()) <= max_bytes)
 
@@ -468,7 +474,7 @@ def render_plan(body: MessageBody, endpoint: EndpointKey, *, limits: RenderLimit
     source, spans, warnings, reason = _flatten(body, authorized)
     if not source.strip() and not reason:
         raise RenderError("empty_body")
-    parts, current = [], []
+    parts, current, size = [], [], 0
     canonical_source = source
 
     def flush():
@@ -483,15 +489,21 @@ def render_plan(body: MessageBody, endpoint: EndpointKey, *, limits: RenderLimit
             if current:
                 if len(parts) < natural_parts - 1:
                     flush()
+                    size = 0
                 else:
                     # Keep the overflow instead of silently dropping paragraphs.
                     units = chain((_Unit("\n\n", "\n\n", "\n\n", None, None),), units)
             for unit in units:
-                candidate = [*current, unit]
-                md, plain, canonical = _content(candidate)
-                if len(canonical) <= limits.max_chars and _fits(md, limits.max_chars, limits.max_bytes) and _fits(plain, limits.max_chars, limits.max_bytes):
-                    current = candidate
+                unit_size = max(len(unit.markdown), len(unit.text), len(unit.canonical))
+                current.append(unit)
+                size += unit_size
+                # Joining the whole message again for every character is slow; do it only near the limit.
+                if limits.max_bytes is None and _most_chars(current, size) <= limits.max_chars:
                     continue
+                md, plain, canonical = _content(current)
+                if len(canonical) <= limits.max_chars and _fits(md, limits.max_chars, limits.max_bytes) and _fits(plain, limits.max_chars, limits.max_bytes):
+                    continue
+                current.pop()
                 if not current:
                     reason = "indivisible_unit_limit"
                     break
@@ -499,7 +511,8 @@ def render_plan(body: MessageBody, endpoint: EndpointKey, *, limits: RenderLimit
                 if len(parts) >= limits.max_parts:
                     reason = "part_limit"
                     break
-                current = [unit]
+                current.append(unit)
+                size = unit_size
                 md, plain, _ = _content(current)
                 if not _fits(md, limits.max_chars, limits.max_bytes) or not _fits(plain, limits.max_chars, limits.max_bytes):
                     reason = "indivisible_unit_limit"
