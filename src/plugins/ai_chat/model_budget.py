@@ -77,23 +77,21 @@ def _usage(value: object) -> tuple[int, int, int] | None:
     return incoming, outgoing, cached
 
 
-def _opaque_media(value: object) -> bool:
+_IMAGES = {"image_url", "image", "input_image"}
+_OPAQUE_MEDIA = _IMAGES | {"input_audio", "audio", "video", "video_url", "file"}
+# More than any provider here bills for one picture. Sound and video have no such bound.
+_IMAGE_TOKENS = 20_000
+
+
+def _opaque_media(value: object) -> list[str]:
+    """The type of every media part, wherever it sits."""
     if isinstance(value, dict):
-        if value.get("type") in {
-            "image_url",
-            "image",
-            "input_image",
-            "input_audio",
-            "audio",
-            "video",
-            "video_url",
-            "file",
-        }:
-            return True
-        return any(_opaque_media(item) for item in value.values())
+        if value.get("type") in _OPAQUE_MEDIA:
+            return [str(value["type"])]
+        value = list(value.values())
     if isinstance(value, (list, tuple)):
-        return any(_opaque_media(item) for item in value)
-    return False
+        return [found for item in value for found in _opaque_media(item)]
+    return []
 
 
 def text_envelope(value: object) -> object:
@@ -180,12 +178,13 @@ class ModelCallBudget:
         }
         encoded = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
         input_bound = len(encoded.encode("utf-8")) + 512
-        if _opaque_media(request.get("messages")):
+        if media := _opaque_media(request.get("messages")):
             if profile.max_input_tokens <= 0:
                 raise ModelBudgetExceeded(
                     "Media calls need a configured input-token bound"
                 )
-            input_bound = max(input_bound, profile.max_input_tokens)
+            pictures = _IMAGE_TOKENS * len(media) if _IMAGES.issuperset(media) else profile.max_input_tokens
+            input_bound = max(input_bound, min(pictures, profile.max_input_tokens))
         limits = [
             request.get(key)
             for key in ("max_tokens", "max_completion_tokens")

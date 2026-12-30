@@ -238,6 +238,12 @@ class ModelBudgetTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(prepared["max_tokens"], 3000)
         self.assertEqual(reservation.reserved, 5000)
+        # One picture fits a small budget whatever the model's window; a video may fill the window.
+        wide = replace(self.profile, max_input_tokens=1_048_576)
+        ModelCallBudget(65536).prepare(wide, request)
+        request["messages"][0]["content"].append({"type": "video_url", "video_url": {"url": "https://example.test/a.mp4"}})
+        with self.assertRaises(ModelBudgetExceeded):
+            ModelCallBudget(65536).prepare(wide, request)
         with self.assertRaises(ModelBudgetExceeded):
             ModelCallBudget(1000).prepare(
                 self.profile, {"messages": [], "extra_body": {"max_tokens": 100000}}
