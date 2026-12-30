@@ -26,6 +26,7 @@ class WorkSnapshotTests(unittest.TestCase):
             (work / 'file').write_text(work.parent.name)
             (work.parent / 'metadata').write_text('TEST_NOT_WORK')
         self.enterContext(chdir(self.dest))
+        self.enterContext(patch.object(snaps, 'RETRY_SECONDS', 0))
         self.addCleanup(os.umask, os.umask(0o077))
 
     def test_restore_isolated_scopes_without_dereferencing_links(self):
@@ -91,8 +92,31 @@ class WorkSnapshotTests(unittest.TestCase):
 
         with patch.object(snaps, 'add_regular', move_after_read), self.assertRaises(ExceptionGroup) as caught:
             snaps.snapshot(self.source, self.day)
-        self.assertIn('directory changed', str(caught.exception.exceptions[0]))
+        # Read again, the subtree is gone and its file still has a name somewhere else.
+        self.assertIn('ownership', str(caught.exception.exceptions[0]))
         self.assertFalse((self.dest / f's000001_{self.day}.tar').exists())
+
+    def test_a_workspace_written_to_while_it_is_read_is_read_again(self):
+        add_regular, reads = snaps.add_regular, []
+
+        def write_after_read(archive, fd, meta, member):
+            add_regular(archive, fd, meta, member)
+            reads.append(member.name)
+            if len(reads) <= writes:
+                (self.a / f'new{len(reads)}').write_text('TEST')
+
+        for writes, published in ((2, True), (99, False)):
+            reads.clear()
+            with self.subTest(writes=writes), patch.object(snaps, 'add_regular', write_after_read):
+                bundle = self.dest / f's000001_{self.day}.tar'
+                bundle.unlink(missing_ok=True)
+                if published:
+                    snaps.snapshot(self.source, self.day)
+                else:
+                    with self.assertRaises(ExceptionGroup) as caught:
+                        snaps.snapshot(self.source, self.day)
+                    self.assertIn('changed', str(caught.exception.exceptions[0]))
+                self.assertEqual(bundle.exists(), published)
 
     def test_failed_scope_keeps_previous_complete_archive_and_rotates_by_utc_day(self):
         snaps.snapshot(self.source, self.day)

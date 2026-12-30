@@ -4,6 +4,7 @@ import re
 import stat
 import sys
 import tarfile
+import time
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,6 +12,11 @@ from pathlib import Path
 
 SCOPE = r's[0-9a-f]{6}'
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+RETRY_SECONDS = 10
+
+
+class Changed(ValueError):
+    """Something wrote to the workspace while it was being read."""
 
 
 @contextmanager
@@ -41,7 +47,7 @@ def add_regular(archive, fd, meta, member):
         archive.addfile(member, source)
     after = os.fstat(fd)
     if after.st_ctime_ns != meta.st_ctime_ns or after.st_nlink != meta.st_nlink:
-        raise ValueError('file changed during snapshot')
+        raise Changed('file changed during snapshot')
 
 
 def pin(fd, stack):
@@ -81,7 +87,7 @@ def archive_tree(archive, directory, prefix, mount, stack, links, directories):
                     links[key][2].append(member)
                     entries[name] = meta.st_ino
     if os.fstat(directory).st_ctime_ns != before:
-        raise ValueError('directory changed during snapshot')
+        raise Changed('directory changed during snapshot')
     if entries:
         inode = os.fstat(directory).st_ino
         if inode in directories:
@@ -99,12 +105,12 @@ def archive_scope(archive, work, mount):
         def check_directories():
             for directory, before, entries in directories.values():
                 if os.fstat(directory).st_ctime_ns != before:
-                    raise ValueError('directory changed during snapshot')
+                    raise Changed('directory changed during snapshot')
                 for name, inode in entries.items():
                     with opened(name, os.O_PATH | os.O_NOFOLLOW, directory) as fd:
                         check_mount(fd, mount)
                         if os.fstat(fd).st_ino != inode:
-                            raise ValueError('directory changed during snapshot')
+                            raise Changed('directory changed during snapshot')
 
         check_directories()
         for fd, meta, members in links.values():
@@ -128,6 +134,18 @@ def enter_destination(destination):
         raise PermissionError('backup directory must be owned by the service user with mode 0700')
 
 
+def archive_work(root, scope, mount, partial):
+    with opened(scope, DIRECTORY, root) as base:
+        check_mount(base, mount)
+        with opened('work', DIRECTORY, base) as work, partial.open('xb') as out:
+            os.fchmod(out.fileno(), 0o600)
+            check_mount(work, mount)
+            with tarfile.open(fileobj=out, mode='w|') as archive:
+                archive_scope(archive, work, mount)
+            out.flush()
+            os.fsync(out.fileno())
+
+
 def snapshot(source, day):
     os.umask(0o077)
     partial = Path('.pending')
@@ -138,22 +156,19 @@ def snapshot(source, day):
         for scope in sorted(os.listdir(root)):
             if not re.fullmatch(SCOPE, scope):
                 continue
-            try:
-                with opened(scope, DIRECTORY, root) as base:
-                    check_mount(base, mount)
-                    with opened('work', DIRECTORY, base) as work, partial.open('xb') as out:
-                        os.fchmod(out.fileno(), 0o600)
-                        check_mount(work, mount)
-                        with tarfile.open(fileobj=out, mode='w|') as archive:
-                            archive_scope(archive, work, mount)
-                        out.flush()
-                        os.fsync(out.fileno())
-                partial.replace(f'{scope}_{day}.tar')
-            except (OSError, ValueError, RecursionError, tarfile.TarError) as error:
-                error.add_note(f'workspace: {scope}')
-                errors.append(error)
-            finally:
-                partial.unlink(missing_ok=True)
+            for last in (False, False, True):
+                try:
+                    archive_work(root, scope, mount, partial)
+                    partial.replace(f'{scope}_{day}.tar')
+                except (OSError, ValueError, RecursionError, tarfile.TarError) as error:
+                    if isinstance(error, Changed) and not last:
+                        time.sleep(RETRY_SECONDS)
+                        continue
+                    error.add_note(f'workspace: {scope}')
+                    errors.append(error)
+                finally:
+                    partial.unlink(missing_ok=True)
+                break
     oldest = (day - timedelta(days=29)).isoformat()
     for path in Path('.').iterdir():
         match = re.fullmatch(SCOPE + r'_(\d{4}-\d{2}-\d{2})\.tar', path.name)
