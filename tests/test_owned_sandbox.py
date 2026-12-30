@@ -260,6 +260,12 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result['code'], 'browser_state_blocked', arguments)
         self.assertEqual(self.manager.calls, [])
 
+    async def test_an_oversized_command_is_told_its_size_and_the_limit(self):
+        result = json.loads(await self.executor.execute('shell', {'command': 'x' * 32769}))
+        self.assertEqual(result['code'], 'tool_argument_too_large')
+        self.assertIn('32769', result['error'])
+        self.assertIn('32768', result['error'])
+
     async def test_invalid_export_is_unsent_and_allows_workspace_cleanup(self):
         class UnknownExport(FakeManager):
             async def export_artifact(self, owner, sandbox_id, path, *, file_only=False, max_bytes=None):

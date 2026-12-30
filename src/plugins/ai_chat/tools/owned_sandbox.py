@@ -69,7 +69,7 @@ _SHELL_TOOL = {
             "properties": {
                 "command": {
                     "type": "string",
-                    "description": "要执行的 bash 命令。",
+                    "description": "要执行的 bash 命令，最长 32 KB。",
                 },
                 "timeout": {
                     "type": "integer",

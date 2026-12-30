@@ -48,6 +48,13 @@ class GenerationError(ValueError):
     """Only fixed diagnostics; never include guest errors or source identity."""
 
 
+class ArgumentTooLarge(GenerationError):
+    def __init__(self, size: int, maximum: int):
+        super().__init__('tool_argument_too_large')
+        self.advice = (f'这个参数有 {size} 字节，一次最多 {maximum} 字节。'
+                       '命令或代码太长就分几次写进 /work 里的文件，再运行那个文件。')
+
+
 def _log_failure(operation: str, error: Exception) -> None:
     """Log where a sandbox operation failed, without its message: that can hold chat content."""
     frames = traceback.extract_tb(error.__traceback__)[-4:]
@@ -210,8 +217,8 @@ def _text(value, *, maximum, blank=False):
             or any(unicodedata.category(c) in {'Cc', 'Cs'} and c not in '\n\r\t' for c in value)):
         raise GenerationError('invalid_tool_argument')
     try:
-        if len(value.encode('utf-8')) > maximum:
-            raise GenerationError('tool_argument_too_large')
+        if (size := len(value.encode('utf-8'))) > maximum:
+            raise ArgumentTooLarge(size, maximum)
     except UnicodeEncodeError:
         raise GenerationError('invalid_tool_argument') from None
     return value
@@ -696,7 +703,8 @@ class OwnedSandboxExecutor:
             await self._fence()
             return await self._execute_operation(name, arguments, model_profile)
         except GenerationError as error:
-            return _json({'ok': False, 'code': str(error), 'message_accepted': False})
+            advice = {'error': error.advice} if isinstance(error, ArgumentTooLarge) else {}
+            return _json({'ok': False, 'code': str(error), **advice, 'message_accepted': False})
         except Exception as error:  # noqa: BLE001  # report safe diagnostic frames and return a fixed tool failure
             _log_failure(name, error)
             return _json({'ok': False, 'code': 'generation_operation_failed', 'message_accepted': False})
