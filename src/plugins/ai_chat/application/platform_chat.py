@@ -482,8 +482,8 @@ class PlatformChatService:
             except RuntimeError as exc:
                 kept = carried is not None and finished_steps(transcript)
                 raise ChatFailure(
-                    f"{selected_profile.provider} 这边断了，先停在这。做完的部分我留着，说声“继续”就接着弄。" if kept
-                    else f"{selected_profile.provider} 暂时没回上来，等会儿再试。", code="model_request") from exc
+                    "模型这边断了，先停在这。做完的部分我留着，说声“继续”就接着弄。" if kept
+                    else "模型暂时没回上来，等会儿再试。", code="model_request") from exc
             except Exception as exc:
                 raise ChatFailure("我这边处理消息时出错了。", code="internal") from exc
             return await self._finish_answer(
