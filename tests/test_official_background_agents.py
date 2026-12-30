@@ -150,7 +150,8 @@ class OfficialBackgroundTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([t['function']['name'] for t in closing['tools']], ['agent'])
             self.assertEqual(str(model.await_args.kwargs['messages']).count('[前台收尾]'), 1)
             self.assertNotIn('tools', model.await_args.kwargs)
-            submitted, = receipts
+            self.assertEqual({receipt['job'] for receipt in receipts}, {receipts[0]['job']})
+            submitted = receipts[0]
             self.assertIn('TEST known finding', service.store.get(int(submitted['job'][4:]))['task'])
         else:
             submitted = await service.control(turn, 'agent', brief)

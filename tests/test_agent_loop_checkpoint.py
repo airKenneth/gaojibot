@@ -209,6 +209,22 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(str(model.await_args.kwargs['messages']).count('[前台收尾]'), 1)
         self.assertNotIn('tools', model.await_args.kwargs)
 
+    async def test_the_last_round_can_send_a_file_and_hand_off_the_rest(self):
+        profile = ModelProfile('TEST', 'test', 'openai-chat', 'TEST', '', max_input_tokens=20_000, max_output_tokens=10_000)
+        names = ('send_file', 'send_image', 'agent', 'say')
+        execute = AsyncMock(return_value='{"ok":true}')
+        lookup = batch('lookup')
+        lookup.usage = {'prompt_tokens': 8100}
+        model = AsyncMock(side_effect=[lookup, batch(*names, 'lookup'), final()])
+        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=model):
+            await run_tool_loop(**loop_inputs(
+                user_text='x', system_prompt='TEST', profile=profile, execute_tool=execute, foreground=True,
+                tools=[tool(name) for name in ('lookup', *names)], max_tool_rounds=40, max_calls_per_round=24))
+        self.assertEqual([call.args[0] for call in execute.await_args_list], ['lookup', *names])
+        self.assertEqual(model.await_args_list[1].kwargs['tools'], [tool(name) for name in names])
+        self.assertIn('收尾时只能用', str(model.await_args.kwargs['messages']))
+        self.assertNotIn('tools', model.await_args.kwargs)
+
     async def test_excess_input_never_dispatches_tools_or_an_oversized_final(self):
         profile = ModelProfile('TEST', 'test', 'openai-chat', 'TEST', '', max_input_tokens=8000, max_output_tokens=1000)
         for size, expected_calls in ((4300, 1), (7000, 0)):

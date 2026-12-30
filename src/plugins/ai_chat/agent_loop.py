@@ -463,9 +463,10 @@ _NEXT_WORD_SECONDS = 120
 _QUIET_REMINDER = ("\n\n[进度提醒] 群里已经 %d 秒没看到你说话了。下一步就能答完就直接答；还要接着查、接着做，"
                    "就在下一批工具的同一轮先调 say，说一句弄到哪了、还要多久；剩下的活多就交给后台 agent。")
 
-_WRAP_UP = ('[前台收尾] 请在群里说明已经做到哪、查到了什么、还剩什么。可再用一次 agent 或 say；'
-            '把已知结果、证据、剩余工作和验收条件写进交接任务。只有拿到回执才能说已启动。')
-_CLOSING_TOOLS = {'agent', SAY_TOOL_NAME}
+_WRAP_UP = ('[前台收尾] 请在群里说明已经做到哪、查到了什么、还剩什么。工具只能再调这一轮，要用的一起调：'
+            '做好的文件和图现在就用 send_file、send_image 发出去；没做完的用一次 agent 交接，'
+            '把已知结果、证据、剩余工作和验收条件写进任务。只有拿到回执才能说已启动。')
+_CLOSING_TOOLS = {'agent', SAY_TOOL_NAME, 'send_file', 'send_image'}
 _SEEN_IN_CHAT = {SAY_TOOL_NAME, 'send_image', 'send_file', 'send_file_from_sandbox'}
 
 
@@ -1082,7 +1083,7 @@ class _ToolLoopRun:
             self.state.budget_exhausted = True
             self.state.stop_reason = validation_error
         elif self.state.closing and name not in _CLOSING_TOOLS:
-            validation_error = '前台收尾只允许调用一次 agent 或 say。'
+            validation_error = '前台收尾时只能用 say、send_file、send_image 和 agent。'
         elif not validation.ok:
             validation_error = validation.message
         elif not resumed_inflight and _is_repeated_tool_call(
@@ -1521,11 +1522,7 @@ class _ToolLoopRun:
                 continue
             if reply[0] == "final":
                 return reply[1]
-            max_calls = (
-                1
-                if self.state.closing
-                else self.limits.max_calls_per_round or settings.tool_max_calls_per_round
-            )
+            max_calls = self.limits.max_calls_per_round or settings.tool_max_calls_per_round
             for index, call in enumerate(tool_calls[:max_calls]):
                 await self._execute_tool_loop_call(index, call, tool_images)
             if await self._finish_tool_loop_batch(
