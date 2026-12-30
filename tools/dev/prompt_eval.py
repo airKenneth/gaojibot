@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 from src.plugins.ai_chat import agent_loop
 from src.plugins.ai_chat.adapters.qq_official.media_tools import NAMES as MEDIA_TOOLS, definition as media_tool
 from src.plugins.ai_chat.adapters.qq_official.notes import NOTES
-from src.plugins.ai_chat.agent_loop import AgentPrompt, AgentTrace, ModelRun, ToolLoopLimits, ToolSet, run_tool_loop
+from src.plugins.ai_chat.agent_loop import AgentPrompt, AgentTrace, ModelRun, ToolLoopCallbacks, ToolLoopLimits, ToolSet, run_tool_loop
 from src.plugins.ai_chat.config import settings
 from src.plugins.ai_chat.llm_gateway import LLMError, LLMGateway
 from src.plugins.ai_chat.model_catalog import ModelCatalog
@@ -88,7 +88,8 @@ async def play(case: Case, model: ModelRun) -> Run:
     CLOCK.set(datetime.fromisoformat(f"2026-12-23 {case.clock}").replace(tzinfo=SHANGHAI_TZ))
     run.final = await run_tool_loop(
         prompt(case), ToolSet(tools(case.private), execute), model=model,
-        limits=ToolLoopLimits(max_rounds=10, max_calls_per_round=24, max_total_calls=40, foreground=True))
+        limits=ToolLoopLimits(max_rounds=10, max_calls_per_round=24, max_total_calls=40, foreground=True),
+        callbacks=ToolLoopCallbacks(tool_batch_sink=run.rounds.append))
     return run
 
 

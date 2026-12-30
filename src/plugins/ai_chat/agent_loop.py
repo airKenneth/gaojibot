@@ -467,6 +467,7 @@ _WRAP_UP = ('[前台收尾] 请在群里说明已经做到哪、查到了什么�
             '做好的文件和图现在就用 send_file、send_image 发出去；没做完的用一次 agent 交接，'
             '把已知结果、证据、剩余工作和验收条件写进任务。只有拿到回执才能说已启动。')
 _CLOSING_TOOLS = {'agent', SAY_TOOL_NAME, 'send_file', 'send_image'}
+_DRAWN_TOGETHER = 3  # pictures of one round that wait on the provider side by side
 _SEEN_IN_CHAT = {SAY_TOOL_NAME, 'send_image', 'send_file', 'send_file_from_sandbox'}
 
 
@@ -1149,6 +1150,7 @@ class _ToolLoopRun:
         index: int,
         call: Any,
         tool_images: list[Any],
+        drawing: asyncio.Task[str | ToolImage] | None,
     ) -> None:
         prepared = await self._prepare_tool_loop_call(index, call)
         if prepared is None:
@@ -1194,7 +1196,7 @@ class _ToolLoopRun:
                     )
             else:
                 tool_result = await asyncio.wait_for(
-                    self.toolset.execute(name, arguments),
+                    self.toolset.execute(name, arguments) if drawing is None else drawing,
                     timeout=policy.timeout_seconds,
                 )
         except TimeoutError:
@@ -1338,6 +1340,32 @@ class _ToolLoopRun:
         self.state.phase = "batch"
         await self.save(self.state.phase, index + 1)
         await self.publish_transcript(self.messages)
+
+    async def _execute_tool_loop_batch(self, tool_calls: list[Any], tool_images: list[Any]) -> None:
+        """Run one round's calls in order. Its pictures are started together and collected in turn."""
+        slots = asyncio.Semaphore(_DRAWN_TOGETHER)
+
+        async def draw(arguments: dict[str, Any]) -> str | ToolImage:
+            async with slots:
+                return await self.toolset.execute("generate_image", arguments)
+
+        pictures: dict[int, dict[str, Any]] = {}
+        for index, call in enumerate(tool_calls):
+            if index >= self.state.next_index and call.function.name == "generate_image":
+                arguments, parse_error = _parse_tool_arguments_checked(call.function.arguments)
+                if self.catalog.validate("generate_image", arguments, parse_error=parse_error).ok:
+                    pictures[index] = arguments
+        drawings = {
+            index: asyncio.create_task(draw(arguments))  # noqa: TID251  # cancelled and awaited below
+            for index, arguments in pictures.items() if len(pictures) > 1
+        }
+        try:
+            for index, call in enumerate(tool_calls):
+                await self._execute_tool_loop_call(index, call, tool_images, drawings.get(index))
+        finally:
+            for drawing in drawings.values():
+                drawing.cancel()
+            await asyncio.gather(*drawings.values(), return_exceptions=True)
 
     async def _finish_tool_loop_batch(
         self,
@@ -1491,7 +1519,7 @@ class _ToolLoopRun:
             or self.limits.max_rounds is None
             or self.state.tool_round < self.limits.max_rounds
         ):
-            tool_images = []
+            tool_images: list[Any] = []
             lost_batch_images = self.state.phase in {"batch", "inflight"} and self.state.batch_images
             message = None
             if self.state.phase in {"batch", "inflight"}:
@@ -1519,8 +1547,7 @@ class _ToolLoopRun:
             if reply[0] == "final":
                 return reply[1]
             max_calls = self.limits.max_calls_per_round or settings.tool_max_calls_per_round
-            for index, call in enumerate(tool_calls[:max_calls]):
-                await self._execute_tool_loop_call(index, call, tool_images)
+            await self._execute_tool_loop_batch(tool_calls[:max_calls], tool_images)
             if await self._finish_tool_loop_batch(
                 tool_calls, max_calls, tool_images, lost_batch_images
             ):

@@ -22,6 +22,7 @@ class Run:
 
     calls: list[tuple[str, dict]] = field(default_factory=list)
     final: str = ""
+    rounds: list[tuple[str, ...]] = field(default_factory=list)
 
     @property
     def spoken(self) -> str:
@@ -51,6 +52,10 @@ def unused(tool: str, arguments: str = "") -> Check:
 def before(first: str, second: str) -> Check:
     return Check(f"{first} 该在 {second} 前面",
                  lambda r: bool((a := r.matching(first)) and (b := r.matching(second)) and a[0] < b[0]))
+
+
+def together(tool: str, times: int) -> Check:
+    return Check(f"{times} 个 {tool} 该在同一轮一起调", lambda r: any(names.count(tool) == times for names in r.rounds))
 
 
 def says(pattern: str) -> Check:
@@ -220,6 +225,7 @@ CASES = [
     # 干活
     Case("画图画完就发", "阿泽: 画一只穿宇航服的柯基", [used("generate_image", "柯基|corgi|Corgi"), used("send_image"),
                                                    before("say", "generate_image"), before("generate_image", "send_image")]),
+    Case("几张图一起画", FOUR_CATS, [together("generate_image", 4), used("send_image"), before("say", "generate_image")]),
     Case("网上视频一步下好", "阿泽: https://v.douyin.com/TESTabc/ 帮我下下来", [
         used("shell", "webvideo"), used("send_file.*"), unused("shell|run_code", "ffmpeg|yt-dlp|curl"),
         before("say", "shell")],

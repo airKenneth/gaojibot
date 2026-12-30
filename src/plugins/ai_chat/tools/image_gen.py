@@ -31,7 +31,7 @@ GENERATE_IMAGE_TOOL = {
         "name": "generate_image",
         "description": (
             "调用 AI 出图模型（默认 gemini-3.1-flash-image，明确拒绝会自动换备用；因审核或版权被拒的不要再试）根据描述生成图片（梗图、头像、插画等），"
-            "保存到本会话容器 /work 下并附给你预览。确认画面无误后调用 send_image 发到当前会话。"
+            "保存到本会话容器 /work 下并附给你预览。要画几张就在同一轮里一起调，会同时画。确认画面无误后调用 send_image 发到当前会话。"
         ),
         "parameters": {
             "type": "object",

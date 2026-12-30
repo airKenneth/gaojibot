@@ -122,6 +122,54 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([call.args[0] for call in execute.await_args_list], ['generate_image', 'send_image'])
                 self.assertIn('tools', model.await_args.kwargs)
 
+    async def test_pictures_of_one_round_are_drawn_together_and_recorded_in_order(self):
+        store, drawing, most = Store(), 0, 0
+
+        async def draw(name, arguments):
+            nonlocal drawing, most
+            drawing += 1
+            most = max(most, drawing)
+            await asyncio.sleep(0.01 * (5 - int(arguments['prompt'])))  # The first asked for comes back last.
+            drawing -= 1
+            return f"picture {arguments['prompt']}"
+
+        response = batch(*['generate_image'] * 5)
+        for index, call in enumerate(response.choices[0].message.tool_calls):
+            call.function.arguments = json.dumps({'prompt': str(index)})
+        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(side_effect=[response, final()])) as model:
+            await run_tool_loop(**loop_inputs(
+                user_text='test', system_prompt='TEST', execute_tool=draw, checkpoint_sink=store.save,
+                idempotency_key_prefix='TEST_DRAW', max_calls_per_round=24,
+                tools=[{'type': 'function', 'function': {'name': 'generate_image', 'parameters': {
+                    'type': 'object', 'properties': {'prompt': {'type': 'string'}}}}}]))
+        self.assertEqual(most, 3)
+        results = [m['content'] for m in model.await_args.kwargs['messages'] if m['role'] == 'tool']
+        self.assertEqual(len(results), 5)
+        for index, result in enumerate(results):
+            self.assertIn(f'picture {index}', result)
+
+    async def test_a_stopped_turn_leaves_no_picture_being_drawn(self):
+        stopped = []
+
+        async def draw(name, arguments):
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                stopped.append(arguments['prompt'])
+                raise
+
+        response = batch('generate_image', 'generate_image')
+        for index, call in enumerate(response.choices[0].message.tool_calls):
+            call.function.arguments = json.dumps({'prompt': str(index)})
+        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=AsyncMock(return_value=response)), \
+                self.assertRaises(TimeoutError):
+            async with asyncio.timeout(0.05):
+                await run_tool_loop(**loop_inputs(
+                    user_text='test', system_prompt='TEST', execute_tool=draw, max_calls_per_round=24,
+                    tools=[{'type': 'function', 'function': {'name': 'generate_image', 'parameters': {
+                        'type': 'object', 'properties': {'prompt': {'type': 'string'}}}}}]))
+        self.assertEqual(sorted(stopped), ['0', '1'])
+
     async def test_feedback_and_budget_survive_resume(self):
         store = Store(lambda s: s['phase'] == 'batch' and s['next_index'] == 1)
         feedback = AsyncMock(side_effect=[['remember this'], []])
