@@ -23,13 +23,14 @@ from .registry import FunctionTool
 from .state import structured_tool_source
 
 REQUEST_SECONDS = 90
+_NO_ANSWER = "出图结果未知，可能已经扣了额度。别的照常做；这张最多再画一次，还不行就告诉对方。"
 
 GENERATE_IMAGE_TOOL = {
     "type": "function",
     "function": {
         "name": "generate_image",
         "description": (
-            "调用 AI 出图模型（默认 gemini-3.1-flash-image，明确拒绝可换备用；审核、版权限制或结果未知不重试）根据描述生成图片（梗图、头像、插画等），"
+            "调用 AI 出图模型（默认 gemini-3.1-flash-image，明确拒绝会自动换备用；因审核或版权被拒的不要再试）根据描述生成图片（梗图、头像、插画等），"
             "保存到本会话容器 /work 下并附给你预览。确认画面无误后调用 send_image 发到当前会话。"
         ),
         "parameters": {
@@ -194,10 +195,10 @@ async def execute(turn, arguments):
         else:
             return json.dumps({"ok": False, "code": "generation_failed", "error": "; ".join(errors)}, ensure_ascii=False)
     if generated is None:
-        return json.dumps({"ok": False, "code": "generation_unknown", "error": "; ".join([*errors, "出图结果未知，请勿自动重试。"])}, ensure_ascii=False)
+        return json.dumps({"ok": False, "code": "generation_unknown", "error": "; ".join([*errors, _NO_ANSWER])}, ensure_ascii=False)
     raw_bytes, in_tokens, out_tokens = generated
     if not raw_bytes:
-        return json.dumps({"ok": False, "code": "generation_unknown", "error": "; ".join([*errors, "出图结果未知，请勿自动重试。"])}, ensure_ascii=False)
+        return json.dumps({"ok": False, "code": "generation_unknown", "error": "; ".join([*errors, _NO_ANSWER])}, ensure_ascii=False)
 
     ext = _ext_for_bytes(raw_bytes)
     p_obj = PurePosixPath(rel_path)

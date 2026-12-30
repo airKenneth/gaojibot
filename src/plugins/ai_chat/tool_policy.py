@@ -221,9 +221,10 @@ def _policy_registry() -> dict[str, ToolPolicy]:
         timeout_seconds=VIDEO_TOOL_TIMEOUT_SECONDS,
         max_identical_calls=2,
     )
+    # Nobody sees a picture until send_image, so one that never arrived is an ordinary failure.
     policies["generate_image"] = ToolPolicy(
         risk="medium",
-        idempotency="non-idempotent",
+        idempotency="pure",
         side_effects=("write:sandbox",),
         timeout_seconds=IMAGE_GENERATION_TIMEOUT_SECONDS,
         max_identical_calls=2,

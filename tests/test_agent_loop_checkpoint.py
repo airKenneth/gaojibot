@@ -104,16 +104,23 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('outcome', str(request['messages']))
         self.assertIn('停止后续', str(request['messages']))
 
-    async def test_unconfirmed_image_blocks_a_second_generation(self):
-        execute = AsyncMock(return_value='{"ok":false,"code":"generation_unknown"}')
-        model = AsyncMock(side_effect=[batch('generate_image', 'generate_image'), final('unknown')])
-        with patch('src.plugins.ai_chat.agent_loop._create_completion', new=model):
-            answer = await run_tool_loop(**loop_inputs(
-                user_text='test', system_prompt='TEST', tools=[tool('generate_image')], execute_tool=execute,
-            ))
-        self.assertEqual(answer, 'unknown')
-        execute.assert_awaited_once()
-        self.assertNotIn('tools', model.await_args.kwargs)
+    async def test_an_unanswered_picture_does_not_stop_the_rest_of_the_turn(self):
+        def unanswered(name):
+            if name == 'generate_image':
+                raise TimeoutError
+            return 'ok'
+        for lost in ('{"ok":false,"code":"generation_unknown"}', None):
+            with self.subTest(lost=lost):
+                execute = AsyncMock(side_effect=lambda name, _, lost=lost: lost if lost and name == 'generate_image'
+                                    else unanswered(name))
+                model = AsyncMock(side_effect=[batch('generate_image', 'send_image'), final()])
+                with patch('src.plugins.ai_chat.agent_loop._create_completion', new=model):
+                    self.assertEqual(await run_tool_loop(**loop_inputs(
+                        user_text='test', system_prompt='TEST', execute_tool=execute,
+                        tools=[tool('generate_image'), tool('send_image')],
+                    )), 'done')
+                self.assertEqual([call.args[0] for call in execute.await_args_list], ['generate_image', 'send_image'])
+                self.assertIn('tools', model.await_args.kwargs)
 
     async def test_feedback_and_budget_survive_resume(self):
         store = Store(lambda s: s['phase'] == 'batch' and s['next_index'] == 1)

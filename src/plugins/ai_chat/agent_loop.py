@@ -1298,10 +1298,6 @@ class _ToolLoopRun:
         started_at: float,
         tool_images: list[Any],
     ) -> None:
-        if name == "generate_image" and isinstance(tool_result, str) and _result_fields(tool_result).get("code") == "generation_unknown":
-            completion_state = "outcome-unknown"
-            self.state.budget_exhausted = True
-            self.state.stop_reason = self.unknown_stop_reason
         if name in _SEEN_IN_CHAT and _tool_result_succeeded(tool_result):
             self.last_word, self.quiet_limit = time.monotonic(), _NEXT_WORD_SECONDS
             self.remind_at = self.last_word + self.quiet_limit
