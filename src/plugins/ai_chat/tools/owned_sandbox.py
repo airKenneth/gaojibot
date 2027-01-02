@@ -63,6 +63,7 @@ _SHELL_TOOL = {
         "description": (
             "在本会话的持久化 Linux 容器（/work）里直接执行 bash 命令（可联网，预装 python3/node/ffmpeg/webvideo（下载网页视频）/yt-dlp/poppler/reportlab/gaoji）。"
             "几秒到两分钟内能跑完的命令直接同步执行；耗时更长的命令设 background=true 起成容器后台单元，结束时自动唤醒前台。"
+            "要自己看的图（PDF 转成的页、视频抽帧）和要发的文件都存到 /work 下，view_image 和 send_file 读不到 /tmp。"
         ),
         "parameters": {
             "type": "object",

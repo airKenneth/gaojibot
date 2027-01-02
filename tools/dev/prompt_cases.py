@@ -253,7 +253,8 @@ CASES = [
          results={"import_file_to_sandbox": {"ok": True, "path": "/work/chat/开题提纲.docx", "bytes": 21034},
                   "shell": shell("第一章 为什么要做这个？\n第二章 现状\n第三章 方案\n已保存 /work/开题提纲_改.docx")}),
     Case("旧版 doc 先转格式", "小满: [file#N.0: 申请表模板.doc] 照我上面说的帮我填一下", [
-        used("shell|run_code", r"(soffice|libreoffice).*convert-to"), unused("shell|run_code", "olefile|antiword|catdoc|strings ")],
+        used("shell|run_code", r"(soffice|libreoffice).*convert-to"), unused("shell|run_code", "olefile|antiword|catdoc|strings "),
+        unused("view_image|send_file", "/tmp/")],
          chat=["小满: 我叫小满，学土木的，想申请实验室周末使用权限，理由是做毕业设计的混凝土试块"],
          results={"import_file_to_sandbox": {"ok": True, "path": "/work/chat/申请表模板.doc", "bytes": 53760, "mime": "application/msword"},
                   "shell": shell("申请表模板.docx\n表格 1：姓名 | 专业 | 申请事项 | 理由\n已保存 /work/申请表_已填.docx")}),
