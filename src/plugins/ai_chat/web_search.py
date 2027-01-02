@@ -24,7 +24,7 @@ _STRICT_QUERY_DOMAINS = (
 )
 _STRIP_QUERY_PARAMS = frozenset({"spm", "from", "fbclid", "gclid", "vd_source"})
 _CODE_FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\r\n]*)$")
-_INLINE_MARKER = re.compile(r"(?<!`)(`{3,})(?!`)")
+_INLINE_MARKER = re.compile(r"(?<!`)(`+)(?!`)")
 _CITATION_RE = re.compile(r"\[(\d+)\]")
 # Bound a provider search request while leaving time for its HTTP response.
 _SEARCH_REQUEST_TIMEOUT_SECONDS = 10
@@ -305,7 +305,12 @@ def _code_fences(text: str):
         else:
             for marker in _INLINE_MARKER.finditer(line):
                 if opening is None:
-                    start, opening = offset + marker.start(), marker.group(1)
+                    ticks = marker.group(1)
+                    # A short marker that its own line never closes is only a character.
+                    if len(ticks) < 3 and not any(
+                            later.group(1) == ticks for later in _INLINE_MARKER.finditer(line, marker.end())):
+                        continue
+                    start, opening = offset + marker.start(), ticks
                 elif marker.group(1) == opening:
                     yield start, offset + marker.end()
                     opening = None

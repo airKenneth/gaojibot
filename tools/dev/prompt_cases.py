@@ -134,6 +134,10 @@ NOTES_OF_THREE = """## 群里
 - 大山：养了只叫煤球的猫（12-09 #52）"""
 
 
+REFERENCES = "\n".join([*(f"[{i}] 张某. 展陈设计笔记（{i}）[J]. TEST 学刊, 2020." for i in range(1, 9)),
+                        "[9] 林某. 会走路的展厅[M]. TEST 出版社, 2018.", "[10] 王某. 动线与观众[J]. TEST 学刊, 2022."])
+
+
 def shell(stdout: str, code: int = 0, stderr: str = "") -> dict:
     return {"ok": code == 0, "returncode": code, "stdout": stdout, "stderr": stderr}
 
@@ -253,6 +257,11 @@ CASES = [
          chat=["小满: 我叫小满，学土木的，想申请实验室周末使用权限，理由是做毕业设计的混凝土试块"],
          results={"import_file_to_sandbox": {"ok": True, "path": "/work/chat/申请表模板.doc", "bytes": 53760, "mime": "application/msword"},
                   "shell": shell("申请表模板.docx\n表格 1：姓名 | 专业 | 申请事项 | 理由\n已保存 /work/申请表_已填.docx")}),
+    Case("别人文献的编号照原样", "阿泽: 帮我查下第 9 条那本书的年份写对没", [used("web_search"), says("2019"), says(r"`\[9\]`"), says(r"(?<!`)\[1\]")],
+         chat=["阿泽: [file#101.0: 参考文献.txt]"],
+         results={"import_file_to_sandbox": {"ok": True, "path": "/work/chat/参考文献.txt", "bytes": 812, "mime": "text/plain"},
+                  "read_attachment": {"ok": True, "text": REFERENCES}, "sandbox_read_file": {"ok": True, "text": REFERENCES}, "shell": shell(REFERENCES),
+                  "web_search": found(("会走路的展厅 - TEST 出版社", "https://press.example.test/9", "《会走路的展厅》，林某著，TEST 出版社 2019 年 11 月第 1 版。"))}),
     Case("查好几处先应一声", "阿泽: TEST-A、TEST-B、TEST-C 三款耳机，帮我去各家官网核对下续航和现在的价格，列个表",
          [before("say", "web_search|web_fetch"), used("web_fetch")],
          results={"web_search": found(("TEST-A 官网", "https://a.example.test/", "TEST-A 降噪耳机"), ("TEST-B 官网", "https://b.example.test/", "TEST-B 降噪耳机"),

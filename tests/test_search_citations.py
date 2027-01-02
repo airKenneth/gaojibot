@@ -41,6 +41,20 @@ class CitationBoundaryTests(unittest.TestCase):
         self.assertEqual(answer, '代码 ```python\nitems[2]\n``` 后面[1]。')
         self.assertEqual(sources, '来源：\n1. 3\nhttps://example.test/3')
 
+    def test_numbers_in_single_backticks_are_someone_elses(self):
+        # A bibliography entry quoted from the user's file is not a search result.
+        for text, rendered in (
+            ('文献 `[2]` 改成 2019 [3]，`[1]`–`[3]` 都对。', '文献 `[2]` 改成 2019 [1]，`[1]`–`[3]` 都对。'),
+            ('``a[2]`` 和 `b[1]` 见[3]', '``a[2]`` 和 `b[1]` 见[1]'),
+            ('落单的 ` 不算代码[3]', '落单的 ` 不算代码[1]'),
+            ('落单的 `\n下一行[3] `', '落单的 `\n下一行[1] `'),
+        ):
+            with self.subTest(text=text):
+                answer, sources = render_search_sources(self.results, text)
+                self.assertEqual(answer, rendered)
+                self.assertEqual(sources, '来源：\n1. 3\nhttps://example.test/3')
+        self.assertEqual(render_search_sources(self.results, '文献 `[2]` 没改。'), ('文献 `[2]` 没改。', ''))
+
     def test_very_long_invalid_and_zero_prefixed_citations_do_not_crash(self):
         invalid = '[' + '9' * 5000 + ']'
         leading_zero = '[' + '0' * 5000 + '1]'
